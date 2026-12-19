@@ -31,7 +31,7 @@
     },
     setWorld(w) {
       this.world = w; if (!this.worldEd) this.worldEd = new MA.WorldEditor(this, w); else this.worldEd.setWorld(w);
-      this.mode = 'world'; this.ed = this.worldEd; this.townEd.stl = null; this.resize(); this.worldEd.fit(); MA.storage.setLast(w.id);
+      this.mode = 'world'; this.ed = this.worldEd; this.townEd.stl = null; this.resize(); this.requestRender(); this.worldEd.fit(); MA.storage.setLast(w.id);
       UI.buildToolbar(); UI.refreshPanel(); this.updateTopbar(); this.updateUndoButtons(); this.requestRender();
     },
     async openWorld(id) { if (this.world && this.dirty) await this.saveNow(); const w = await MA.storage.load(id); this.setWorld(w); MA.dom.toast('Opened "' + w.name + '"'); },
@@ -89,8 +89,11 @@
     },
     // ---------- rendering ----------
     resize() { const st = $('#stage'); const r = st.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
+      const W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr)); if (this.canvas.width === W && this.canvas.height === H && this._dpr === dpr) return; this._dpr = dpr;
       for (const c of [this.canvas, this.ocv]) { c.width = Math.max(1, Math.round(r.width * dpr)); c.height = Math.max(1, Math.round(r.height * dpr)); c.style.width = r.width + 'px'; c.style.height = r.height + 'px'; }
-      for (const ed of [this.worldEd, this.townEd, this.intEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; } this.requestRender(); },
+      for (const ed of [this.worldEd, this.townEd, this.intEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
+      // resizing clears the canvas: repaint straight away from the scene cache so it never flashes black (e.g. when a browser toolbar auto-hides)
+      this.needsRender = true; if (this.ed && this._cache) { try { this.paint(performance.now()); this.needsRender = false; } catch (e) { console.error(e); } } },
     // requestRender: the map content changed (re-draw the scene). requestOverlay: only the cursor,
     // selection outline, drafts or camera changed (re-use the cached scene).
     // rect (optional): world-space [x0, y0, x1, y1] that changed; lets an edit re-draw only that part.
@@ -115,7 +118,8 @@
       const ed = this.ed, v = ed.view, cam = v.cam, dpr = v.dpr || 1, M = 200; const ctx = this.ctx;
       const cw = Math.ceil(v.vw + 2 * M), ch = Math.ceil(v.vh + 2 * M);
       let c = this._cache;
-      if (!c || c.cw !== cw || c.ch !== ch || c.dpr !== dpr) { const cv = (c && c.cv) || document.createElement('canvas'); cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); c = this._cache = { cv, cx: cv.getContext('2d', { alpha: false }), cw, ch, dpr, M, ed: null }; this.sceneDirty = true; }
+      // the cache only grows (in 128px steps), so small viewport changes such as an auto-hiding toolbar reuse it without a full redraw
+      if (!c || c.cw < cw || c.ch < ch || c.dpr !== dpr || c.cw > cw + 600 || c.ch > ch + 600) { const aw = Math.ceil(cw / 128) * 128, ah = Math.ceil(ch / 128) * 128; const cv = (c && c.cv) || document.createElement('canvas'); cv.width = Math.round(aw * dpr); cv.height = Math.round(ah * dpr); c = this._cache = { cv, cx: cv.getContext('2d', { alpha: false }), cw: aw, ch: ah, dpr, M, ed: null }; this.sceneDirty = true; }
       if (c.ed !== ed) this.sceneDirty = true;
       const place = () => { const s = cam.z / c.z; const ox = (c.x - cam.x) * cam.z + v.vw / 2 - s * cw / 2, oy = (c.y - cam.y) * cam.z + v.vh / 2 - s * ch / 2;
         const vx0 = -ox / s, vy0 = -oy / s, vx1 = (v.vw - ox) / s, vy1 = (v.vh - oy) / s, k = c.valid, e = 0.5;
