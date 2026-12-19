@@ -308,7 +308,7 @@
       const st = this.st;
       const stl = h('select', {}, ...[['0', 'Only mine'], ['6', 'A few more (6)'], ['14', 'Some more (14)'], ['28', 'Many more (28)']].map(([v, l]) => h('option', { value: v, selected: String(st.extraStl) === v }, l))); stl.onchange = () => (st.extraStl = +stl.value);
       L.appendChild(this.sec('Settlements & roads', this.fld('Extra villages, towns and ruins', stl), this.check('Roads and trails between settlements', st.roads, (v) => (st.roads = v)), h('p', { class: 'hint' }, 'Roads follow the land, avoiding mountains and swamps. Your own roads are always kept.')));
-      L.appendChild(this.sec('Names', this.check('Name any unnamed kingdoms and seas', st.autoNames, (v) => (st.autoNames = v))));
+      L.appendChild(this.sec('Name things automatically', this.check('Name any unnamed kingdoms and seas', st.autoNames, (v) => (st.autoNames = v)), this.check('Name continents and islands', st.nameLand, (v) => (st.nameLand = v)), this.check('Name mountain ranges, forests, deserts and marshes', st.nameFeat, (v) => (st.nameFeat = v))));
       L.appendChild(this.sec('Decoration', this.check('Compass rose', st.compass, (v) => { st.compass = v; this.redraw(); }), this.check('Double-line border', st.frame, (v) => { st.frame = v; this.redraw(); })));
       const [W, H] = this.WH; const n = (k) => this.places.filter((p) => p.kind === k).length;
       R.appendChild(this.sec('Your world', h('div', { class: 'wz-sum' }, h('div', { class: 'wz-sum-name' }, st.name), h('div', {}, `${W} × ${H} cells · ${st.theme === 'colour' ? 'Colourful fantasy' : 'Parchment'} style`), h('div', {}, `${n('settlement')} settlements · ${n('label')} names · ${n('marker')} landmarks`), h('div', {}, `${this.lines.length} hand-drawn rivers, roads and borders`))));
@@ -328,6 +328,7 @@
         if (st.extraStl > 0) { const mine = world.settlements.slice(); world.settlements = []; MA.WorldGen.addSettlements(world, rng, st.extraStl + Math.min(mine.length, 10), dOcean); const extra = world.settlements.filter((s) => !mine.some((m) => Math.hypot(m.x - s.x, m.y - s.y) < 6)).slice(0, st.extraStl); world.settlements = mine.concat(extra); }
         if (st.roads && world.settlements.length > 1) MA.WorldGen.addRoads(world, rng);
         if (st.autoNames) { const hasR = world.labels.some((l) => l.style === 'region'), hasW = world.labels.some((l) => l.style === 'water'); const mine = world.labels.slice(); world.labels = []; MA.WorldGen.addLabels(world, rng, dOcean); world.labels = mine.concat(world.labels.filter((l) => (l.style === 'region' ? !hasR : !hasW) && !mine.some((m) => Math.hypot(m.x - l.x, m.y - l.y) < world.W / 6))); }
+        try { if (st.nameLand) MA.Naming.landmasses(world, rng); if (st.nameFeat) MA.Naming.features(world, rng); } catch (e) { console.error(e); }
         const app = MA.app; if (app.dirty) await app.saveNow(); this.close(); app.setWorld(world); await app.saveNow();
         MA.dom.toast(`"${world.name}" has been forged and saved. Double-click a settlement to design its town.`, 'info', 4200);
       } catch (e) { console.error(e); MA.dom.toast('Something went wrong forging the world: ' + e.message, 'warn', 5000); btn.disabled = false; busy.classList.add('hidden'); }

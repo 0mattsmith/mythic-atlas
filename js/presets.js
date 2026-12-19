@@ -40,6 +40,58 @@
   ];
 
   // ---------- build ----------
+  // ---------- automatic naming, shared by the prebuilt maps and the New World dialog ----------
+  const boxes = (w) => { const { W, H } = w;
+    const lblBox = (l) => { const wd = l.text.length * l.size * (l.style === 'region' ? 0.95 : 0.6); return [l.x - wd / 2, l.y - l.size * 0.7, l.x + wd / 2, l.y + l.size * 0.7]; };
+    const stlBox = (st) => { const wd = Math.max(5, (st.name || '').length * 1.9 + 2) * (st.scale || 1); return [st.x - wd / 2, st.y - 3.5, st.x + wd / 2, st.y + 7.5]; };
+    const hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    const clearAt = (box) => box[0] > 2 && box[2] < W - 2 && box[1] > 2 && box[3] < H - 2 && !w.labels.some((l) => hit(box, lblBox(l))) && !w.settlements.some((st) => hit(box, stlBox(st)));
+    return { lblBox, stlBox, hit, clearAt }; };
+  const components = (w, test, minCells) => { const { W, H } = w, N = W * H; const seen = new Uint8Array(N); const out = [];
+    for (let i0 = 0; i0 < N; i0++) { if (seen[i0] || !test(i0)) continue; const cells = [i0]; seen[i0] = 1;
+      for (let k = 0; k < cells.length; k++) { const c = cells[k], cx = c % W, cy = (c / W) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = cx + dx, Y = cy + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; const j = Y * W + X; if (!seen[j] && test(j)) { seen[j] = 1; cells.push(j); } } }
+      if (cells.length >= minCells) out.push(cells); }
+    return out.sort((a, b) => b.length - a.length); };
+  // place a label as near the middle of a group of cells as it fits
+  const placeIn = (w, cells, text, size, style, angle) => { const { W } = w; const { lblBox, clearAt } = boxes(w); let sx = 0, sy = 0; for (const c of cells) { sx += c % W; sy += (c / W) | 0; } sx /= cells.length; sy /= cells.length;
+    const cand = cells.map((c) => [c % W, (c / W) | 0]).sort((a, b) => Math.hypot(a[0] - sx, a[1] - sy) - Math.hypot(b[0] - sx, b[1] - sy));
+    for (let k = 0; k < cand.length && k < 4000; k += 2) { const [x, y] = cand[k]; const l = { x: x + 0.5, y: y + 0.5, text, size, style }; if (clearAt(lblBox(l))) { w.labels.push({ id: U.uid('lbl'), x: l.x, y: l.y, text, size, style, angle: angle || 0, color: '' }); return true; } }
+    return false; };
+  MA.Naming = {
+    // continents and islands
+    landmasses(w, r) { const { W, H } = w, N = W * H; const land = (i) => w.elev[i] > 0 && w.terrain[i] !== T.lake; let total = 0; for (let i = 0; i < N; i++) if (land(i)) total++; if (!total) return;
+      const masses = components(w, land, Math.max(30, Math.round(N / 600))).slice(0, 8);
+      masses.forEach((cells, k) => { const n = MA.names.place(r); const big = cells.length > total * 0.18; const mid = cells.length > total * 0.05;
+        const text = big ? r.pick(['The Continent of ' + n, n, 'The Lands of ' + n]) : mid ? r.pick([n, 'The ' + n + ' Isle', 'Isle of ' + n]) : r.pick(['Isle of ' + n, n + ' Isle', n + ' Island']);
+        let minX = W, maxX = 0; for (const c of cells) { const x = c % W; if (x < minX) minX = x; if (x > maxX) maxX = x; }
+        const size = Math.round(U.clamp((maxX - minX) * 1.3 / Math.max(8, text.length), W / 120, big ? W / 50 : W / 75) * 10) / 10;
+        placeIn(w, cells, text, size, 'place', 0); }); },
+    // mountain ranges, forests, deserts, marshes, hills and tundra
+    features(w, r, custom) { const { W, H } = w, N = W * H;
+      // name the great mountain ranges, forests, deserts, marshes and ice fields
+      const GROUPS = [
+        ['mountains', [T.mountains, T.snow, T.cliffs, T.volcanic], (n) => r.pick(['The ' + n + ' Mountains', 'The ' + n + ' Peaks', 'The ' + n + ' Range', 'The ' + n + ' Crags'])],
+        ['forest', [T.forest, T.ancient], (n) => r.pick([n + ' Wood', 'The ' + n + ' Forest', n + ' Weald', 'The ' + n + ' Woods'])],
+        ['desert', [T.desert, T.dunes], (n) => r.pick(['The ' + n + ' Waste', n + ' Sands', 'The ' + n + ' Expanse'])],
+        ['swamp', [T.swamp, T.marsh], (n) => r.pick([n + ' Fen', 'The ' + n + ' Mire', n + ' Marshes'])],
+        ['hills', [T.hills], (n) => r.pick(['The ' + n + ' Hills', n + ' Downs', n + ' Highlands'])],
+        ['tundra', [T.tundra], (n) => r.pick(['The ' + n + ' Barrens', n + ' Tundra', 'The ' + n + ' Steppe'])],
+      ];
+      const ROOTS = ['Grey', 'Raven', 'Wolf', 'Shadow', 'Storm', 'Iron', 'Silver', 'Thorn', 'Mist', 'Ash', 'Dusk', 'Frost', 'Gold', 'Elder', 'Bone', 'Wyrm', 'Whisper', 'Hollow', 'Black', 'Red', 'Sun', 'Moon', 'Star', 'Crow', 'Bramble', 'Ember', 'Gloom', 'Dragon', 'Giant', 'Witch', 'Serpent', 'Howling', 'Sorrow', 'Copper', 'Amber', 'Thunder', 'Falcon', 'Lantern', 'King\'s', 'Old Man\'s'];
+      const rootsLeft = r.shuffle ? r.shuffle(ROOTS.slice()) : ROOTS.slice().sort(() => r() - 0.5); const fname = () => rootsLeft.length && r() < 0.75 ? rootsLeft.pop() : MA.names.place(r);
+      const comp = new Int32Array(N).fill(-1); const minCells = Math.max(40, Math.round(N / 500)); const feats = [];
+      GROUPS.forEach(([key, ts, namer], gi) => { const set = new Set(ts);
+        for (let i0 = 0; i0 < N; i0++) { if (comp[i0] !== -1 || !set.has(w.terrain[i0]) || w.elev[i0] <= 0) continue; const cells = [i0]; comp[i0] = feats.length;
+          for (let k = 0; k < cells.length; k++) { const c = cells[k], cx = c % W, cy = (c / W) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = cx + dx, Y = cy + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; const j = Y * W + X; if (comp[j] === -1 && set.has(w.terrain[j]) && w.elev[j] > 0) { comp[j] = feats.length; cells.push(j); } } }
+          feats.push({ key, namer, cells, gi }); } });
+      custom = custom || {}; const usedNames = {};
+      feats.filter((f) => f.cells.length >= minCells).sort((a, b) => b.cells.length - a.cells.length).slice(0, Math.round(N / 9000) + 5).forEach((f) => {
+        const list = custom[f.key] || []; usedNames[f.key] = (usedNames[f.key] || 0); const text = list[usedNames[f.key]++] || f.namer(fname());
+        let minX = W, maxX = 0; for (const c of f.cells) { const x = c % W; if (x < minX) minX = x; if (x > maxX) maxX = x; }
+        const size = Math.round(U.clamp((maxX - minX) * 1.4 / Math.max(10, text.length), W / 105, W / 80) * 10) / 10;
+        placeIn(w, f.cells, text, size, 'place', 0); });
+    },
+  };
   const near = (w, x, y, rad, test) => { for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < w.W && Y < w.H && test(Y * w.W + X)) return true; } return false; };
   MA.Presets = {
     build(p) {
@@ -72,31 +124,7 @@
         if (ok(lblBox(l))) continue; const ox = l.x, oy = l.y; let done = false;
         for (let d = 1; d <= 16 && !done; d++) for (const [dx, dy] of [[0, -d], [0, d], [-d, 0], [d, 0], [-d, -d], [d, -d], [-d, d], [d, d]]) { l.x = ox + dx; l.y = oy + dy; const b = lblBox(l); if (b[0] > 1 && b[2] < W - 1 && b[1] > 1 && b[3] < H - 1 && ok(b)) { done = true; break; } }
         if (!done) { l.x = ox; l.y = oy; } }
-      // name the great mountain ranges, forests, deserts, marshes and ice fields
-      const GROUPS = [
-        ['mountains', [T.mountains, T.snow, T.cliffs, T.volcanic], (n) => r.pick(['The ' + n + ' Mountains', 'The ' + n + ' Peaks', 'The ' + n + ' Range', 'The ' + n + ' Crags'])],
-        ['forest', [T.forest, T.ancient], (n) => r.pick([n + ' Wood', 'The ' + n + ' Forest', n + ' Weald', 'The ' + n + ' Woods'])],
-        ['desert', [T.desert, T.dunes], (n) => r.pick(['The ' + n + ' Waste', n + ' Sands', 'The ' + n + ' Expanse'])],
-        ['swamp', [T.swamp, T.marsh], (n) => r.pick([n + ' Fen', 'The ' + n + ' Mire', n + ' Marshes'])],
-        ['hills', [T.hills], (n) => r.pick(['The ' + n + ' Hills', n + ' Downs', n + ' Highlands'])],
-        ['tundra', [T.tundra], (n) => r.pick(['The ' + n + ' Barrens', n + ' Tundra', 'The ' + n + ' Steppe'])],
-      ];
-      const ROOTS = ['Grey', 'Raven', 'Wolf', 'Shadow', 'Storm', 'Iron', 'Silver', 'Thorn', 'Mist', 'Ash', 'Dusk', 'Frost', 'Gold', 'Elder', 'Bone', 'Wyrm', 'Whisper', 'Hollow', 'Black', 'Red', 'Sun', 'Moon', 'Star', 'Crow', 'Bramble', 'Ember', 'Gloom', 'Dragon', 'Giant', 'Witch', 'Serpent', 'Howling', 'Sorrow', 'Copper', 'Amber', 'Thunder', 'Falcon', 'Lantern', 'King\'s', 'Old Man\'s'];
-      const rootsLeft = r.shuffle ? r.shuffle(ROOTS.slice()) : ROOTS.slice().sort(() => r() - 0.5); const fname = () => rootsLeft.length && r() < 0.75 ? rootsLeft.pop() : MA.names.place(r);
-      const comp = new Int32Array(N).fill(-1); const minCells = Math.max(40, Math.round(N / 500)); const feats = [];
-      GROUPS.forEach(([key, ts, namer], gi) => { const set = new Set(ts);
-        for (let i0 = 0; i0 < N; i0++) { if (comp[i0] !== -1 || !set.has(w.terrain[i0]) || w.elev[i0] <= 0) continue; const cells = [i0]; comp[i0] = feats.length;
-          for (let k = 0; k < cells.length; k++) { const c = cells[k], cx = c % W, cy = (c / W) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = cx + dx, Y = cy + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; const j = Y * W + X; if (comp[j] === -1 && set.has(w.terrain[j]) && w.elev[j] > 0) { comp[j] = feats.length; cells.push(j); } } }
-          feats.push({ key, namer, cells, gi }); } });
-      const custom = p.features || {}; const usedNames = {};
-      feats.filter((f) => f.cells.length >= minCells).sort((a, b) => b.cells.length - a.cells.length).slice(0, Math.round(N / 9000) + 5).forEach((f) => {
-        let sx = 0, sy = 0; for (const c of f.cells) { sx += c % W; sy += (c / W) | 0; } sx /= f.cells.length; sy /= f.cells.length;
-        const list = custom[f.key] || []; usedNames[f.key] = (usedNames[f.key] || 0); const text = list[usedNames[f.key]++] || f.namer(fname());
-        let minX = W, maxX = 0; for (const c of f.cells) { const x = c % W; if (x < minX) minX = x; if (x > maxX) maxX = x; }
-        const size = Math.round(U.clamp((maxX - minX) * 1.4 / Math.max(10, text.length), W / 105, W / 80) * 10) / 10;
-        const cand = f.cells.map((c) => [c % W, (c / W) | 0]).sort((a, b) => Math.hypot(a[0] - sx, a[1] - sy) - Math.hypot(b[0] - sx, b[1] - sy));
-        let best = null; for (let k = 0; k < cand.length && k < 4000; k += 2) { const [x, y] = cand[k]; if (clearAt(lblBox({ x: x + 0.5, y: y + 0.5, text, size, style: 'place' }))) { best = cand[k]; break; } } if (!best) return;
-        w.labels.push({ id: U.uid('lbl'), x: best[0] + 0.5, y: best[1] + 0.5, text, size, style: 'place', angle: 0, color: '' }); });
+      MA.Naming.features(w, r, p.features);
       // a line of lore for every settlement
       const LORE = { village: ['A quiet hamlet of farmers and shepherds.', 'Smoke curls from a dozen thatched roofs.', 'The villagers distrust strangers.'], farming: ['Golden fields feed half the realm.', 'Harvest festivals here are legendary.'], town: ['A busy market town on the crossroads.', 'Known for its ale and its gossip.', 'A guild town with a stern mayor.'],
         city: ['A great walled city of merchants and nobles.', 'Spires, slums and secrets.'], fortified: ['A fortress city that has never fallen.', 'Its walls bristle with ballistae.'], castle: ['Seat of a proud and ancient house.', 'A border keep watching the wilds.'], port: ['Ships from every shore crowd its docks.', 'Smugglers and sailors fill its taverns.'],

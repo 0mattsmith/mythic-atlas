@@ -26,6 +26,7 @@
       await new Promise((r) => setTimeout(r, 30));
       if (opt.random) w = MA.WorldGen.generate({ name: opt.name || 'New World', W, H, seed: opt.seed || (Math.random() * 1e9) | 0, landType: opt.landType, landPct: opt.landPct, settlements: opt.settlements, rivers: opt.rivers, roads: opt.roads, labels: opt.labels, climate: opt.climate });
       else { w = MA.World.create(opt.name || 'New World', W, H); if (opt.blank === 'land') { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const e = Math.min(x, y, W - 1 - x, H - 1 - y); w.elev[y * W + x] = e > 6 ? 12 : -20; } } }
+      if (opt.nameLand || opt.nameFeatures) { const r = U.rng(((opt.seed || w.seed || 1) * 31 + 7) >>> 0); try { if (opt.nameLand) MA.Naming.landmasses(w, r); if (opt.nameFeatures) MA.Naming.features(w, r); } catch (e) { console.error(e); } }
       if (opt.theme) w.settings.theme = opt.theme;
       this.setWorld(w); await this.saveNow(); return w;
     },
@@ -302,15 +303,20 @@
           <label class="fld"><span>Settlements</span><select id="nw-stl"><option value="auto">Automatic</option><option value="0">None</option><option value="6">Few (6)</option><option value="16">Some (16)</option><option value="32">Many (32)</option></select></label>
           <label class="fld chk"><input id="nw-riv" type="checkbox" checked><span>Rivers & lakes</span></label>
           <label class="fld chk"><input id="nw-roads" type="checkbox" checked><span>Roads between settlements</span></label>
-          <label class="fld chk"><input id="nw-lbl" type="checkbox" checked><span>Kingdom & sea names</span></label>
+
           <label class="fld"><span>Seed (optional, for repeatable worlds)</span><input id="nw-seed" type="text" placeholder="random"></label>
         </div>
+        <div class="nw-names"><div class="nw-names-t">Name things automatically</div>
+          <label class="fld chk nw-r"><input id="nw-lbl" type="checkbox" checked><span>Kingdoms & seas</span></label>
+          <label class="fld chk"><input id="nw-lmass" type="checkbox" checked><span>Continents & islands</span></label>
+          <label class="fld chk"><input id="nw-feat" type="checkbox" checked><span>Mountain ranges, forests, deserts & marshes</span></label>
+          <div class="nw-names-h">Untick to leave the map unnamed and add your own names with the Label tool.</div></div>
         <label class="fld"><span>Map style</span><select id="nw-theme"><option value="parchment">Traditional parchment</option><option value="colour">Colourful fantasy</option></select></label>`;
       MA.dom.modal({ title: randomOnly ? 'Generate a Random World' : 'Create a New World', body, buttons: [{ label: 'Cancel', value: null }, { label: 'Create World', primary: true, value: (box) => {
         const q = (id) => box.querySelector(id); let [W, H] = q('#nw-size').value === 'custom' ? [+q('#nw-w').value, +q('#nw-h').value] : q('#nw-size').value.split('x').map(Number); W = U.clamp(Math.round(W) || 320, 64, 1000); H = U.clamp(Math.round(H) || 220, 48, 1000);
         const start = q('#nw-start').value; const seedTxt = q('#nw-seed').value.trim(); const stl = q('#nw-stl').value;
-        return { name: q('#nw-name').value.trim() || 'New World', W, H, random: start === 'random', blank: start, landType: q('#nw-land').value, landPct: +q('#nw-pct').value / 100, climate: +q('#nw-clim').value, settlements: stl === 'auto' ? undefined : +stl, rivers: q('#nw-riv').checked ? undefined : 0, roads: q('#nw-roads').checked, labels: q('#nw-lbl').checked, seed: seedTxt ? (/^\d+$/.test(seedTxt) ? +seedTxt : U.hashStr(seedTxt)) : undefined, theme: q('#nw-theme').value };
-      } }], onOpen: (box, closeM) => { const q = (id) => box.querySelector(id); q('#nw-size').onchange = () => q('#nw-custom').classList.toggle('hidden', q('#nw-size').value !== 'custom'); q('#nw-start').onchange = () => q('#nw-rand').classList.toggle('hidden', q('#nw-start').value !== 'random'); q('#nw-pct').oninput = () => (q('#nw-pct-v').textContent = q('#nw-pct').value + '%'); if (randomOnly) q('#nw-start').parentElement.classList.add('hidden');
+        return { name: q('#nw-name').value.trim() || 'New World', W, H, random: start === 'random', blank: start, landType: q('#nw-land').value, landPct: +q('#nw-pct').value / 100, climate: +q('#nw-clim').value, settlements: stl === 'auto' ? undefined : +stl, rivers: q('#nw-riv').checked ? undefined : 0, roads: q('#nw-roads').checked, labels: q('#nw-lbl').checked, nameLand: q('#nw-lmass').checked, nameFeatures: q('#nw-feat').checked, seed: seedTxt ? (/^\d+$/.test(seedTxt) ? +seedTxt : U.hashStr(seedTxt)) : undefined, theme: q('#nw-theme').value };
+      } }], onOpen: (box, closeM) => { const q = (id) => box.querySelector(id); q('#nw-size').onchange = () => q('#nw-custom').classList.toggle('hidden', q('#nw-size').value !== 'custom'); q('#nw-start').onchange = () => { const v = q('#nw-start').value; q('#nw-rand').classList.toggle('hidden', v !== 'random'); q('.nw-r').classList.toggle('hidden', v !== 'random'); q('.nw-names').classList.toggle('hidden', v === 'ocean'); }; q('#nw-pct').oninput = () => (q('#nw-pct-v').textContent = q('#nw-pct').value + '%'); if (randomOnly) q('#nw-start').parentElement.classList.add('hidden');
         else { const b = h('button', { class: 'wz-offer', type: 'button', html: MA.icon.svg('treasure-map') + '<span><b>Draw it yourself with the Map Wizard</b><br>Sketch the coastline, paint terrain, then name and place every city, kingdom and landmark.</span>' }); b.onclick = () => { const name = q('#nw-name').value.trim(); const sz = q('#nw-size').value; closeM(null); MA.wizard.open({ name: name || undefined, size: sz === 'custom' ? undefined : sz, theme: q('#nw-theme').value }); }; const b2 = h('button', { class: 'wz-offer', type: 'button', html: MA.icon.svg('scroll-unfurled') + '<span><b>Start from a prebuilt map</b><br>Pick one of ' + MA.PRESETS.length + ' fully named, ready-made worlds (frozen north, desert sultanate, pirate isles and more), then make it your own.</span>' }); b2.onclick = () => { closeM(null); MA.Presets.gallery(); }; box.querySelector('.modal-body').prepend(b2); box.querySelector('.modal-body').prepend(b); } } })
         .then(async (opt) => { if (!opt) return; if (this.dirty) await this.saveNow(); await this.createWorld(opt); MA.dom.toast('"' + opt.name + '" created and saved.'); });
     },
