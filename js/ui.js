@@ -1,0 +1,256 @@
+/* Mythic Atlas - toolbars, panels, dialogs */
+'use strict';
+(function (MA) {
+  const U = MA.util, { h, $, $$ } = MA.dom;
+  const UI = MA.ui = {};
+  const collapsed = JSON.parse(localStorage.getItem('ma:collapsed') || '{}');
+  UI.tab = 'props';
+
+  // ---------- left toolbar ----------
+  UI.buildToolbar = () => {
+    const app = MA.app, ed = app.ed; const root = $('#tools'); root.innerHTML = '';
+    const filter = h('input', { type: 'search', class: 'tool-filter', placeholder: 'Find a tool…', oninput: (e) => { const q = e.target.value.toLowerCase(); $$('.tool-btn', root).forEach((b) => { b.style.display = !q || b.dataset.label.toLowerCase().includes(q) ? '' : 'none'; }); $$('.tool-sec', root).forEach((s) => { if (q) s.classList.remove('collapsed'); else if (collapsed[app.mode + s.dataset.title]) s.classList.add('collapsed'); }); } });
+    root.appendChild(filter);
+    for (const sec of ed.toolSections()) {
+      const key = app.mode + sec.title; const isCol = collapsed[key] != null ? collapsed[key] : (sec.title !== 'Tools' && !/Terrain|Coast|Settlement|Residential|Commercial|Characters|Furniture/.test(sec.title));
+      const body = h('div', { class: 'tool-grid' });
+      const s = h('div', { class: 'tool-sec' + (isCol ? ' collapsed' : ''), 'data-title': sec.title }, h('div', { class: 'tool-sec-title', onclick: () => { s.classList.toggle('collapsed'); collapsed[key] = s.classList.contains('collapsed'); localStorage.setItem('ma:collapsed', JSON.stringify(collapsed)); } }, h('span', { class: 'chev' }, '▸'), sec.title), body);
+      for (const it of sec.items) {
+        const b = h('button', { class: 'tool-btn' + (ed.tool === it.id ? ' active' : ''), 'data-tool': it.id, 'data-label': it.label, title: it.label + ' — ' + (it.hint || ''), draggable: it.draggable ? 'true' : null,
+          onclick: () => { app.setTool(it.id); },
+          ondragstart: (e) => { e.dataTransfer.setData('text/plain', 'ma:' + it.id); e.dataTransfer.effectAllowed = 'copy'; } });
+        if (it.swatch) b.appendChild(h('span', { class: 'swatch', style: { background: it.swatch } }, it.icon ? h('span', { html: MA.icon.svg(it.icon) }) : ''));
+        else b.appendChild(h('span', { class: 'ico', html: MA.icon.svg(it.icon) }));
+        b.appendChild(h('span', { class: 'lbl' }, it.label)); body.appendChild(b);
+      }
+      if (sec.extra) for (const x of sec.extra) body.appendChild(h('button', { class: 'tool-wide', onclick: x.action, html: MA.icon.svg(x.icon) + ' ' + U.esc(x.label) }));
+      root.appendChild(s);
+    }
+  };
+  UI.markTool = () => { $$('.tool-btn').forEach((b) => b.classList.toggle('active', b.dataset.tool === MA.app.ed.tool)); };
+
+  // ---------- form helper ----------
+  // fields: [{k,label,type,opts,min,max,step,ph,rows,full}]
+  UI.form = (obj, fields, onChange) => {
+    const app = MA.app; const wrap = h('div', { class: 'form' }); let cpDone = false;
+    const cp = () => { if (!cpDone) { app.ed.checkpoint(); cpDone = true; } };
+    for (const f of fields) {
+      if (f.type === 'heading') { wrap.appendChild(h('div', { class: 'form-h' }, f.label)); continue; }
+      if (f.type === 'icon') { const cur = (f.get ? f.get(obj) : obj[f.k]) || f.def; const btn = h('button', { class: 'btn icon-pick-btn', type: 'button', html: MA.icon.svg(cur) + ' <span>Change icon…</span>' });
+        btn.onclick = () => MA.iconPicker(cur, f.def).then((name) => { if (name === null) return; app.ed.checkpoint(); const v = name === f.def ? '' : name; if (f.set) f.set(obj, v); else obj[f.k] = v; onChange && onChange(f.k, v); app.changed(); UI.refreshPanel(); });
+        wrap.appendChild(h('div', { class: 'fld' }, h('span', {}, f.label), btn)); continue; }
+      if (f.type === 'html') { wrap.appendChild(h('div', { class: 'form-note', html: f.html })); continue; }
+      const get = () => (f.get ? f.get(obj) : obj[f.k]); const set = (v) => { if (f.set) f.set(obj, v); else obj[f.k] = v; onChange && onChange(f.k, v); app.changed(); };
+      let inp;
+      const v = get();
+      if (f.type === 'textarea') inp = h('textarea', { rows: f.rows || 3, placeholder: f.ph || '', 'data-k': f.k }, v == null ? '' : String(v));
+      else if (f.type === 'select') { inp = h('select', { 'data-k': f.k }); for (const o of f.opts) { if (o.group) { const og = h('optgroup', { label: o.group }); for (const q of o.items) og.appendChild(h('option', { value: q[0], selected: String(v) === String(q[0]) }, q[1])); inp.appendChild(og); } else inp.appendChild(h('option', { value: o[0], selected: String(v) === String(o[0]) }, o[1])); } }
+      else if (f.type === 'checkbox') inp = h('input', { type: 'checkbox', checked: !!v, 'data-k': f.k });
+      else if (f.type === 'color') inp = h('input', { type: 'color', value: v || f.def || '#888888', 'data-k': f.k });
+      else if (f.type === 'range') inp = h('input', { type: 'range', min: f.min, max: f.max, step: f.step || 1, value: v, 'data-k': f.k });
+      else if (f.type === 'number') inp = h('input', { type: 'number', min: f.min, max: f.max, step: f.step || 1, value: Math.round(v * 100) / 100, 'data-k': f.k });
+      else inp = h('input', { type: 'text', value: v == null ? '' : v, placeholder: f.ph || '', 'data-k': f.k });
+      const out = f.type === 'range' ? h('span', { class: 'rng-val' }, f.fmt ? f.fmt(v) : String(v)) : null;
+      const conv = (x) => f.type === 'range' || f.type === 'number' ? +x : f.type === 'checkbox' ? inp.checked : x;
+      if (f.type === 'checkbox' || f.type === 'select') inp.addEventListener('change', () => { if (f.noHistory !== true) cp(); cpDone = false; set(conv(inp.value)); if (f.refresh) UI.refreshPanel(); });
+      else { inp.addEventListener('focus', () => { cpDone = false; }); inp.addEventListener('input', () => { if (!f.noHistory) cp(); const x = conv(inp.value); if (out) out.textContent = f.fmt ? f.fmt(x) : String(x); set(x); }); inp.addEventListener('change', () => { cpDone = false; if (f.refresh) UI.refreshPanel(); }); }
+      if (f.type === 'checkbox') wrap.appendChild(h('label', { class: 'fld chk' }, inp, h('span', {}, f.label)));
+      else wrap.appendChild(h('label', { class: 'fld' + (f.full ? ' full' : '') }, h('span', {}, f.label, out ? ' ' : '', out || ''), inp));
+    }
+    return wrap;
+  };
+  UI.buttons = (list) => h('div', { class: 'btn-row' }, list.filter(Boolean).map((b) => h('button', { class: 'btn' + (b.primary ? ' primary' : '') + (b.danger ? ' danger' : ''), onclick: b.action, title: b.title || '', html: (b.icon ? MA.icon.svg(b.icon) + ' ' : '') + U.esc(b.label) })));
+  UI.focusField = (k) => { UI.setTab('props'); setTimeout(() => { const el = $(`#panel [data-k="${k}"]`); if (el) { el.focus(); if (el.select) el.select(); } }, 30); };
+
+  // ---------- right panel ----------
+  UI.setTab = (t) => { UI.tab = t; $$('.ptab').forEach((b) => b.classList.toggle('active', b.dataset.tab === t)); UI.refreshPanel(); };
+  UI.refreshPanel = () => {
+    const app = MA.app; if (!app || !app.ed) return; const p = $('#panel'); const st = p.scrollTop; p.innerHTML = ''; const ed = app.ed;
+    if (UI.tab === 'layers') p.appendChild(UI.layersPanel(ed)); else if (UI.tab === 'map') p.appendChild(UI.settingsPanel(ed)); else p.appendChild(UI.propsPanel(ed));
+    p.scrollTop = st; UI.updateBreadcrumb();
+  };
+  const head = (icon, title, sub) => h('div', { class: 'p-head' }, h('span', { class: 'p-ico', html: MA.icon.svg(icon || 'scroll-unfurled') }), h('div', {}, h('div', { class: 'p-title' }, title || ''), sub ? h('div', { class: 'p-sub' }, sub) : ''));
+  const toolInfo = (ed) => { const t = ed.toolSections().flatMap((s) => s.items).find((i) => i.id === ed.tool); return t ? h('div', { class: 'tool-info' }, head(t.icon || 'arrow-cursor', t.label, 'Active tool'), h('p', { class: 'hint' }, t.hint || '')) : h('div'); };
+
+  UI.propsPanel = (ed) => {
+    const app = MA.app; const wrap = h('div');
+    if (ed.kind === 'world') {
+      const o = ed.getSel(); const w = ed.world; const refreshR = () => app.requestRender();
+      if (o && ed.sel.type === 'settlement') {
+        wrap.appendChild(head(MA.SETTLEMENTS[o.type].icon, o.name, MA.SETTLEMENTS[o.type].name));
+        wrap.appendChild(UI.buttons([{ label: 'Enter Town ▸', primary: true, icon: 'medieval-village-01', action: () => app.enterTown(o) }]));
+        wrap.appendChild(UI.form(o, [
+          { k: 'name', label: 'Settlement name' },
+          { k: 'type', label: 'Settlement type', type: 'select', opts: Object.entries(MA.SETTLEMENTS).map(([k, v]) => [k, v.name]), refresh: true },
+          { k: 'notes', label: 'Notes & lore', type: 'textarea', rows: 5, ph: 'History, rulers, population, rumours…' },
+          { k: 'hidden', label: 'Hidden from players (DM view only)', type: 'checkbox' },
+          { type: 'heading', label: 'Appearance' },
+          { k: 'icon', label: 'Map icon', type: 'icon', def: MA.SETTLEMENTS[o.type].icon },
+          { k: 'scale', label: 'Icon & name size', type: 'range', min: 0.5, max: 3, step: 0.05, get: (x) => x.scale || 1, fmt: (v) => Math.round(v * 100) + '%' },
+          { k: 'color', label: 'Icon colour', type: 'color', def: '#7a1f1f' },
+          { k: 'labelColor', label: 'Name colour', type: 'color', def: '#3a2817' },
+        ], refreshR));
+        wrap.appendChild(UI.buttons([{ label: 'Reset appearance', action: () => { ed.checkpoint(); delete o.icon; delete o.scale; delete o.color; delete o.labelColor; app.changed(); UI.refreshPanel(); } }]));
+        wrap.appendChild(h('div', { class: 'form-note' }, `Location: ${o.x.toFixed(1)}, ${o.y.toFixed(1)} · ${o.townId && w.towns[o.townId] ? w.towns[o.townId].objects.filter((b) => b.kind === 'building').length + ' buildings designed' : 'Town not yet designed (opens with a generated layout)'}`));
+        wrap.appendChild(UI.buttons([{ label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
+      } else if (o && ed.sel.type === 'marker') {
+        wrap.appendChild(head(MA.MARKERS[o.type].icon, o.name, 'Location marker'));
+        wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Marker type', type: 'select', opts: Object.entries(MA.MARKERS).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'icon', label: 'Map icon', type: 'icon', def: MA.MARKERS[o.type].icon }, { k: 'scale', label: 'Size', type: 'range', min: 0.5, max: 3, step: 0.05, get: (x) => x.scale || 1, fmt: (v) => Math.round(v * 100) + '%' }, { k: 'color', label: 'Colour', type: 'color' }, { k: 'notes', label: 'Notes', type: 'textarea', rows: 5 }, { k: 'hidden', label: 'Hidden from players (DM view only)', type: 'checkbox' }], refreshR));
+        wrap.appendChild(UI.buttons([{ label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
+      } else if (o && ed.sel.type === 'label') {
+        wrap.appendChild(head('quill', o.text, 'Map label'));
+        wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'style', label: 'Style', type: 'select', opts: [['region', 'Kingdom / region (large capitals)'], ['water', 'Sea / water (italic)'], ['place', 'Place name']] }, { k: 'size', label: 'Size', type: 'range', min: 0.5, max: 30, step: 0.1 }, { k: 'angle', label: 'Angle', type: 'range', min: -1.57, max: 1.57, step: 0.01, fmt: (v) => Math.round(v * 57.3) + '°' }, { k: 'color', label: 'Colour (blank = theme)', type: 'color', def: '#3a2817' }], refreshR));
+        wrap.appendChild(UI.buttons([{ label: 'Reset colour', action: () => { ed.checkpoint(); o.color = ''; app.changed(); UI.refreshPanel(); } }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
+      } else if (o && ed.sel.type === 'line') {
+        const def = MA.WORLD_LINES[o.kind]; wrap.appendChild(head(def.icon, o.name || def.name, def.name));
+        wrap.appendChild(UI.form(o, [{ k: 'kind', label: 'Type', type: 'select', opts: Object.entries(MA.WORLD_LINES).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'name', label: 'Name', ph: o.kind === 'river' ? 'e.g. River Ashwater' : '' }, { k: 'width', label: 'Width', type: 'range', min: 0.2, max: 5, step: 0.05 }, { k: 'color', label: 'Colour (blank = theme)', type: 'color', def: o.kind === 'border' ? '#8b2a2a' : '#6f8f95' }], refreshR));
+        wrap.appendChild(h('p', { class: 'hint' }, 'Drag the white points to reshape. Drag the line to move it.' + (o.kind === 'river' ? ' Rivers widen toward their final point (the mouth).' : '')));
+        wrap.appendChild(UI.buttons([o.kind === 'river' ? { label: 'Reverse flow', action: () => { ed.checkpoint(); o.points = o.points.slice().reverse(); app.changed(); } } : null, { label: 'Reset colour', action: () => { ed.checkpoint(); o.color = ''; app.changed(); } }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
+      } else {
+        wrap.appendChild(toolInfo(ed));
+        if (ed.isBrush()) { const flds = [{ label: 'Brush size', type: 'range', min: 1, max: 40, step: 1, get: () => ed.brush, set: (_, v) => { ed.brush = v; }, noHistory: true }];
+          if (/raise|lower|smooth|roughen/.test(ed.tool)) flds.push({ label: 'Strength', type: 'range', min: 1, max: 10, get: () => ed.strength, set: (_, v) => { ed.strength = v; }, noHistory: true });
+          if (ed.tool.startsWith('terrain:')) flds.push({ label: 'Terrain brushes may create new land over water', type: 'checkbox', get: () => ed.createLand, set: (_, v) => { ed.createLand = v; }, noHistory: true });
+          wrap.appendChild(UI.form({}, flds, () => app.requestRender())); wrap.appendChild(h('p', { class: 'hint' }, 'Tip: [ and ] change brush size. Hold Space or use the middle mouse button to pan while painting.')); }
+        if (ed.tool === 'label') wrap.appendChild(UI.form({}, [{ label: 'Label style', type: 'select', opts: [['region', 'Kingdom / region'], ['water', 'Sea / water'], ['place', 'Place name']], get: () => ed.labelStyle, set: (_, v) => { ed.labelStyle = v; }, noHistory: true }]));
+        wrap.appendChild(h('div', { class: 'form-h' }, 'This World'));
+        wrap.appendChild(UI.form(w, [{ k: 'name', label: 'World name', noHistory: true }], () => UI.updateBreadcrumb()));
+        wrap.appendChild(h('div', { class: 'stats' }, h('div', {}, h('b', {}, w.W + ' × ' + w.H), ' cells'), h('div', {}, h('b', {}, String(w.settlements.length)), ' settlements'), h('div', {}, h('b', {}, String(Object.keys(w.towns).length)), ' towns designed'), h('div', {}, h('b', {}, String(w.lines.filter((l) => l.kind === 'river').length)), ' rivers')));
+        wrap.appendChild(UI.buttons([{ label: 'Random world…', icon: 'perspective-dice-six-faces-random', action: () => app.newWorldDialog(true) }]));
+        wrap.appendChild(h('p', { class: 'hint' }, 'Place a settlement from the left toolbar, then double-click it (or select it and press "Enter Town") to design the town.'));
+      }
+      return wrap;
+    }
+    if (ed.kind === 'town') {
+      const o = ed.getSel(); const t = ed.town; const rr = () => app.requestRender();
+      if (o && ed.sel.type === 'obj' && o.kind === 'building') {
+        const def = MA.BUILDINGS[o.type]; wrap.appendChild(head(def.icon, o.name || def.name, def.name + (o.hidden ? ' · hidden' : '')));
+        wrap.appendChild(UI.buttons([{ label: 'Open Interior ▸', primary: true, icon: 'wooden-door', action: () => app.enterBuilding(o) }]));
+        wrap.appendChild(UI.form(o, [
+          { type: 'heading', label: 'Information' },
+          { k: 'name', label: 'Building name' },
+          { k: 'type', label: 'Building type', type: 'select', opts: MA.BUILDING_CATS.map((c) => ({ group: c.name, items: Object.entries(MA.BUILDINGS).filter(([, b]) => b.cat === c.key).map(([k, b]) => [k, b.name]) })), refresh: true },
+          { k: 'description', label: 'Description', type: 'textarea', rows: 3 },
+          { k: 'owner', label: 'Owner or resident' },
+          { k: 'npcs', label: 'Important NPCs', type: 'textarea', rows: 3 },
+          { k: 'services', label: 'Items or services available', type: 'textarea', rows: 3 },
+          { k: 'quests', label: 'Quests & secrets', type: 'textarea', rows: 3 },
+          { k: 'notes', label: 'Additional notes', type: 'textarea', rows: 3 },
+          { k: 'hidden', label: 'Hidden location (visible in DM view only)', type: 'checkbox', refresh: true },
+          { type: 'heading', label: 'Appearance' },
+          { k: 'color', label: 'Roof colour', type: 'color', def: def.roof },
+          { k: 'wallColor', label: 'Stone / wall colour', type: 'color', def: '#a39d90' },
+          { k: 'style', label: 'Style', type: 'select', opts: Object.entries(MA.ROOF_STYLES).map(([k, v]) => [k, v]) },
+          { k: 'w', label: 'Width (ft)', type: 'number', min: 2, max: 600 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 2, max: 600 },
+          { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' },
+        ], rr));
+        wrap.appendChild(UI.buttons([{ label: 'Reset colours', action: () => { ed.checkpoint(); o.color = ''; o.wallColor = ''; app.changed(); UI.refreshPanel(); } }, { label: 'Duplicate', icon: 'stone-block', action: () => ed.duplicateSel() }]));
+        wrap.appendChild(UI.buttons([{ label: 'To front', action: () => ed.arrange(1) }, { label: 'To back', action: () => ed.arrange(-1) }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
+        return wrap;
+      }
+      if (o && ed.sel.type === 'obj') {
+        if (o.kind === 'decor') { const d = MA.DECOR[o.type]; wrap.appendChild(head(d.icon, d.name, 'Decoration')); wrap.appendChild(UI.form(o, [{ k: 'type', label: 'Type', type: 'select', opts: Object.entries(MA.DECOR).map(([k, v]) => [k, v.name]) }, { k: 'color', label: 'Colour', type: 'color', def: '#6f9a45' }, { k: 'w', label: 'Width (ft)', type: 'number', min: 1, max: 300 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 1, max: 300 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }], rr)); }
+        else if (o.kind === 'poi') { const d = MA.POIS[o.type]; wrap.appendChild(head(d.icon, o.name, d.name)); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Type', type: 'select', opts: Object.entries(MA.POIS).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'notes', label: 'Notes / secrets', type: 'textarea', rows: 6 }, { k: 'hidden', label: 'Hidden location (visible in DM view only)', type: 'checkbox' }, { k: 'color', label: 'Colour', type: 'color', def: d.color }], rr)); }
+        else if (o.kind === 'label') { wrap.appendChild(head('quill', o.text, 'Label')); wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'size', label: 'Size (ft)', type: 'range', min: 2, max: 120, step: 1 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }, { k: 'color', label: 'Colour', type: 'color', def: '#2a1d10' }], rr)); }
+        wrap.appendChild(UI.buttons([{ label: 'Duplicate', action: () => ed.duplicateSel() }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }])); return wrap;
+      }
+      if (o && ed.sel.type === 'line') { const def = MA.TOWN_LINES[o.kind] || {}; wrap.appendChild(head(def.icon, o.name || def.name, def.name)); wrap.appendChild(UI.form(o, [{ k: 'kind', label: 'Type', type: 'select', opts: Object.entries(MA.TOWN_LINES).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'name', label: 'Name (street / river name)' }, { k: 'width', label: 'Width (ft)', type: 'range', min: 1, max: 80, step: 0.5 }, { k: 'closed', label: 'Closed loop (ring around an area)', type: 'checkbox' }, o.kind === 'castle_wall' ? { k: 'towers', label: 'Towers at corners', type: 'checkbox', get: (x) => x.towers !== false } : null, { k: 'color', label: 'Colour', type: 'color', def: '#c8a978' }].filter(Boolean), rr)); wrap.appendChild(h('p', { class: 'hint' }, 'Drag white points to reshape. Double-click the selected line to insert a point.')); wrap.appendChild(UI.buttons([{ label: 'Reset colour', action: () => { ed.checkpoint(); o.color = ''; app.changed(); } }, { label: 'Duplicate', action: () => ed.duplicateSel() }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }])); return wrap; }
+      if (o && ed.sel.type === 'poly') { wrap.appendChild(head(o.kind === 'water' ? 'waves' : 'vertical-banner', o.name || 'Area', o.kind)); wrap.appendChild(UI.form(o, [{ k: 'kind', label: 'Area type', type: 'select', opts: [['district', 'District'], ['water', 'Lake / sea'], ['plaza', 'Paved plaza'], ['woods', 'Woodland']] }, { k: 'name', label: 'Name' }, { k: 'color', label: 'Colour', type: 'color' }, { k: 'notes', label: 'Notes', type: 'textarea', rows: 4 }], rr)); wrap.appendChild(UI.buttons([{ label: 'To back', action: () => ed.arrange(-1) }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }])); return wrap; }
+      wrap.appendChild(toolInfo(ed));
+      wrap.appendChild(h('div', { class: 'form-h' }, 'This Settlement'));
+      wrap.appendChild(UI.form(ed.stl, [{ k: 'name', label: 'Settlement name', noHistory: true }, { k: 'type', label: 'Settlement type', type: 'select', opts: Object.entries(MA.SETTLEMENTS).map(([k, v]) => [k, v.name]), noHistory: true }, { k: 'notes', label: 'Notes & lore', type: 'textarea', rows: 4, noHistory: true }], () => { UI.updateBreadcrumb(); rr(); }));
+      wrap.appendChild(h('div', { class: 'stats' }, h('div', {}, h('b', {}, t.W + ' × ' + t.H), ' ft'), h('div', {}, h('b', {}, String(t.objects.filter((b) => b.kind === 'building').length)), ' buildings'), h('div', {}, h('b', {}, String(t.lines.filter((l) => /road|path/.test(l.kind)).length)), ' roads')));
+      wrap.appendChild(UI.buttons([{ label: 'Generate random town', icon: 'perspective-dice-six-faces-random', action: () => ed.regenerate() }]));
+      wrap.appendChild(UI.buttons([{ label: '◂ Back to world map', icon: 'treasure-map', action: () => app.exitToWorld() }]));
+      return wrap;
+    }
+    // interior
+    const o = ed.getSel(); const it = ed.it; const rr = () => app.requestRender();
+    if (o && ed.sel.type === 'obj') {
+      if (o.kind === 'npc') { wrap.appendChild(head(o.type, o.name, o.role || 'Character')); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'role', label: 'Role / occupation' }, { k: 'type', label: 'Portrait', type: 'select', opts: Object.entries(MA.NPC_ICONS).map(([k, v]) => [k, v]), refresh: true }, { k: 'description', label: 'Description & personality', type: 'textarea', rows: 4 }, { k: 'notes', label: 'Stats, motives & secrets', type: 'textarea', rows: 4 }, { k: 'hidden', label: 'Hidden (DM view only)', type: 'checkbox' }, { k: 'color', label: 'Token colour', type: 'color', def: '#2f5f8a' }], rr)); }
+      else if (o.kind === 'item') { wrap.appendChild(head(o.type, o.name, 'Important object')); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Icon', type: 'select', opts: Object.entries(MA.ITEM_ICONS).map(([k, v]) => [k, v]), refresh: true }, { k: 'description', label: 'Description', type: 'textarea', rows: 4 }, { k: 'value', label: 'Value' }, { k: 'notes', label: 'Notes / secrets', type: 'textarea', rows: 3 }, { k: 'hidden', label: 'Hidden (DM view only)', type: 'checkbox' }], rr)); }
+      else if (o.kind === 'furniture') { const d = MA.FURNITURE[o.type]; wrap.appendChild(head('table', o.name || d.name, 'Furniture')); wrap.appendChild(UI.form(o, [{ k: 'type', label: 'Type', type: 'select', opts: Object.entries(MA.FURNITURE).map(([k, v]) => [k, v.name]) }, { k: 'name', label: 'Name / label' }, { k: 'color', label: 'Colour', type: 'color', def: d.color }, { k: 'notes', label: 'Notes', type: 'textarea', rows: 3 }, { k: 'w', label: 'Width (ft)', type: 'number', min: 0.5, max: 100, step: 0.5 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 0.5, max: 100, step: 0.5 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }], rr)); }
+      else if (o.kind === 'label') { wrap.appendChild(head('quill', o.text, 'Label')); wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'size', label: 'Size (ft)', type: 'range', min: 0.5, max: 10, step: 0.1 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436 }, { k: 'color', label: 'Colour', type: 'color', def: '#fff6e0' }], rr)); }
+      wrap.appendChild(UI.buttons([{ label: 'Duplicate', action: () => ed.duplicateSel() }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }])); return wrap;
+    }
+    if (o && ed.sel.type === 'line') { wrap.appendChild(head('stone-wall', 'Interior wall', '')); wrap.appendChild(UI.form(o, [{ k: 'width', label: 'Thickness (ft)', type: 'range', min: 0.3, max: 4, step: 0.1 }, { k: 'closed', label: 'Closed loop', type: 'checkbox' }], rr)); wrap.appendChild(UI.buttons([{ label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }])); return wrap; }
+    wrap.appendChild(head(MA.BUILDINGS[ed.b.type].icon, ed.b.name || MA.BUILDINGS[ed.b.type].name, 'Building interior'));
+    wrap.appendChild(h('div', { class: 'form-h' }, 'Floors'));
+    const fl = h('div', { class: 'floors' }); it.floors.forEach((f, i) => fl.appendChild(h('button', { class: 'floor-btn' + (i === it.cur ? ' active' : ''), onclick: () => ed.setFloor(i) }, f.name))); wrap.appendChild(fl);
+    wrap.appendChild(UI.buttons([{ label: '+ Add floor', action: async () => { const n = await MA.dom.prompt('Add floor', 'Floor name', it.floors.length === 1 ? 'Upper Floor' : 'Floor ' + (it.floors.length + 1)); if (!n) return; ed.checkpoint(); it.floors.push({ id: U.uid('fl'), name: n, objects: [], lines: [], polys: [] }); ed.setFloor(it.floors.length - 1); } }, { label: 'Rename', action: async () => { const n = await MA.dom.prompt('Rename floor', 'Floor name', ed.floor.name); if (!n) return; ed.checkpoint(); ed.floor.name = n; app.changed(); UI.refreshPanel(); } }, it.floors.length > 1 ? { label: 'Delete floor', danger: true, action: async () => { if (!(await MA.dom.confirm('Delete floor?', `Delete "${ed.floor.name}" and everything on it?`))) return; ed.checkpoint(); it.floors.splice(it.cur, 1); ed.setFloor(Math.max(0, it.cur - 1)); } } : null]));
+    wrap.appendChild(UI.form(it.settings, [{ k: 'floorStyle', label: 'Floor style', type: 'select', opts: [['wood', 'Wooden planks'], ['stone', 'Flagstones'], ['tile', 'Chequered tiles'], ['dirt', 'Packed earth']] }], rr));
+    wrap.appendChild(h('div', { class: 'form-h' }, 'Building information'));
+    wrap.appendChild(UI.form(ed.b, [{ k: 'name', label: 'Building name' }, { k: 'owner', label: 'Owner or resident' }, { k: 'description', label: 'Description', type: 'textarea', rows: 3 }, { k: 'npcs', label: 'Important NPCs', type: 'textarea', rows: 3 }, { k: 'services', label: 'Items or services available', type: 'textarea', rows: 2 }, { k: 'quests', label: 'Quests & secrets', type: 'textarea', rows: 3 }, { k: 'notes', label: 'Additional notes', type: 'textarea', rows: 2 }], () => UI.updateBreadcrumb()));
+    wrap.appendChild(toolInfo(ed));
+    wrap.appendChild(UI.buttons([{ label: '◂ Back to town', icon: 'medieval-village-01', action: () => app.exitToTown() }]));
+    return wrap;
+  };
+
+  UI.layersPanel = (ed) => {
+    const app = MA.app; const wrap = h('div'); wrap.appendChild(head('layers' in MA.icon ? 'hexes' : 'hexes', 'Layers', 'Show or hide map layers'));
+    const list = ed.layerList(); if (!list.length) { wrap.appendChild(h('p', { class: 'hint' }, 'Interiors have a single layer. Use floors to organise multi-level buildings.')); return wrap; }
+    const L = ed.layers; for (const [k, label] of list) wrap.appendChild(h('label', { class: 'fld chk layer' }, h('input', { type: 'checkbox', checked: L[k] !== false, onchange: (e) => { L[k] = e.target.checked; app.changed(); } }), h('span', {}, label)));
+    wrap.appendChild(h('p', { class: 'hint' }, 'Hidden layers are also left out of PNG / PDF exports.')); return wrap;
+  };
+
+  UI.settingsPanel = (ed) => {
+    const app = MA.app; const wrap = h('div'); const rr = () => app.requestRender();
+    if (ed.kind === 'world') {
+      const w = ed.world, s = w.settings; wrap.appendChild(head('cog', 'Map Settings', w.name));
+      wrap.appendChild(UI.form(s, [{ k: 'theme', label: 'Map style', type: 'select', opts: Object.entries(MA.THEMES).map(([k, v]) => [k, v.name]), noHistory: true }], () => { ed.renderer.applyTheme(); ed.renderer.renderAll(); UI.buildToolbar(); rr(); }));
+      wrap.appendChild(h('div', { class: 'form-h' }, 'Colours'));
+      const th = MA.World.theme(w); const cols = [['shallow', 'Shallow water'], ['deep', 'Deep ocean'], ['ink', 'Ink & coastlines'], ['river', 'Rivers'], ['road', 'Roads'], ['border', 'Borders']].map(([k, l]) => ({ label: l, type: 'color', get: () => th[k], set: (_, v) => { s.colors[k] = v; }, noHistory: true }));
+      const tcols = MA.TERRAIN.map((t) => ({ label: t.name, type: 'color', get: () => th.terrain[t.key], set: (_, v) => { s.colors[t.key] = v; }, noHistory: true }));
+      const reRender = U.debounce(() => { ed.renderer.applyTheme(); ed.renderer.renderAll(); UI.buildToolbar(); rr(); }, 250);
+      const f1 = UI.form({}, cols.concat(tcols), reRender); f1.classList.add('two-col'); wrap.appendChild(f1);
+      wrap.appendChild(UI.buttons([{ label: 'Reset colours', action: () => { s.colors = {}; ed.renderer.applyTheme(); ed.renderer.renderAll(); app.changed(); UI.buildToolbar(); UI.refreshPanel(); } }]));
+      wrap.appendChild(h('div', { class: 'form-h' }, 'Grid & scale'));
+      wrap.appendChild(UI.form(s.grid, [{ k: 'type', label: 'Grid', type: 'select', opts: [['none', 'None'], ['square', 'Square'], ['hex', 'Hexagonal']], noHistory: true }, { k: 'size', label: 'Grid size (cells)', type: 'range', min: 1, max: 60, step: 0.5, noHistory: true }, { k: 'opacity', label: 'Grid opacity', type: 'range', min: 0.05, max: 1, step: 0.05, noHistory: true }, { k: 'color', label: 'Grid colour', type: 'color', noHistory: true }], () => { app.updateTopbar(); rr(); }));
+      wrap.appendChild(UI.form(s, [{ k: 'milesPerCell', label: 'Miles per map cell', type: 'number', min: 0.1, max: 500, step: 0.1, noHistory: true }, { k: 'compass', label: 'Show compass rose', type: 'checkbox', noHistory: true }, { k: 'frame', label: 'Show decorative border', type: 'checkbox', noHistory: true }], rr));
+      wrap.appendChild(h('div', { class: 'form-h' }, 'Map size'));
+      const size = { W: w.W, H: w.H };
+      wrap.appendChild(UI.form(size, [{ k: 'W', label: 'Width (cells)', type: 'number', min: 64, max: 1000, noHistory: true }, { k: 'H', label: 'Height (cells)', type: 'number', min: 48, max: 1000, noHistory: true }]));
+      wrap.appendChild(UI.buttons([{ label: 'Resize map', action: async () => { const nW = U.clamp(Math.round(size.W), 64, 1000), nH = U.clamp(Math.round(size.H), 48, 1000); if (nW === w.W && nH === w.H) return; if (!(await MA.dom.confirm('Resize map?', `Resize to ${nW} × ${nH}? Land is kept centred; shrinking crops the edges. Undo history will be cleared.`, 'Resize'))) return; ed.resize(nW, nH); UI.refreshPanel(); } }]));
+      return wrap;
+    }
+    const st = ed.settings; wrap.appendChild(head('cog', ed.kind === 'town' ? 'Town Settings' : 'Interior Settings', ''));
+    wrap.appendChild(UI.form(st.grid, [{ k: 'type', label: 'Grid', type: 'select', opts: [['none', 'None'], ['square', 'Square'], ['hex', 'Hexagonal']], noHistory: true }, { k: 'size', label: 'Grid size (ft)', type: 'range', min: 1, max: 100, step: 1, noHistory: true }, { k: 'opacity', label: 'Grid opacity', type: 'range', min: 0.05, max: 1, step: 0.05, noHistory: true }, { k: 'color', label: 'Grid colour', type: 'color', noHistory: true }], () => { app.updateTopbar(); rr(); }));
+    wrap.appendChild(UI.form(st, [{ k: 'snap', label: 'Snap to grid', type: 'checkbox', noHistory: true }].concat(ed.kind === 'town' ? [{ k: 'showIcons', label: 'Show building icons', type: 'checkbox', noHistory: true }, { k: 'showNames', label: 'Show building names', type: 'checkbox', noHistory: true }] : []), rr));
+    if (ed.kind === 'town') { wrap.appendChild(UI.form(ed.town, [{ k: 'ground', label: 'Ground colour', type: 'color', def: ed.pal.ground, noHistory: true }], rr)); wrap.appendChild(UI.buttons([{ label: 'Reset ground colour', action: () => { delete ed.town.ground; app.changed(); UI.refreshPanel(); } }]));
+      const size = { W: ed.town.W, H: ed.town.H }; wrap.appendChild(h('div', { class: 'form-h' }, 'Town map size')); wrap.appendChild(UI.form(size, [{ k: 'W', label: 'Width (ft)', type: 'number', min: 200, max: 5000, noHistory: true }, { k: 'H', label: 'Height (ft)', type: 'number', min: 200, max: 5000, noHistory: true }])); wrap.appendChild(UI.buttons([{ label: 'Apply size', action: () => { ed.checkpoint(); ed.town.W = U.clamp(Math.round(size.W), 200, 5000); ed.town.H = U.clamp(Math.round(size.H), 200, 5000); ed.fit(true); app.changed(); UI.refreshPanel(); } }])); }
+    else { const size = { W: ed.it.W, H: ed.it.H }; wrap.appendChild(h('div', { class: 'form-h' }, 'Interior size')); wrap.appendChild(UI.form(size, [{ k: 'W', label: 'Width (ft)', type: 'number', min: 10, max: 400, step: 5, noHistory: true }, { k: 'H', label: 'Depth (ft)', type: 'number', min: 10, max: 400, step: 5, noHistory: true }])); wrap.appendChild(UI.buttons([{ label: 'Apply size', action: () => { ed.checkpoint(); ed.it.W = U.clamp(Math.round(size.W), 10, 400); ed.it.H = U.clamp(Math.round(size.H), 10, 400); ed.fit(true); app.changed(); UI.refreshPanel(); } }])); }
+    return wrap;
+  };
+
+  // ---------- breadcrumb ----------
+  UI.updateBreadcrumb = () => {
+    const app = MA.app; const bc = $('#crumbs'); if (!bc || !app.world) return; bc.innerHTML = '';
+    const crumb = (icon, label, onclick, cur) => h('button', { class: 'crumb' + (cur ? ' current' : ''), onclick, title: cur && app.mode === 'world' ? 'Click to rename this world' : label, html: MA.icon.svg(icon) + '<span>' + U.esc(label) + '</span>' });
+    if (app.mode !== 'world') bc.appendChild(h('button', { class: 'crumb-back', title: 'Go up a level (Esc)', onclick: () => (app.mode === 'interior' ? app.exitToTown() : app.exitToWorld()) }, '◂ Back'));
+    bc.appendChild(crumb('treasure-map', app.world.name, app.mode === 'world' ? () => UI.renameWorld() : () => app.exitToWorld(), app.mode === 'world'));
+    if (app.mode !== 'world' && app.townEd.stl) { bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.SETTLEMENTS[app.townEd.stl.type].icon, app.townEd.stl.name, app.mode === 'interior' ? () => app.exitToTown() : null, app.mode === 'town')); }
+    if (app.mode === 'interior') { const b = app.intEd.b; bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.BUILDINGS[b.type].icon, (b.name || MA.BUILDINGS[b.type].name) + ' — ' + app.intEd.floor.name, null, true)); }
+    document.title = (app.mode === 'world' ? app.world.name : app.mode === 'town' ? app.townEd.stl.name : (app.intEd.b.name || 'Interior')) + ' · Mythic Atlas';
+  };
+  UI.renameWorld = async () => { const n = await MA.dom.prompt('Rename world', 'World name', MA.app.world.name); if (n && n.trim()) { MA.app.world.name = n.trim(); MA.app.changed(); UI.refreshPanel(); } };
+
+  // ---------- dialogs ----------
+  UI.worldsDialog = async () => {
+    const app = MA.app; const list = await MA.storage.list(); const body = h('div', { class: 'worlds' });
+    if (!list.length) body.appendChild(h('p', {}, 'No saved worlds yet.'));
+    for (const m of list) {
+      const card = h('div', { class: 'world-card' + (app.world && m.id === app.world.id ? ' current' : '') },
+        m.thumb ? h('img', { src: m.thumb, alt: '' }) : h('div', { class: 'noimg', html: MA.icon.svg('treasure-map') }),
+        h('div', { class: 'wc-info' }, h('div', { class: 'wc-name' }, m.name), h('div', { class: 'wc-sub' }, `${m.W}×${m.H} · ${m.settlements || 0} settlements · ${m.towns || 0} towns`), h('div', { class: 'wc-sub' }, 'Saved ' + U.fmtTime(m.updated))),
+        h('div', { class: 'wc-btns' },
+          h('button', { class: 'btn primary', onclick: async () => { close(); await app.openWorld(m.id); } }, 'Open'),
+          h('button', { class: 'btn', onclick: async () => { const n = await MA.dom.prompt('Rename world', 'World name', m.name); if (!n) return; const w = await MA.storage.load(m.id); w.name = n; await MA.storage.save(w, m.thumb); if (app.world.id === m.id) { app.world.name = n; UI.refreshPanel(); } close(); UI.worldsDialog(); } }, 'Rename'),
+          h('button', { class: 'btn', onclick: async () => { const w = await MA.storage.load(m.id); w.id = U.uid('world'); w.name = m.name + ' (copy)'; w.created = Date.now(); await MA.storage.save(w, m.thumb); close(); UI.worldsDialog(); } }, 'Duplicate'),
+          h('button', { class: 'btn', onclick: async () => { const w = await MA.storage.load(m.id); MA.storage.exportProject(w); } }, 'Export'),
+          h('button', { class: 'btn danger', onclick: async () => { if (!(await MA.dom.confirm('Delete world?', `Permanently delete "${m.name}" and all its towns from this browser?`))) return; await MA.storage.remove(m.id); if (app.world.id === m.id) { close(); const rest = (await MA.storage.list()); if (rest.length) await app.openWorld(rest[0].id); else await app.createWorld({ random: true }); } else { close(); UI.worldsDialog(); } } }, 'Delete')));
+      body.appendChild(card);
+    }
+    let close = () => {};
+    MA.dom.modal({ title: 'Your Worlds', body, wide: true, buttons: [{ label: 'Import project file…', value: 'import' }, { label: 'New world…', value: 'new' }, { label: 'Close', value: null, primary: true }], onOpen: (box, c) => { close = () => c(null); } }).then((v) => { if (v === 'new') app.newWorldDialog(); if (v === 'import') app.importProject(); });
+  };
+})(window.MA);
