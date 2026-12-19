@@ -3,18 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mythic Atlas · Fantasy Map Maker</title>
+<title>D&amp;D Map Builder</title>
 <link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body data-mode="world">
 <div id="app">
   <header id="topbar">
-    <div class="brand"><span class="brand-ico" id="brand-ico"></span><div><div class="brand-name" id="brand-name">Mythic Atlas</div><div id="mode-pill">World Map Editor</div></div></div>
+    <div class="brand"><span class="brand-ico" id="brand-ico"></span><div><div class="brand-name" id="brand-name">D&amp;D Map Builder</div><div id="mode-pill">World Map Editor</div></div></div>
     <div class="tb-spacer"></div>
     <div class="tb-group">
       <button id="btn-new" class="tb" title="New world"><span data-icon="scroll-quill"></span><span>New</span></button>
-      <button id="btn-wizard" class="tb" title="Map Builder: draw your own world step by step"><span data-icon="treasure-map"></span><span>Map Builder</span></button>
+      <button id="btn-wizard" class="tb" title="Map Wizard: draw your own world step by step"><span data-icon="treasure-map"></span><span>Map Wizard</span></button>
+      <button id="btn-presets" class="tb" title="Prebuilt Maps: start from a ready-made world"><span data-icon="scroll-unfurled"></span><span>Prebuilt Maps</span></button>
       <button id="btn-open" class="tb" title="Open / manage your saved worlds"><span data-icon="open-book"></span><span>Worlds</span></button>
       <button id="btn-save" class="tb" title="Save now (Ctrl+S). Progress also autosaves."><span data-icon="save"></span><span>Save</span></button>
       <button id="btn-import" class="tb" title="Load an editable project file (.atlas.json)"><span data-icon="tied-scroll"></span><span>Load</span></button>
@@ -74,6 +75,7 @@
 <script src="js/storage.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/wizard.js"></script>
+<script src="js/presets.js"></script>
 <script src="js/app.js"></script>
 <script>document.querySelectorAll('[data-icon]').forEach(function (e) { e.outerHTML = MA.icon.svg(e.getAttribute('data-icon')); }); document.getElementById('brand-ico').innerHTML = MA.icon.svg('compass');</script>
 </body>

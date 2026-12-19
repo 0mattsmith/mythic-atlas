@@ -1,4 +1,4 @@
-/* Mythic Atlas - world raster renderer (terrain bitmap + illustrated symbols) */
+/* D&D Map Builder - world raster renderer (terrain bitmap + illustrated symbols) */
 'use strict';
 (function (MA) {
   const U = MA.util;

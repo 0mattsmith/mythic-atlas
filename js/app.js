@@ -1,4 +1,4 @@
-/* Mythic Atlas - application controller */
+/* D&D Map Builder - application controller */
 'use strict';
 (function (MA) {
   const U = MA.util, { h, $, $$ } = MA.dom, UI = MA.ui;
@@ -226,7 +226,7 @@
       document.body.dataset.mode = this.mode; UI.updateBreadcrumb(); this._miniVersion = (this._miniVersion || 0) + 1;
     },
     bindTopbar() {
-      $('#btn-new').onclick = () => this.newWorldDialog(); const bn = $('#brand-name'); if (bn) bn.title = 'Mythic Atlas v' + (window.MA_VERSION || 'dev'); $('#btn-wizard').onclick = () => MA.wizard.open();
+      $('#btn-new').onclick = () => this.newWorldDialog(); const bn = $('#brand-name'); if (bn) bn.title = 'D&D Map Builder v' + (window.MA_VERSION || 'dev'); $('#btn-wizard').onclick = () => MA.wizard.open(); $('#btn-presets').onclick = () => MA.Presets.gallery();
       $('#btn-open').onclick = () => UI.worldsDialog();
       $('#btn-save').onclick = () => this.saveNow().then(() => MA.dom.toast('Saved to this browser. Use Export → Project file for a portable copy.'));
       $('#btn-import').onclick = () => this.importProject();
@@ -284,12 +284,12 @@
         const start = q('#nw-start').value; const seedTxt = q('#nw-seed').value.trim(); const stl = q('#nw-stl').value;
         return { name: q('#nw-name').value.trim() || 'New World', W, H, random: start === 'random', blank: start, landType: q('#nw-land').value, landPct: +q('#nw-pct').value / 100, climate: +q('#nw-clim').value, settlements: stl === 'auto' ? undefined : +stl, rivers: q('#nw-riv').checked ? undefined : 0, roads: q('#nw-roads').checked, labels: q('#nw-lbl').checked, seed: seedTxt ? (/^\d+$/.test(seedTxt) ? +seedTxt : U.hashStr(seedTxt)) : undefined, theme: q('#nw-theme').value };
       } }], onOpen: (box, closeM) => { const q = (id) => box.querySelector(id); q('#nw-size').onchange = () => q('#nw-custom').classList.toggle('hidden', q('#nw-size').value !== 'custom'); q('#nw-start').onchange = () => q('#nw-rand').classList.toggle('hidden', q('#nw-start').value !== 'random'); q('#nw-pct').oninput = () => (q('#nw-pct-v').textContent = q('#nw-pct').value + '%'); if (randomOnly) q('#nw-start').parentElement.classList.add('hidden');
-        else { const b = h('button', { class: 'wz-offer', type: 'button', html: MA.icon.svg('treasure-map') + '<span><b>Draw it yourself with the Map Builder</b><br>Sketch the coastline, paint terrain, then name and place every city, kingdom and landmark.</span>' }); b.onclick = () => { const name = q('#nw-name').value.trim(); const sz = q('#nw-size').value; closeM(null); MA.wizard.open({ name: name || undefined, size: sz === 'custom' ? undefined : sz, theme: q('#nw-theme').value }); }; box.querySelector('.modal-body').prepend(b); } } })
+        else { const b = h('button', { class: 'wz-offer', type: 'button', html: MA.icon.svg('treasure-map') + '<span><b>Draw it yourself with the Map Wizard</b><br>Sketch the coastline, paint terrain, then name and place every city, kingdom and landmark.</span>' }); b.onclick = () => { const name = q('#nw-name').value.trim(); const sz = q('#nw-size').value; closeM(null); MA.wizard.open({ name: name || undefined, size: sz === 'custom' ? undefined : sz, theme: q('#nw-theme').value }); }; const b2 = h('button', { class: 'wz-offer', type: 'button', html: MA.icon.svg('scroll-unfurled') + '<span><b>Start from a prebuilt map</b><br>Pick one of ' + MA.PRESETS.length + ' fully named, ready-made worlds (frozen north, desert sultanate, pirate isles and more), then make it your own.</span>' }); b2.onclick = () => { closeM(null); MA.Presets.gallery(); }; box.querySelector('.modal-body').prepend(b2); box.querySelector('.modal-body').prepend(b); } } })
         .then(async (opt) => { if (!opt) return; if (this.dirty) await this.saveNow(); await this.createWorld(opt); MA.dom.toast('"' + opt.name + '" created and saved.'); });
     },
     help(first) {
       const k = (s) => `<kbd>${s}</kbd>`;
-      MA.dom.modal({ title: first ? 'Welcome to Mythic Atlas' : 'Help & Shortcuts', wide: true, body: `
+      MA.dom.modal({ title: first ? 'Welcome to D&D Map Builder' : 'Help & Shortcuts', wide: true, body: `
         <div class="help">
           <div><h3>Quick start</h3><ol>
             <li>A random world has been forged for you. Paint terrain with the <b>Terrain Brushes</b> and reshape coasts with the <b>Coastline</b> tools on the left.</li>
@@ -297,7 +297,8 @@
             <li><b>Double-click</b> a settlement (or select it and press <b>Enter Town</b>) to open the <b>Town Editor</b>.</li>
             <li>Place, move, rotate and resize buildings. Click any building to fill in its name, owner, NPCs, services, quests and notes on the right.</li>
             <li><b>Double-click a building</b> (or press <b>Open Interior</b>) to enter the <b>Building View</b> and furnish rooms, add floors, characters and important objects.</li>
-            <li>Want to draw your own world? Press <b>Map Builder</b> in the top bar to sketch a coastline, paint terrain and place every name yourself.</li>
+            <li>Want to draw your own world? Press <b>Map Wizard</b> in the top bar to sketch a coastline, paint terrain and place every name yourself.</li>
+            <li>Rather start from something ready-made? <b>Prebuilt Maps</b> has ${MA.PRESETS.length} fully named worlds you can open as they are or customise in the Map Wizard.</li>
             <li>Everything autosaves in this browser. Use <b>Export</b> for PNG, PDF or a portable project file.</li></ol></div>
           <div><h3>Navigation</h3><ul>
             <li>Mouse wheel: zoom · drag empty space, middle mouse, right mouse or ${k('Space')}+drag: pan</li>
@@ -311,8 +312,8 @@
             <li>${k('[')} ${k(']')} brush size · lines: click points, double-click or ${k('Enter')} to finish</li></ul>
           <h3>DM tools</h3><p>Mark settlements, buildings, markers and points of interest as <b>hidden</b>. Switch to <b>Player view</b> (top bar) to conceal them before sharing your screen or exporting.</p></div>
         </div>
-        <p class="credits">Mythic Atlas v${window.MA_VERSION || 'dev'}. Icons by Lorc, Delapouite &amp; contributors from <b>game-icons.net</b>, licensed CC BY 3.0. Fonts: MedievalSharp, IM Fell English, Cinzel (SIL Open Font License). Everything is bundled, so the app works offline.</p>`, buttons: [{ label: first ? 'Start mapping' : 'Close', primary: true, value: true }] });
+        <p class="credits">D&D Map Builder v${window.MA_VERSION || 'dev'}. Icons by Lorc, Delapouite &amp; contributors from <b>game-icons.net</b>, licensed CC BY 3.0. Fonts: MedievalSharp, IM Fell English, Cinzel (SIL Open Font License). Everything is bundled, so the app works offline.</p>`, buttons: [{ label: first ? 'Start mapping' : 'Close', primary: true, value: true }] });
     },
   };
-  window.addEventListener('DOMContentLoaded', () => app.init().catch((e) => { console.error(e); const l = $('#loading'); if (l) l.innerHTML = '<p>Something went wrong starting Mythic Atlas:<br>' + U.esc(e.message) + '</p>'; }));
+  window.addEventListener('DOMContentLoaded', () => app.init().catch((e) => { console.error(e); const l = $('#loading'); if (l) l.innerHTML = '<p>Something went wrong starting D&D Map Builder:<br>' + U.esc(e.message) + '</p>'; }));
 })(window.MA);

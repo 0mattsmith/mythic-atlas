@@ -1,4 +1,4 @@
-/* Mythic Atlas - Map Builder Wizard (draw a coastline, paint terrain, name places, forge the world) */
+/* D&D Map Builder - Map Wizard (draw a coastline, paint terrain, name places, forge the world) */
 'use strict';
 (function (MA) {
   const U = MA.util, T = MA.T, D = MA.draw, { h, $ } = MA.dom;
@@ -54,7 +54,7 @@
       this.view = new MA.View(); this.makeSketch(); this.buildDom(); this.go(0);
     }
     close() { if (!this.el) return; this.el.remove(); this.el = null; this.ro && this.ro.disconnect(); document.removeEventListener('keydown', this._key, true); cancelAnimationFrame(this._raf); this.prev = null; }
-    async cancel() { if (this.hasWork() && !(await MA.dom.confirm('Leave the Map Builder?', 'Your drawing and places will be lost.', 'Leave'))) return; this.close(); }
+    async cancel() { if (this.hasWork() && !(await MA.dom.confirm('Leave the Map Wizard?', 'Your drawing and places will be lost.', 'Leave'))) return; this.close(); }
     hasWork() { return this.places.length || this.lines.length || this.landCoverage() > 0.002; }
 
     // ---------- sketch canvases ----------
@@ -72,8 +72,8 @@
     buildDom() {
       const el = (this.el = h('div', { id: 'wizard' }));
       el.innerHTML = `
-        <div class="wz-head"><div class="brand"><span class="brand-ico">${MA.icon.svg('compass')}</span><div><div class="brand-name">Map Builder</div><div class="wz-sub">Draw, name and forge a new world</div></div></div>
-          <div class="wz-steps"></div><button class="tb wz-close" title="Close the Map Builder (Esc)">✕ <span>Close</span></button></div>
+        <div class="wz-head"><div class="brand"><span class="brand-ico">${MA.icon.svg('compass')}</span><div><div class="brand-name">Map Wizard</div><div class="wz-sub">Draw, name and forge a new world</div></div></div>
+          <div class="wz-steps"></div><button class="tb wz-close" title="Close the Map Wizard (Esc)">✕ <span>Close</span></button></div>
         <div class="wz-body"><div class="wz-left"></div><div class="wz-stage"><canvas class="wz-canvas"></canvas><div class="wz-center hidden"></div><div class="wz-busy hidden"><div class="wz-spin">${MA.icon.svg('compass')}</div><div class="wz-busy-t">Surveying the land…</div></div><div class="wz-hud"></div></div><div class="wz-right"></div></div>
         <div class="wz-foot"><div class="wz-tip"></div><button class="btn wz-back">◂ Back</button><button class="btn primary wz-next">Next ▸</button></div>`;
       document.body.appendChild(el);
@@ -123,7 +123,7 @@
       const card = h('div', { class: 'wz-card' });
       const name = h('input', { type: 'text', value: this.st.name }); name.addEventListener('input', () => (this.st.name = name.value));
       const dice = h('button', { class: 'btn', type: 'button', title: 'Suggest a name', html: MA.icon.svg('dice-twenty-faces-twenty') }); dice.onclick = () => { const r = U.rng((Math.random() * 1e9) | 0); let k = MA.names.kingdom(r); if (!/^The /.test(k)) k = 'The ' + k; name.value = this.st.name = k; };
-      card.appendChild(h('div', { class: 'wz-hero' }, h('div', { class: 'wz-hero-ico', html: MA.icon.svg('treasure-map') }), h('div', {}, h('h2', {}, 'Every legend begins with a map'), h('p', {}, 'Sketch your coastline by hand, paint mountains and forests, trace rivers and roads, then name your kingdoms, cities and secret places. Mythic Atlas turns your sketch into a fully illustrated, editable world.'))));
+      card.appendChild(h('div', { class: 'wz-hero' }, h('div', { class: 'wz-hero-ico', html: MA.icon.svg('treasure-map') }), h('div', {}, h('h2', {}, 'Every legend begins with a map'), h('p', {}, 'Sketch your coastline by hand, paint mountains and forests, trace rivers and roads, then name your kingdoms, cities and secret places. D&D Map Builder turns your sketch into a fully illustrated, editable world.'))));
       card.appendChild(h('div', { class: 'wz-row' }, h('label', { class: 'fld grow' }, h('span', {}, 'Name of your world'), name), dice));
       const sizes = h('div', { class: 'wz-choices' }); for (const [v, t, d] of SIZES) sizes.appendChild(h('button', { type: 'button', class: 'wz-choice' + (this.st.size === v ? ' active' : ''), onclick: (e) => { this.st.size = v; this.resizeSketch(); sizes.querySelectorAll('.wz-choice').forEach((b) => b.classList.remove('active')); e.currentTarget.classList.add('active'); this.prevKey = ''; } }, h('b', {}, t), h('span', {}, d)));
       card.appendChild(h('div', { class: 'fld' }, h('span', {}, 'Map size'), sizes));
@@ -158,14 +158,35 @@
     randomShape(type, pct, withTerrain) {
       this.snapshot(); const [gw, gh] = this.WH;
       const w = MA.WorldGen.generate({ name: 'tmp', W: gw, H: gh, seed: (Math.random() * 1e9) >>> 0, landType: type, landPct: pct, rivers: 0, settlements: 0, roads: false, labels: false });
+      this.loadWorldShape(w, withTerrain);
+      this.changedSketch(); MA.dom.toast('A new landmass rises from the sea. Reshape it as you like.');
+    }
+    // copy a generated world's coastline (and optionally its terrain) into the sketch canvases
+    loadWorldShape(w, withTerrain) {
+      const gw = w.W, gh = w.H;
       const c = mk(gw, gh), x = c.getContext('2d'); const img = x.createImageData(gw, gh); for (let i = 0; i < gw * gh; i++) { if (w.elev[i] > 0) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = img.data[i * 4 + 3] = 255; } } x.putImageData(img, 0, 0);
       const lx = this.land.getContext('2d'); lx.clearRect(0, 0, this.SKW, this.SKH); lx.imageSmoothingEnabled = true; lx.imageSmoothingQuality = 'high'; lx.drawImage(c, 0, 0, this.SKW, this.SKH);
       // harden the soft upscaled edge
       const d = lx.getImageData(0, 0, this.SKW, this.SKH); for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] > 127 ? 255 : 0; lx.putImageData(d, 0, 0);
-      if (withTerrain) { const px = this.paint.getContext('2d'); px.clearRect(0, 0, this.SKW, this.SKH); const pc = mk(gw, gh), pcx = pc.getContext('2d'); const pi = pcx.createImageData(gw, gh); const map = new Map(HINT_RGB.map(([id, rgb]) => [id, rgb]));
+      const px = this.paint.getContext('2d'); px.clearRect(0, 0, this.SKW, this.SKH);
+      if (withTerrain) { const pc = mk(gw, gh), pcx = pc.getContext('2d'); const pi = pcx.createImageData(gw, gh); const map = new Map(HINT_RGB.map(([id, rgb]) => [id, rgb]));
         for (let i = 0; i < gw * gh; i++) { const t = w.terrain[i]; if (w.elev[i] <= 0 || t === T.grass) continue; const rgb = map.get(t); if (!rgb) continue; pi.data[i * 4] = rgb[0]; pi.data[i * 4 + 1] = rgb[1]; pi.data[i * 4 + 2] = rgb[2]; pi.data[i * 4 + 3] = 255; }
         pcx.putImageData(pi, 0, 0); px.imageSmoothingEnabled = false; px.drawImage(pc, 0, 0, this.SKW, this.SKH); }
-      this.changedSketch(); MA.dom.toast('A new landmass rises from the sea. Reshape it as you like.');
+    }
+    // open the wizard pre-filled from an existing world (used by the prebuilt maps)
+    openFromWorld(w) {
+      if (this.el) this.close();
+      this.open({ name: w.name, size: w.W + 'x' + w.H, theme: (w.settings && w.settings.theme) || 'parchment' });
+      const st = this.st; Object.assign(st, { seed: w.seed != null ? w.seed : st.seed, rough: 0.1, autoBiomes: false, autoRelief: false, rivers: 0, roads: false, autoNames: false });
+      this.loadWorldShape(w, true);
+      const W = w.W, H = w.H;
+      this.lines = (w.lines || []).filter((l) => l.points && l.points.length > 1).map((l) => ({ kind: l.kind, pts: l.points.map(([x, y]) => [x / W, y / H]) }));
+      this.places = [];
+      for (const s of w.settlements || []) { const p = { id: U.uid('wp'), kind: 'settlement', type: s.type, x: s.x, y: s.y, name: s.name, scale: s.scale || 1, notes: s.notes || '', hidden: !!s.hidden }; if (s.icon) p.icon = s.icon; if (s.color) p.color = s.color; if (s.labelColor) p.labelColor = s.labelColor; this.places.push(p); }
+      for (const m of w.markers || []) { const p = { id: U.uid('wp'), kind: 'marker', type: m.type, x: m.x, y: m.y, name: m.name, scale: m.scale || 1, notes: m.notes || '', hidden: !!m.hidden }; if (m.icon) p.icon = m.icon; if (m.color) p.color = m.color; this.places.push(p); }
+      for (const l of w.labels || []) this.places.push({ id: U.uid('wp'), kind: 'label', style: l.style || 'place', x: l.x, y: l.y, name: l.text, size: l.size, angle: l.angle || 0, color: l.color || '', scale: 1 });
+      this.hist = []; this.redoSt = []; this.changedSketch(); this.maxStep = STEPS.length - 1; this.go(1);
+      MA.dom.toast('Loaded “' + w.name + '”. Redraw the land, move places, then forge your own version.');
     }
     // stroke / shapes in sketch pixels
     targetCtx(kind) { return (kind === 'paint' ? this.paint : this.land).getContext('2d'); }

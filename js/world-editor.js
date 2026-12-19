@@ -1,4 +1,4 @@
-/* Mythic Atlas - World Map Editor */
+/* D&D Map Builder - World Map Editor */
 'use strict';
 (function (MA) {
   const U = MA.util, G = MA.geom, D = MA.draw, T = MA.T;

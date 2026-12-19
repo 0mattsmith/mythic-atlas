@@ -1,4 +1,4 @@
-# Mythic Atlas — Fantasy Map Maker
+# D&D Map Builder — Fantasy Map Maker
 
 A fully interactive fantasy map maker for D&D and other tabletop campaigns. Build a whole world, found towns on it, then walk into any town and any building to design it in detail.
 
@@ -6,22 +6,33 @@ A fully interactive fantasy map maker for D&D and other tabletop campaigns. Buil
 
 No installation, no internet and no build step needed.
 
-1. Double-click **`Start Mythic Atlas.bat`**, or just double-click **`index.html`**.
+1. Double-click **`Start Map Builder.bat`**, or just double-click **`index.html`**.
 2. It opens in your default browser. Chrome or Edge is recommended (Firefox works too).
 
 Your work autosaves inside that browser (IndexedDB). To move a world between computers or browsers, or to keep a backup, use **Export → Project file** and later **Load**.
 
 Optional: if you prefer to serve it over http, run `npx serve .` in this folder and open the address it prints.
 
-## Map Builder (draw your own world)
+## Map Wizard (draw your own world)
 
-Press **Map Builder** in the top bar (or choose it in **New**). Five steps:
+Press **Map Wizard** in the top bar (or choose it in **New**). Five steps:
 
 1. **The Realm**: name, map size and style (parchment or colourful).
 2. **Draw the Land**: land and sea brushes, lasso shapes, an island stamp, a mirror mode for symmetrical lands, 18 terrain brushes, rivers, roads, trails and borders. You can also start from a random shape, or load a picture to trace. Undo with Ctrl+Z.
 3. **Shape & Climate**: coastline roughness, climate, natural biomes and relief, extra rivers, and a live illustrated preview.
 4. **Places & Names**: click to add settlements, kingdom and sea names, and landmarks. Drag to move, drag the gold handle to resize, and pick any of 300 icons and your own colours.
 5. **Forge the World**: optional extra settlements, roads and names. The world then opens in the editor, fully editable.
+
+## Prebuilt Maps
+
+Press **Prebuilt Maps** in the top bar (or pick it in the New World dialog) to start from one of 8 ready-made worlds: The Kingdom of Valdren, The Shattered Isles, Hrimfell the Frozen North, The Sands of Qadir, The Twin Crowns, Emberfall, The Verdant Reach and Ardan the Great Land.
+
+Each one is fully named: realms, seas, mountain ranges, forests, deserts and marshes, every settlement with a line of lore, a crowned capital, themed landmarks (dragon lairs, tombs, wrecks, portals…) and the main cities' towns already built.
+
+- **Open** loads it as your own saved copy, ready to edit.
+- **Customise** opens it in the Map Wizard so you can reshape the coast, repaint terrain and move, rename or restyle every place before forging it.
+
+The maps are generated from fixed seeds in `js/presets.js`, so they are identical every time. Gallery thumbnails live in `assets/presets/`.
 
 ## The three levels
 

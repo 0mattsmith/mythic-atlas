@@ -1,4 +1,4 @@
-/* Mythic Atlas - generic top-down scene editor (shared by Town and Building interior editors) */
+/* D&D Map Builder - generic top-down scene editor (shared by Town and Building interior editors) */
 'use strict';
 (function (MA) {
   const U = MA.util, G = MA.geom, D = MA.draw;

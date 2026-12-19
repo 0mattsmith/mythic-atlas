@@ -1,4 +1,4 @@
-/* Mythic Atlas - toolbars, panels, dialogs */
+/* D&D Map Builder - toolbars, panels, dialogs */
 'use strict';
 (function (MA) {
   const U = MA.util, { h, $, $$ } = MA.dom;
@@ -230,7 +230,7 @@
     bc.appendChild(crumb('treasure-map', app.world.name, app.mode === 'world' ? () => UI.renameWorld() : () => app.exitToWorld(), app.mode === 'world'));
     if (app.mode !== 'world' && app.townEd.stl) { bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.SETTLEMENTS[app.townEd.stl.type].icon, app.townEd.stl.name, app.mode === 'interior' ? () => app.exitToTown() : null, app.mode === 'town')); }
     if (app.mode === 'interior') { const b = app.intEd.b; bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.BUILDINGS[b.type].icon, (b.name || MA.BUILDINGS[b.type].name) + ' — ' + app.intEd.floor.name, null, true)); }
-    document.title = (app.mode === 'world' ? app.world.name : app.mode === 'town' ? app.townEd.stl.name : (app.intEd.b.name || 'Interior')) + ' · Mythic Atlas';
+    document.title = (app.mode === 'world' ? app.world.name : app.mode === 'town' ? app.townEd.stl.name : (app.intEd.b.name || 'Interior')) + ' · D&D Map Builder';
   };
   UI.renameWorld = async () => { const n = await MA.dom.prompt('Rename world', 'World name', MA.app.world.name); if (n && n.trim()) { MA.app.world.name = n.trim(); MA.app.changed(); UI.refreshPanel(); } };
 

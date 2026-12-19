@@ -1,4 +1,4 @@
-/* Mythic Atlas - random town generation + building lore templates */
+/* D&D Map Builder - random town generation + building lore templates */
 'use strict';
 (function (MA) {
   const U = MA.util, G = MA.geom, N = MA.names;

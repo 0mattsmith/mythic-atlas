@@ -1,4 +1,4 @@
-/* Mythic Atlas - Town Editor */
+/* D&D Map Builder - Town Editor */
 'use strict';
 (function (MA) {
   const U = MA.util, TD = MA.townDraw;

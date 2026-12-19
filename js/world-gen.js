@@ -1,4 +1,4 @@
-/* Mythic Atlas - random world generation */
+/* D&D Map Builder - random world generation */
 'use strict';
 (function (MA) {
   const U = MA.util, T = MA.T;

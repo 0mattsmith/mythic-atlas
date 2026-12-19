@@ -1,4 +1,4 @@
-/* Mythic Atlas - saving, loading, autosave storage, PNG/PDF export */
+/* D&D Map Builder - saving, loading, autosave storage, PNG/PDF export */
 'use strict';
 (function (MA) {
   const U = MA.util;
@@ -9,7 +9,7 @@
 
   S.serialize = (w) => JSON.stringify({ format: 'mythic-atlas', version: 1, world: Object.assign({}, w, { terrain: toB64(w.terrain), elev: toB64(new Uint8Array(w.elev.buffer, w.elev.byteOffset, w.elev.length)) }) });
   S.deserialize = (txt) => {
-    const o = typeof txt === 'string' ? JSON.parse(txt) : txt; if (!o || o.format !== 'mythic-atlas' || !o.world) throw new Error('This file is not a Mythic Atlas project.');
+    const o = typeof txt === 'string' ? JSON.parse(txt) : txt; if (!o || o.format !== 'mythic-atlas' || !o.world) throw new Error('This file is not a D&D Map Builder project.');
     const w = o.world; const t = fromB64(w.terrain), e = fromB64(w.elev); if (t.length !== w.W * w.H || e.length !== w.W * w.H) throw new Error('Project file is damaged (map size mismatch).');
     w.terrain = t; w.elev = new Int8Array(e.buffer); w.settings = Object.assign(MA.World.defaultSettings(), w.settings || {}); w.settings.layers = Object.assign(MA.World.defaultSettings().layers, w.settings.layers || {}); w.settings.grid = Object.assign(MA.World.defaultSettings().grid, w.settings.grid || {});
     w.settlements = w.settlements || []; w.lines = w.lines || []; w.labels = w.labels || []; w.markers = w.markers || []; w.towns = w.towns || {};
@@ -61,7 +61,7 @@
     obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
     obj(4, () => { push(`<< /Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`); push(jpg); push('\nendstream'); });
     const content = `q ${pw} 0 0 ${ph} 0 0 cm /Im0 Do Q`; obj(5, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
-    obj(6, `<< /Title (${esc(title || name)}) /Creator (Mythic Atlas) >>`);
+    obj(6, `<< /Title (${esc(title || name)}) /Creator (D&D Map Builder) >>`);
     const xref = len; let x = 'xref\n0 7\n0000000000 65535 f \n'; for (let i = 1; i <= 6; i++) x += String(offs[i]).padStart(10, '0') + ' 00000 n \n'; push(x); push(`trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
     const out = new Uint8Array(len); let p = 0; for (const b of parts) { out.set(b, p); p += b.length; }
     S.download(new Blob([out], { type: 'application/pdf' }), name);

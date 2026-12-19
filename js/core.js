@@ -1,4 +1,4 @@
-/* Mythic Atlas - core utilities */
+/* D&D Map Builder - core utilities */
 'use strict';
 window.MA = window.MA || {};
 (function (MA) {

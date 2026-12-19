@@ -1,4 +1,4 @@
-/* Mythic Atlas - catalogs and themes */
+/* D&D Map Builder - catalogs and themes */
 'use strict';
 (function (MA) {
   // ---------------- WORLD TERRAIN ----------------

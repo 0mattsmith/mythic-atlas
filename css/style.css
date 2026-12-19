@@ -1,4 +1,4 @@
-/* Mythic Atlas - medieval atlas UI */
+/* D&D Map Builder - medieval atlas UI */
 :root {
   --wood: #2b1e14; --wood2: #3a2819; --wood3: #4b3320; --leather: #5a3b22;
   --parch: #efe2c2; --parch2: #e4d3ac; --parch3: #d8c494; --ink: #2e2014; --ink2: #5b4630;
@@ -163,7 +163,7 @@ kbd { display: inline-block; padding: 0 5px; border: 1px solid #8a6a3a; border-b
 @media (max-width: 1780px) { .tb.minor > span, .tb.minor > svg + span { display: none; } #search { width: 170px; } }
 @media (max-width: 1280px) { #app { grid-template-columns: 210px 1fr 300px; } .tb span:not(:first-child) { display: none; } .tb svg + span { display: none; } #search { width: 150px; } }
 
-/* ---------- Map Builder wizard ---------- */
+/* ---------- Map Wizard wizard ---------- */
 #wizard { user-select: none; -webkit-user-select: none; position: fixed; inset: 0; z-index: 90; display: grid; grid-template-rows: auto 1fr auto; background: var(--wood); animation: fadeIn .2s; }
 .wz-head { display: flex; align-items: center; gap: 14px; padding: 8px 14px; background: linear-gradient(#4a3220, #2e1f13); border-bottom: 2px solid #1a110a; box-shadow: 0 2px 6px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,220,160,.15); color: var(--parch); }
 .wz-sub { font-size: 11px; color: #d8c494; font-style: italic; }
@@ -251,3 +251,22 @@ kbd { display: inline-block; padding: 0 5px; border: 1px solid #8a6a3a; border-b
 .wz-offer:hover { background: linear-gradient(#fff8e4, #f0dfb2); box-shadow: 0 0 0 2px rgba(212,160,23,.5); }
 #wizard input, #wizard textarea { user-select: text; -webkit-user-select: text; }
 .wz-row > .btn { flex: 0 0 auto; min-width: 0; height: 33px; }
+
+/* ---------- Prebuilt maps gallery ---------- */
+.modal.pg-modal { width: min(1080px, 94vw); max-width: none; }
+.pg-intro { margin: 0 0 12px; font-family: var(--serif); color: #4b3828; }
+.pg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; max-height: 66vh; overflow: auto; padding: 2px 4px 4px 2px; }
+.pg-card { display: flex; flex-direction: column; border: 1px solid #b0915c; border-radius: 8px; background: linear-gradient(#fdf6e3, #f0e2bd); overflow: hidden; box-shadow: 0 2px 6px rgba(60,40,20,.18); transition: transform .12s ease, box-shadow .12s ease; }
+.pg-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(60,40,20,.3), 0 0 0 2px rgba(212,160,23,.45); }
+.pg-thumb { position: relative; aspect-ratio: 16 / 11; background: #2b4a5a radial-gradient(circle at 50% 45%, #3d6478, #22394a); border-bottom: 1px solid #8a6a3a; }
+.pg-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pg-img:not([src]), .pg-img[src=""] { visibility: hidden; }
+.pg-tags { position: absolute; left: 6px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.pg-tags span { font: 11px/1 var(--serif); padding: 3px 6px; border-radius: 10px; background: rgba(30,18,8,.72); color: #f3e2b5; }
+.pg-body { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; flex: 1; }
+.pg-name { font-family: var(--hand); font-size: 19px; color: #5a1414; line-height: 1.1; }
+.pg-blurb { margin: 0; font-family: var(--serif); font-size: 13px; line-height: 1.35; color: #4b3828; flex: 1; }
+.pg-btns { display: flex; gap: 8px; }
+.pg-btns .btn { flex: 1; justify-content: center; }
+.pg-btns .btn svg { width: 16px; height: 16px; vertical-align: -3px; fill: currentColor; }
+.pg-busy { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(20,12,6,.6); color: var(--gold2); font-family: var(--hand); font-size: 22px; }

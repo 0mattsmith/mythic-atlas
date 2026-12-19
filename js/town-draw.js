@@ -1,4 +1,4 @@
-/* Mythic Atlas - top-down drawing of town features (buildings, decor, roads, walls, water) */
+/* D&D Map Builder - top-down drawing of town features (buildings, decor, roads, walls, water) */
 'use strict';
 (function (MA) {
   const U = MA.util, D = MA.draw;

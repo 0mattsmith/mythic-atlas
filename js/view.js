@@ -1,4 +1,4 @@
-/* Mythic Atlas - camera/view + shared drawing helpers */
+/* D&D Map Builder - camera/view + shared drawing helpers */
 'use strict';
 (function (MA) {
   const U = MA.util;

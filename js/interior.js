@@ -1,4 +1,4 @@
-/* Mythic Atlas - Building View (interior editor) */
+/* D&D Map Builder - Building View (interior editor) */
 'use strict';
 (function (MA) {
   const U = MA.util, D = MA.draw, INK = '#2a1f16';
