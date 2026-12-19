@@ -111,10 +111,17 @@
     }
     // ---------- hit testing ----------
     stlSize(s) { const z = this.view.cam.z; return U.clamp(12 + z * 2.4, 18, 46) * (MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village).r * (s.scale || 1); }
+    // the settlement under the cursor: its icon (with a little slack) or its name, nearest first
+    stlAt(wx, wy) { const w = this.world, z = this.view.cam.z, dm = this.app.dmMode; let best = null, bd = 1e9; const ctx = this.app.octx;
+      for (const s of w.settlements) { if (s.hidden && !dm) continue; const def = MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village; const size = this.stlSize(s) / z; const d = Math.hypot(wx - s.x, wy - s.y);
+        let hit = d < size / 2 + 5 / z;
+        if (!hit) { const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * (s.scale || 1) / z; const ty = s.y + size * 0.55 + fs * 0.7; if (Math.abs(wy - ty) < fs * 0.65) { ctx.save(); ctx.font = (fs * z) + 'px MedievalSharp'; const tw = ctx.measureText(s.name || '').width / z; ctx.restore(); hit = Math.abs(wx - s.x) < tw / 2 + 3 / z; } }
+        if (hit && d < bd) { bd = d; best = s; } }
+      return best; }
     hitTest(wx, wy) {
       const w = this.world, z = this.view.cam.z; const L = this.layers; const dm = this.app.dmMode;
+      const st = L.settlements ? this.stlAt(wx, wy) : null; if (st) return { type: 'settlement', id: st.id };
       if (L.markers) for (let i = w.markers.length - 1; i >= 0; i--) { const m = w.markers[i]; if (m.hidden && !dm) continue; const s = 24 * (m.scale || 1) / z; if (Math.abs(wx - m.x) < s * 0.55 && wy < m.y + 2 / z && wy > m.y - s * 1.5) return { type: 'marker', id: m.id }; }
-      if (L.settlements) for (let i = w.settlements.length - 1; i >= 0; i--) { const s = w.settlements[i]; if (s.hidden && !dm) continue; const r = this.stlSize(s) / 2 / z + 3 / z; if (Math.hypot(wx - s.x, wy - s.y) < r) return { type: 'settlement', id: s.id }; }
       if (L.labels) for (let i = w.labels.length - 1; i >= 0; i--) { const l = w.labels[i]; const ctx = this.app.ctx; ctx.save(); ctx.font = this.labelFont(l, l.size); const tw = ctx.measureText(l.text).width * (1 + (l.style === 'region' ? 0.25 : 0.05)); ctx.restore(); const [lx, ly] = G.toLocal(wx, wy, { x: l.x, y: l.y, rot: l.angle || 0 }); if (Math.abs(lx) < tw / 2 && Math.abs(ly) < l.size * 0.6) return { type: 'label', id: l.id }; }
       for (let i = w.lines.length - 1; i >= 0; i--) { const ln = w.lines[i]; if (!this.lineVisible(ln)) continue; const tol = Math.max(6 / z, (MA.WORLD_LINES[ln.kind].width * (ln.width || 1)) / 2 + 2 / z); if (G.distToPolyline(wx, wy, ln.points) < tol) return { type: 'line', id: ln.id }; }
       return null;
@@ -157,7 +164,7 @@
       this.cursor = [wx, wy]; const d = this.drag;
       if (this.downAt && Math.hypot(sx - this.downAt[0], sy - this.downAt[1]) > 4) this.moved = true;
       if (this.lineDraft && this.lineDraft.pressed && this.moved) { const ld = this.lineDraft; ld.free = true; const lp = ld.points[ld.points.length - 1]; if (Math.hypot(wx - lp[0], wy - lp[1]) > 0.6) ld.points.push([wx, wy]); this.app.requestOverlay(); return; }
-      if (!d) { if (this.lineDraft || this.isBrush() || this.tool === 'eraser') this.app.requestOverlay(); const hv = this.tool === 'select' ? this.hitTest(wx, wy) : null; if ((hv && hv.id) !== (this.hover && this.hover.id)) { this.hover = hv; if ((hv && hv.type === 'settlement') || this._hovStl) this.app.requestRender(); this._hovStl = !!(hv && hv.type === 'settlement'); } this.app.canvas.style.cursor = this.hover ? 'pointer' : ''; return; }
+      if (!d) { if (this.lineDraft || this.isBrush() || this.tool === 'eraser') this.app.requestOverlay(); const hv = this.tool === 'select' ? this.hitTest(wx, wy) : null; if ((hv && hv.id) !== (this.hover && this.hover.id)) { this.hover = hv; this.app.requestOverlay(); } this.app.canvas.style.cursor = this.hover ? 'pointer' : ''; this.app.hoverTip(this.hover && this.hover.type === 'settlement' ? this.getSel(this.hover) : null, sx, sy); return; }
       if (d.kind === 'pan') { this.view.cam.x = d.cam.x - (sx - d.start[0]) / this.view.cam.z; this.view.cam.y = d.cam.y - (sy - d.start[1]) / this.view.cam.z; }
       else if (d.kind === 'move' && this.moved) { if (!d.cp) { this.checkpoint(); d.cp = true; } const dx = wx - d.start[0], dy = wy - d.start[1]; if (d.type === 'line') d.obj.points = d.orig.map((p) => [p[0] + dx, p[1] + dy]); else { d.obj.x = U.clamp(d.orig[0] + dx, 0, this.world.W); d.obj.y = U.clamp(d.orig[1] + dy, 0, this.world.H); } }
       else if (d.kind === 'vertex') { if (!d.cp) { this.checkpoint(); d.cp = true; } const pts = d.obj.points.map((p) => p.slice()); pts[d.vi] = [wx, wy]; d.obj.points = pts; }
@@ -241,7 +248,10 @@
       // settlements
       if (L.settlements) { const sorted = w.settlements.slice().sort((a, b) => a.y - b.y); for (const s of sorted) { if (s.hidden && !dm) continue; this.drawSettlement(ctx, s, th, z, night, exporting); } }
     }
-    renderOverlay(ctx) { this.view.apply(ctx); this.drawTransient(ctx, this.renderer.theme, this.view.cam.z); }
+    renderOverlay(ctx) { this.view.apply(ctx); const z = this.view.cam.z;
+      const hs = this.hover && this.hover.type === 'settlement' && !(this.sel && this.sel.id === this.hover.id) && this.getSel(this.hover);
+      if (hs) { const size = this.stlSize(hs) / z; ctx.save(); ctx.beginPath(); ctx.arc(hs.x, hs.y, size * 0.66, 0, 7); ctx.fillStyle = 'rgba(255,248,225,0.28)'; ctx.fill(); ctx.lineWidth = 2.5 / z; ctx.strokeStyle = 'rgba(212,160,23,0.95)'; ctx.stroke(); ctx.restore(); }
+      this.drawTransient(ctx, this.renderer.theme, z); }
     drawLine(ctx, ln, th, z) {
       const def = MA.WORLD_LINES[ln.kind] || MA.WORLD_LINES.road; const wd = def.width * (ln.width || 1); const pts = D.smoothPts(ln.points); const sel = this.sel && this.sel.id === ln.id;
       ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -256,7 +266,7 @@
       ctx.restore();
     }
     drawSettlement(ctx, s, th, z, night, exporting) {
-      const def = MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village; const px = this.stlSize(s); const size = px / z; const sel = this.sel && this.sel.id === s.id; const hov = this.hover && this.hover.id === s.id;
+      const def = MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village; const px = this.stlSize(s); const size = px / z; const sel = this.sel && this.sel.id === s.id; const hov = false;
       ctx.save(); if (s.hidden) ctx.globalAlpha = 0.55;
       if (sel || hov) { ctx.beginPath(); ctx.arc(s.x, s.y, size * 0.66, 0, 7); ctx.fillStyle = sel ? 'rgba(212,160,23,0.45)' : 'rgba(255,255,255,0.35)'; ctx.fill(); }
       const fill = night ? '#f3d9a0' : (s.type === 'ruins' ? '#ddd5c4' : '#f6ecd2'); const ink = s.type === 'ruins' ? '#6b6155' : th.ink;

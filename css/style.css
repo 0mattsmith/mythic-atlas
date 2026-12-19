@@ -270,3 +270,26 @@ kbd { display: inline-block; padding: 0 5px; border: 1px solid #8a6a3a; border-b
 .pg-btns .btn { flex: 1; justify-content: center; }
 .pg-btns .btn svg { width: 16px; height: 16px; vertical-align: -3px; fill: currentColor; }
 .pg-busy { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(20,12,6,.6); color: var(--gold2); font-family: var(--hand); font-size: 22px; }
+
+/* ---------- Bottom zoom slider ---------- */
+#zoombar { position: absolute; left: 12px; bottom: 14px; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 22px; background: linear-gradient(#3a2a1c, #251a11); border: 1px solid #6b4a2a; outline: 1px solid rgba(201,162,39,.35); box-shadow: 0 4px 14px rgba(0,0,0,.55); user-select: none; }
+#zoombar button { width: 26px; height: 26px; border-radius: 50%; border: 1px solid #8a6a3a; background: linear-gradient(#fbf1d6, #e2cc97); color: #4b2a14; font: bold 16px/1 var(--serif); cursor: pointer; display: grid; place-items: center; padding: 0; }
+#zoombar button:hover { box-shadow: 0 0 0 2px rgba(212,160,23,.55); }
+#zoombar #zb-fit { width: auto; padding: 0 10px; border-radius: 13px; font-size: 12px; font-family: var(--hand); }
+#zb-val { min-width: 46px; text-align: center; color: var(--gold2); font: 13px var(--serif); }
+#zb-range { -webkit-appearance: none; appearance: none; width: 220px; height: 6px; border-radius: 3px; background: linear-gradient(#1a120b, #3b2b1d); border: 1px solid #6b4a2a; outline: none; cursor: pointer; }
+#zb-range::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff3c4, var(--gold) 60%, #7a5a14); border: 1px solid #4b3010; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+#zb-range::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff3c4, var(--gold) 60%, #7a5a14); border: 1px solid #4b3010; }
+@media (max-width: 1250px) { #zb-range { width: 140px; } } @media (max-width: 1000px) { #zb-range { width: 90px; } #zb-fit { display: none !important; } }
+
+/* ---------- Settlement hover bubble ---------- */
+#hovertip { position: absolute; left: 0; top: 0; z-index: 5; max-width: 260px; padding: 9px 11px 8px; border-radius: 8px; background: linear-gradient(#fdf6e3, #f0e2bd); border: 1px solid #8a6a3a; box-shadow: 0 6px 18px rgba(0,0,0,.45), 0 0 0 1px rgba(201,162,39,.4); color: #3b2a1a; font-family: var(--serif); font-size: 13px; line-height: 1.35; pointer-events: none; }
+#hovertip.hidden { display: none; }
+.ht-head { display: flex; gap: 9px; align-items: center; margin-bottom: 5px; }
+.ht-ico { width: 30px; height: 30px; flex: none; border-radius: 50%; background: #f6ecd2; border: 2px solid #5a3b22; display: grid; place-items: center; }
+.ht-ico svg { width: 20px; height: 20px; fill: #5a1414; }
+.ht-name { font-family: var(--hand); font-size: 18px; color: #5a1414; line-height: 1.05; }
+.ht-type { font-size: 12px; color: #6b5440; font-style: italic; }
+.ht-town { font-size: 12px; color: #4b3828; padding: 3px 0; border-top: 1px dashed rgba(138,106,58,.5); }
+.ht-notes { margin-top: 3px; }
+.ht-hint { margin-top: 5px; font-size: 11px; color: #8a6a3a; }

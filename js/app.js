@@ -44,7 +44,7 @@
     setSaveStatus(t) { $('#save-status').textContent = t; },
     // ---------- modes / transitions ----------
     fade(on) { return new Promise((r) => { const f = $('#fade'); f.classList.toggle('on', on); setTimeout(r, on ? 260 : 10); }); },
-    async enterTown(stl) {
+    async enterTown(stl) { this.hoverTip(null);
       if (!stl || this.transitioning) return; this.transitioning = true; const w = this.world;
       let town = stl.townId && w.towns[stl.townId];
       if (!town) { town = MA.TownGen.generate(stl, U.hashStr(stl.id) ^ (w.seed >>> 0)); stl.townId = town.id; w.towns[town.id] = town; this.changed(); }
@@ -89,7 +89,9 @@
     },
     // ---------- rendering ----------
     resize() { const st = $('#stage'); const r = st.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
-      const W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr)); if (this.canvas.width === W && this.canvas.height === H && this._dpr === dpr) return; this._dpr = dpr;
+      const W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr)); const same = this.canvas.width === W && this.canvas.height === H && this._dpr === dpr; this._dpr = dpr;
+      for (const ed of [this.worldEd, this.townEd, this.intEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
+      if (same) { this.needsRender = true; return; }
       for (const c of [this.canvas, this.ocv]) { c.width = Math.max(1, Math.round(r.width * dpr)); c.height = Math.max(1, Math.round(r.height * dpr)); c.style.width = r.width + 'px'; c.style.height = r.height + 'px'; }
       for (const ed of [this.worldEd, this.townEd, this.intEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
       // resizing clears the canvas: repaint straight away from the scene cache so it never flashes black (e.g. when a browser toolbar auto-hides)
@@ -107,7 +109,7 @@
           const camMoved = !L || L.ed !== ed || L.x !== cam.x || L.y !== cam.y || L.z !== cam.z;
           const upgrade = this._cache && this._cache.stale && !this._pointerDown && now - this._cache.t > 220 && now - (this._zoomT || 0) > 200;
           if (this.needsRender || camMoved || upgrade) { this.needsRender = false;
-            try { this.paint(now); this._drawn = { ed, x: cam.x, y: cam.y, z: cam.z }; this.drawMinimap(now); this.positionPopup(); const zt = Math.round(cam.z / this.baseZoom() * 100) + '%'; if (zt !== this._zt) { this._zt = zt; $('#zoom-val').textContent = zt; } } catch (e) { console.error(e); } } }
+            try { this.paint(now); this._drawn = { ed, x: cam.x, y: cam.y, z: cam.z }; this.drawMinimap(now); this.positionPopup(); const zt = Math.round(cam.z / this.baseZoom() * 100) + '%'; if (zt !== this._zt) { this._zt = zt; $('#zoom-val').textContent = zt; $('#zb-val').textContent = zt; } this.syncZoomBar(); } catch (e) { console.error(e); } } }
         requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
@@ -121,7 +123,7 @@
       // the cache only grows (in 128px steps), so small viewport changes such as an auto-hiding toolbar reuse it without a full redraw
       if (!c || c.cw < cw || c.ch < ch || c.dpr !== dpr || c.cw > cw + 600 || c.ch > ch + 600) { const aw = Math.ceil(cw / 128) * 128, ah = Math.ceil(ch / 128) * 128; const cv = (c && c.cv) || document.createElement('canvas'); cv.width = Math.round(aw * dpr); cv.height = Math.round(ah * dpr); c = this._cache = { cv, cx: cv.getContext('2d', { alpha: false }), cw: aw, ch: ah, dpr, M, ed: null }; this.sceneDirty = true; }
       if (c.ed !== ed) this.sceneDirty = true;
-      const place = () => { const s = cam.z / c.z; const ox = (c.x - cam.x) * cam.z + v.vw / 2 - s * cw / 2, oy = (c.y - cam.y) * cam.z + v.vh / 2 - s * ch / 2;
+      const place = () => { const s = cam.z / c.z; const ox = (c.x - cam.x) * cam.z + v.vw / 2 - s * c.cw / 2, oy = (c.y - cam.y) * cam.z + v.vh / 2 - s * c.ch / 2;
         const vx0 = -ox / s, vy0 = -oy / s, vx1 = (v.vw - ox) / s, vy1 = (v.vh - oy) / s, k = c.valid, e = 0.5;
         return { s, ox, oy, covered: vx0 >= k[0] - e && vy0 >= k[1] - e && vx1 <= k[2] + e && vy1 <= k[3] + e }; };
       const zooming = now - (this._zoomT || 0) < 180;
@@ -141,15 +143,15 @@
     },
     renderCache(c, tight) {
       const ed = this.ed, v = ed.view, cam = v.cam, M = c.M, dpr = c.dpr; const vw = v.vw, vh = v.vh;
-      v.vw = c.cw; v.vh = c.ch; const x = c.cx; x.setTransform(1, 0, 0, 1, 0, 0); x.save();
+      const mx = (c.cw - vw) / 2, my = (c.ch - vh) / 2; v.vw = c.cw; v.vh = c.ch; const x = c.cx; x.setTransform(1, 0, 0, 1, 0, 0); x.save();
       const part = Array.isArray(tight);
       if (part) { const r = tight; x.beginPath(); x.rect(Math.floor(r[0] * dpr) - 2, Math.floor(r[1] * dpr) - 2, Math.ceil((r[2] - r[0]) * dpr) + 4, Math.ceil((r[3] - r[1]) * dpr) + 4); x.clip(); }
-      else if (tight) { x.beginPath(); x.rect(M * dpr - 2, M * dpr - 2, vw * dpr + 4, vh * dpr + 4); x.clip(); }
+      else if (tight) { x.beginPath(); x.rect(mx * dpr - 2, my * dpr - 2, vw * dpr + 4, vh * dpr + 4); x.clip(); }
       v.clipRect = part ? tight : null;
       try { ed.render(x); } finally { x.restore(); v.vw = vw; v.vh = vh; v.clipRect = null; }
       this.sceneDirty = false; this._dirtyRect = null; if (part) return;
       c.ed = ed; c.x = cam.x; c.y = cam.y; c.z = cam.z; c.t = performance.now(); c.stale = !!tight;
-      c.valid = tight ? [M, M, M + vw, M + vh] : [0, 0, c.cw, c.ch];
+      c.valid = tight ? [mx, my, mx + vw, my + vh] : [0, 0, c.cw, c.ch];
     },
     baseZoom() { const b = this.ed.bounds(); return this.ed.view.fitZ(b.w, b.h, 0.94); },
     drawMinimap(now = performance.now()) {
@@ -160,6 +162,16 @@
       const t = this._miniT; const v = this.ed.view.visible(); x.strokeStyle = '#ffd24a'; x.lineWidth = 1.5; x.strokeRect(t.ox + v.x0 * t.sc, t.oy + v.y0 * t.sc, (v.x1 - v.x0) * t.sc, (v.y1 - v.y0) * t.sc);
     },
     miniKey() { return this.mode + ':' + (this._miniVersion || 0) + ':' + (this.mode === 'interior' ? this.intEd.it.cur : ''); },
+    // hover bubble with settlement info (world map)
+    hoverTip(s, sx, sy) { const tip = $('#hovertip'); if (!tip) return;
+      if (!s || this.transitioning || this._pointerDown || this.mode !== 'world') { tip.classList.add('hidden'); tip._id = null; return; }
+      if (tip._id !== s.id || tip._ver !== this._miniVersion) { tip._id = s.id; tip._ver = this._miniVersion; tip.innerHTML = ''; const def = MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village; const town = s.townId && this.world.towns && this.world.towns[s.townId];
+        tip.appendChild(h('div', { class: 'ht-head' }, h('span', { class: 'ht-ico', html: MA.icon.svg(s.icon || def.icon) }), h('div', {}, h('div', { class: 'ht-name' }, s.name || 'Unnamed'), h('div', { class: 'ht-type' }, def.name + (s.hidden ? ' · hidden from players' : '')))));
+        const nb = town ? (town.objects || []).filter((b) => b.kind === 'building').length : 0;
+        tip.appendChild(h('div', { class: 'ht-town' }, town ? `Town designed${nb ? ' · ' + nb + ' buildings' : ''}` : 'Town not designed yet: a new one is generated when you enter'));
+        if (s.notes) tip.appendChild(h('div', { class: 'ht-notes' }, s.notes.length > 160 ? s.notes.slice(0, 157) + '…' : s.notes));
+        tip.appendChild(h('div', { class: 'ht-hint' }, 'Double-click to enter the town · click to select')); tip.classList.remove('hidden'); tip._size = [tip.offsetWidth, tip.offsetHeight]; }
+      tip.classList.remove('hidden'); const [bw, bh] = tip._size || [240, 90]; const v = this.ed.view; let x = sx + 18, y = sy + 18; if (x + bw > v.vw - 6) x = sx - bw - 18; if (y + bh > v.vh - 6) y = sy - bh - 18; tip.style.transform = `translate(${Math.max(4, x)}px, ${Math.max(4, y)}px)`; },
     positionPopup() {
       const pop = $('#popup'); const p = this.ed.popup && this.ed.popup(); if (!p || this.transitioning) { pop.classList.add('hidden'); return; }
       pop.classList.remove('hidden'); if (pop._key !== p.title + p.button) { pop._size = null; pop.innerHTML = ''; pop.appendChild(h('div', { class: 'pop-title' }, p.title)); pop.appendChild(h('div', { class: 'pop-sub' }, p.sub)); pop.appendChild(h('button', { class: 'btn primary', onclick: (e) => { e.stopPropagation(); p.action(); } }, p.button)); pop._key = p.title + p.button; pop._action = p.action; }
@@ -171,7 +183,7 @@
       const pos = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
       cv.addEventListener('contextmenu', (e) => e.preventDefault());
       cv.addEventListener('pointerdown', (e) => {
-        if (this.transitioning) return; cv.setPointerCapture(e.pointerId); this._pointerDown = true; const [sx, sy] = pos(e); const v = this.ed.view;
+        if (this.transitioning) return; cv.setPointerCapture(e.pointerId); this._pointerDown = true; this.hoverTip(null); const [sx, sy] = pos(e); const v = this.ed.view;
         if (e.button === 1 || e.button === 2 || (e.button === 0 && this.spaceDown)) { panning = { sx, sy, cam: { ...v.cam } }; cv.style.cursor = 'grabbing'; e.preventDefault(); if (e.button === 2 && this.ed.draft) { this.ed.commitDraft(); } if (e.button === 2 && this.ed.lineDraft) { this.ed.finishLine(); } return; }
         if (e.button !== 0) return; const [wx, wy] = v.s2w(sx, sy); this.ed.pointerDown(e, wx, wy, sx, sy); this._miniVersion = (this._miniVersion || 0);
       });
@@ -182,7 +194,7 @@
       });
       const up = (e) => { this._pointerDown = false; if (panning) { panning = null; cv.style.cursor = ''; this._miniVersion = (this._miniVersion || 0) + 1; return; } const [sx, sy] = pos(e); const [wx, wy] = this.ed.view.s2w(sx, sy); this.ed.pointerUp(e, wx, wy); this._miniVersion = (this._miniVersion || 0) + 1; this.requestRender(); };
       cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-      cv.addEventListener('pointerleave', () => { this.ed.cursor = null; this.requestOverlay(); });
+      cv.addEventListener('pointerleave', () => { this.ed.cursor = null; if (this.ed.hover) { this.ed.hover = null; this.canvas.style.cursor = ''; } this.hoverTip(null); this.requestOverlay(); });
       cv.addEventListener('dblclick', (e) => { const [sx, sy] = pos(e); const [wx, wy] = this.ed.view.s2w(sx, sy); this.ed.dblClick(e, wx, wy); });
       cv.addEventListener('wheel', (e) => { e.preventDefault(); if (this.transitioning) return; const [sx, sy] = pos(e); const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0016)); this.anims = this.anims.filter((a) => a.view !== this.ed.view); this.ed.view.zoomAt(sx, sy, f); this._zoomT = performance.now(); this.requestOverlay(); }, { passive: false });
       // drag and drop from palette
@@ -214,6 +226,17 @@
       });
       document.addEventListener('keyup', (e) => { if (e.key === ' ') { this.spaceDown = false; this.canvas.style.cursor = ''; } });
     },
+    // bottom zoom slider: logarithmic between the editor's min and max zoom
+    zoomToSlider(z) { const v = this.ed.view; const a = Math.log(v.minZ), b = Math.log(v.maxZ); return Math.round((Math.log(U.clamp(z, v.minZ, v.maxZ)) - a) / (b - a) * 1000); },
+    sliderToZoom(t) { const v = this.ed.view; const a = Math.log(v.minZ), b = Math.log(v.maxZ); return Math.exp(a + (b - a) * t / 1000); },
+    syncZoomBar() { const r = $('#zb-range'); if (!r || this._zbDrag || !this.ed) return; const t = this.zoomToSlider(this.ed.view.cam.z); if (+r.value !== t) r.value = t; },
+    bindZoomBar() { const r = $('#zb-range'); if (!r) return;
+      const apply = () => { if (this.transitioning) return; const v = this.ed.view; this.anims = this.anims.filter((a) => a.view !== v); v.zoomAt(v.vw / 2, v.vh / 2, this.sliderToZoom(+r.value) / v.cam.z); this._zoomT = performance.now(); this.needsRender = true; };
+      r.addEventListener('input', apply); r.addEventListener('pointerdown', () => { this._zbDrag = true; }); const end = () => { this._zbDrag = false; this._zoomT = performance.now(); this.needsRender = true; };
+      r.addEventListener('pointerup', end); r.addEventListener('change', end); r.addEventListener('blur', end);
+      r.addEventListener('keydown', (e) => e.stopPropagation());
+      $('#zb-in').onclick = () => this.zoomBy(1.3); $('#zb-out').onclick = () => this.zoomBy(1 / 1.3); $('#zb-fit').onclick = () => this.ed.fit(true);
+      $('#zoombar').addEventListener('wheel', (e) => { e.preventDefault(); this.zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false }); },
     zoomBy(f) { const v = this.ed.view; this.animateCam(v, { x: v.cam.x, y: v.cam.y, z: v.cam.z * f }, 180); },
     undo() { if (this.ed.history.undo()) { this.requestRender(); this.updateUndoButtons(); this._miniVersion = (this._miniVersion || 0) + 1; } else MA.dom.toast('Nothing to undo.'); },
     redo() { if (this.ed.history.redo()) { this.requestRender(); this.updateUndoButtons(); this._miniVersion = (this._miniVersion || 0) + 1; } else MA.dom.toast('Nothing to redo.'); },
@@ -238,7 +261,7 @@
       document.addEventListener('click', () => $('#export-menu').classList.add('hidden'));
       $$('#export-menu button').forEach((b) => (b.onclick = () => { $('#export-menu').classList.add('hidden'); this.exportAs(b.dataset.fmt); }));
       $('#btn-undo').onclick = () => this.undo(); $('#btn-redo').onclick = () => this.redo();
-      $('#btn-zin').onclick = () => this.zoomBy(1.3); $('#btn-zout').onclick = () => this.zoomBy(1 / 1.3); $('#btn-fit').onclick = () => this.ed.fit(true);
+      $('#btn-zin').onclick = () => this.zoomBy(1.3); $('#btn-zout').onclick = () => this.zoomBy(1 / 1.3); $('#btn-fit').onclick = () => this.ed.fit(true); this.bindZoomBar();
       $('#btn-grid').onclick = () => this.cycleGrid();
       $('#btn-theme').onclick = () => { const s = this.world.settings; s.theme = s.theme === 'parchment' ? 'colour' : 'parchment'; this.worldEd.renderer.applyTheme(); this.worldEd.renderer.renderAll(); this.changed(); this.updateTopbar(); UI.buildToolbar(); UI.refreshPanel(); };
       $('#btn-night').onclick = () => this.toggleNight();
