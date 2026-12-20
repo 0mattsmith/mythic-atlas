@@ -7,7 +7,7 @@
     mode: 'world', world: null, ed: null, dmMode: true, night: false, needsRender: true, anims: [], spaceDown: false,
     async init() {
       this.ui = MA.ui; this.canvas = $('#map'); this.ctx = this.canvas.getContext('2d', { alpha: false }); this.ocv = $('#overlay'); this.octx = this.ocv.getContext('2d'); this.mini = $('#minimap'); this.mctx = this.mini.getContext('2d');
-      this.worldEd = null; this.townEd = new MA.TownEditor(this); this.intEd = new MA.InteriorEditor(this);
+      this.worldEd = null; this.townEd = new MA.TownEditor(this); this.intEd = new MA.InteriorEditor(this); this.caveEd = MA.CaveEditor ? new MA.CaveEditor(this) : null;
       this.bindTopbar(); this.bindCanvas(); this.bindKeys(); this.resize(); new ResizeObserver(() => this.resize()).observe($('#stage'));
       try { await document.fonts.load('16px "MedievalSharp"'); await document.fonts.load('700 16px "Cinzel"'); await document.fonts.load('italic 16px "IM Fell English"'); } catch (e) { /* fonts optional */ }
       await MA.storage.init();
@@ -48,7 +48,9 @@
     async enterTown(stl) { this.hoverTip(null);
       if (!stl || this.transitioning) return; this.transitioning = true; const w = this.world;
       let town = stl.townId && w.towns[stl.townId];
-      if (!town) { town = MA.TownGen.generate(stl, U.hashStr(stl.id) ^ (w.seed >>> 0)); stl.townId = town.id; w.towns[town.id] = town; this.changed(); }
+      if (!town) { // built from scratch: ask for size, empty vs auto-filled, and optional features
+        const opt = MA.TownSetup ? await MA.TownSetup.open(stl) : {}; if (!opt) { this.transitioning = false; return; }
+        if (opt.type && opt.type !== stl.type) stl.type = opt.type; town = MA.TownGen.generate(stl, U.hashStr(stl.id) ^ (w.seed >>> 0), opt); stl.townId = town.id; w.towns[town.id] = town; this.changed(); UI.refreshPanel(); }
       const wv = this.worldEd.view; this.worldReturn = { ...wv.cam };
       const p = this.animateCam(wv, { x: stl.x, y: stl.y, z: Math.min(wv.maxZ, Math.max(wv.cam.z * 4, 40)) }, 480); setTimeout(() => this.fade(true), 250); await p; await this.fade(true);
       this.townEd.open(w, stl, town); this.mode = 'town'; this.ed = this.townEd; this.townEd.tool = 'select';
@@ -56,7 +58,28 @@
       UI.buildToolbar(); UI.refreshPanel(); this.updateTopbar(); this.updateUndoButtons(); this.requestRender(); await this.fade(false);
       await this.animateCam(this.townEd.view, { x: s.W / 2, y: s.H / 2, z: fz }, 450); this.transitioning = false;
     },
+    // ---------- cave view (caves, dungeons and lairs on the world map) ----------
+    async enterCave(m) { this.hoverTip(null);
+      if (!m || this.transitioning || !this.caveEd) return; this.transitioning = true; const w = this.world; if (!w.caves) w.caves = {};
+      let cave = m.caveId && w.caves[m.caveId];
+      if (!cave) { const opt = await MA.CaveSetup.open(m); if (!opt) { this.transitioning = false; return; } cave = MA.Cave.create(m, U.hashStr(m.id) ^ (w.seed >>> 0), opt); m.caveId = cave.id; w.caves[cave.id] = cave; this.changed(); }
+      const wv = this.worldEd.view; this.worldReturn = { ...wv.cam };
+      const p = this.animateCam(wv, { x: m.x, y: m.y, z: Math.min(wv.maxZ, Math.max(wv.cam.z * 4, 40)) }, 480); setTimeout(() => this.fade(true), 250); await p; await this.fade(true);
+      const ce = this.caveEd; ce.open(w, m, cave); this.mode = 'cave'; this.ed = ce; ce.tool = 'select';
+      const fz = ce.view.fitZ(cave.W, cave.H, 0.94); Object.assign(ce.view.cam, { x: cave.W / 2, y: cave.H / 2, z: fz * 3 });
+      UI.buildToolbar(); UI.refreshPanel(); this.updateTopbar(); this.updateUndoButtons(); this.requestRender(); await this.fade(false);
+      await this.animateCam(ce.view, { x: cave.W / 2, y: cave.H / 2, z: fz }, 450); this.transitioning = false;
+    },
+    async exitCave() {
+      if (this.transitioning) return; this.transitioning = true; const m = this.caveEd.marker; const cv = this.caveEd.view;
+      const p = this.animateCam(cv, { x: cv.cam.x, y: cv.cam.y, z: cv.cam.z * 0.3 }, 350); setTimeout(() => this.fade(true), 150); await p; await this.fade(true);
+      this.mode = 'world'; this.ed = this.worldEd; const wv = this.worldEd.view; const ret = this.worldReturn || { x: m.x, y: m.y, z: wv.cam.z };
+      Object.assign(wv.cam, { x: m.x, y: m.y, z: Math.min(wv.maxZ, ret.z * 4) }); this.worldEd.sel = { type: 'marker', id: m.id };
+      UI.buildToolbar(); UI.refreshPanel(); this.updateTopbar(); this.updateUndoButtons(); this.requestRender(); await this.fade(false);
+      await this.animateCam(wv, ret, 450); this.transitioning = false;
+    },
     async exitToWorld() {
+      if (this.mode === 'cave') return this.exitCave();
       if (this.transitioning) return; this.transitioning = true; const stl = this.townEd.stl; const tv = this.townEd.view; const s = this.townEd.town;
       if (this.mode === 'interior') { this.mode = 'town'; }
       const p = this.animateCam(tv, { x: tv.cam.x, y: tv.cam.y, z: tv.cam.z * 0.3 }, 350); setTimeout(() => this.fade(true), 150); await p; await this.fade(true);
@@ -66,7 +89,7 @@
       await this.animateCam(wv, ret, 450); this.transitioning = false;
     },
     async enterBuilding(b) {
-      if (!b || this.transitioning) return; if (['farm', 'bridge', 'dock', 'well', 'wall_section', 'town_square', 'training_ground'].includes(b.type)) { MA.dom.toast('This structure has no interior. Use the properties panel to record its details.'); return; }
+      if (!b || this.transitioning) return; if (['farm', 'bridge', 'ford', 'dock', 'jetty', 'long_pier', 'well', 'wall_section', 'town_square', 'training_ground'].includes(b.type)) { MA.dom.toast('This structure has no interior. Use the properties panel to record its details.'); return; }
       this.transitioning = true; const tv = this.townEd.view; this.townReturn = { ...tv.cam };
       const p = this.animateCam(tv, { x: b.x, y: b.y, z: Math.min(tv.maxZ, Math.max(tv.cam.z * 3, 12)) }, 420); setTimeout(() => this.fade(true), 220); await p; await this.fade(true);
       const had = !!b.interior; this.intEd.open(this.world, this.townEd.stl, this.townEd.town, b); if (!had) this.changed();
@@ -91,10 +114,10 @@
     // ---------- rendering ----------
     resize() { const st = $('#stage'); const r = st.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
       const W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr)); const same = this.canvas.width === W && this.canvas.height === H && this._dpr === dpr; this._dpr = dpr;
-      for (const ed of [this.worldEd, this.townEd, this.intEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
+      for (const ed of [this.worldEd, this.townEd, this.intEd, this.caveEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
       if (same) { this.needsRender = true; return; }
       for (const c of [this.canvas, this.ocv]) { c.width = Math.max(1, Math.round(r.width * dpr)); c.height = Math.max(1, Math.round(r.height * dpr)); c.style.width = r.width + 'px'; c.style.height = r.height + 'px'; }
-      for (const ed of [this.worldEd, this.townEd, this.intEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
+      for (const ed of [this.worldEd, this.townEd, this.intEd, this.caveEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
       // resizing clears the canvas: repaint straight away from the scene cache so it never flashes black (e.g. when a browser toolbar auto-hides)
       this.needsRender = true; if (this.ed && this._cache) { try { this.paint(performance.now()); this.needsRender = false; } catch (e) { console.error(e); } } },
     // requestRender: the map content changed (re-draw the scene). requestOverlay: only the cursor,
@@ -209,7 +232,7 @@
     },
     bindKeys() {
       document.addEventListener('keydown', (e) => {
-        const tag = (e.target.tagName || '').toLowerCase(); const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable; if ($('.modal-back')) return; if (MA.wizard && MA.wizard.el) return;
+        if (MA.Explore && MA.Explore.active) return; const tag = (e.target.tagName || '').toLowerCase(); const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable; if ($('.modal-back')) return; if (MA.wizard && MA.wizard.el) return;
         const mod = e.ctrlKey || e.metaKey;
         if (mod && (e.key === 's' || e.key === 'S')) { e.preventDefault(); this.saveNow().then(() => MA.dom.toast('Saved to this browser.')); return; }
         if (typing) return;
@@ -250,11 +273,11 @@
       $('#btn-night').classList.toggle('on', this.night); $('#btn-night').innerHTML = MA.icon.svg(this.night ? 'moon' : 'sun') + '<span>' + (this.night ? 'Night' : 'Day') + '</span>';
       $('#btn-theme').innerHTML = MA.icon.svg('paint-bucket') + '<span>' + (this.world.settings.theme === 'parchment' ? 'Parchment' : 'Colour') + '</span>';
       $('#btn-dm').classList.toggle('on', this.dmMode); $('#btn-dm').innerHTML = MA.icon.svg(this.dmMode ? 'eye-target' : 'hidden') + '<span>' + (this.dmMode ? 'DM view' : 'Player view') + '</span>';
-      $('#mode-pill').textContent = { world: 'World Map Editor', town: 'Town Editor', interior: 'Building View' }[this.mode];
+      $('#mode-pill').textContent = { world: 'World Map Editor', town: 'Town Editor', interior: 'Building View', cave: 'Cave View' }[this.mode];
       document.body.dataset.mode = this.mode; UI.updateBreadcrumb(); this._miniVersion = (this._miniVersion || 0) + 1;
     },
     bindTopbar() {
-      $('#btn-new').onclick = () => this.newWorldDialog(); const bn = $('#brand-name'); if (bn) bn.title = 'D&D Map Builder v' + (window.MA_VERSION || 'dev'); $('#btn-wizard').onclick = () => MA.wizard.open(); $('#btn-presets').onclick = () => MA.Presets.gallery();
+      $('#btn-new').onclick = () => this.newWorldDialog(); const bn = $('#brand-name'); if (bn) bn.title = 'D&D Map Builder v' + (window.MA_VERSION || 'dev'); $('#btn-wizard').onclick = () => MA.wizard.open(); $('#btn-presets').onclick = () => MA.Presets.gallery(); const bx = $('#btn-explore'); if (bx) bx.onclick = () => MA.Explore.open(this.world);
       $('#btn-open').onclick = () => UI.worldsDialog();
       $('#btn-save').onclick = () => this.saveNow().then(() => MA.dom.toast('Saved to this browser. Use Export → Project file for a portable copy.'));
       $('#btn-import').onclick = () => this.importProject();
@@ -279,7 +302,7 @@
     async exportAs(fmt) {
       if (fmt === 'project') { await this.saveNow(); MA.storage.exportProject(this.world); MA.dom.toast('Project file downloaded. Import it any time to keep editing.'); return; }
       MA.dom.toast('Rendering ' + fmt.toUpperCase() + '…'); await new Promise((r) => setTimeout(r, 30));
-      const cv = this.ed.exportCanvas(); const nm = MA.storage.safeName(this.mode === 'world' ? this.world.name : this.mode === 'town' ? this.townEd.stl.name : (this.intEd.b.name || 'interior') + '_' + this.intEd.floor.name);
+      const cv = this.ed.exportCanvas(); const nm = MA.storage.safeName(this.mode === 'world' ? this.world.name : this.mode === 'town' ? this.townEd.stl.name : this.mode === 'cave' ? (this.caveEd.marker.name || 'cave') : (this.intEd.b.name || 'interior') + '_' + this.intEd.floor.name);
       if (this.night) { const c2 = cv.getContext('2d'); /* night already rendered via editor */ void c2; }
       if (fmt === 'png') await MA.storage.canvasToPNG(cv, nm + '.png'); else await MA.storage.canvasToPDF(cv, nm + '.pdf', nm.replace(/_/g, ' '));
       MA.dom.toast(fmt.toUpperCase() + ' exported.');

@@ -1,0 +1,368 @@
+/* D&D Map Builder - 3D Explore: turns a 2D world map into a 3D heightfield world.
+   Pure JavaScript (no Three.js) so it can be tested in node. Everything is deterministic from the world seed. */
+'use strict';
+(function (MA) {
+  const U = MA.util, GEO = MA.geom;
+  const T = MA.T;
+  const X = MA.X = MA.X || {};
+
+  // ---------------- noise ----------------
+  X.simplex = function (seed) {
+    const r = U.rng(seed >>> 0); const p = new Uint8Array(256); for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = p[i]; p[i] = p[j]; p[j] = t; }
+    const perm = new Uint8Array(512), pm12 = new Uint8Array(512); for (let i = 0; i < 512; i++) { perm[i] = p[i & 255]; pm12[i] = perm[i] % 12; }
+    const gx = [1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0], gy = [1, 1, -1, -1, 0, 0, 0, 0, 1, -1, 1, -1];
+    const F2 = 0.5 * (Math.sqrt(3) - 1), G2 = (3 - Math.sqrt(3)) / 6;
+    function n2(xin, yin) {
+      const s = (xin + yin) * F2; const i = Math.floor(xin + s), j = Math.floor(yin + s); const t = (i + j) * G2;
+      const x0 = xin - (i - t), y0 = yin - (j - t); const i1 = x0 > y0 ? 1 : 0, j1 = 1 - i1;
+      const x1 = x0 - i1 + G2, y1 = y0 - j1 + G2, x2 = x0 - 1 + 2 * G2, y2 = y0 - 1 + 2 * G2; const ii = i & 255, jj = j & 255;
+      let n = 0, tt = 0.5 - x0 * x0 - y0 * y0; if (tt > 0) { const g = pm12[ii + perm[jj]]; tt *= tt; n += tt * tt * (gx[g] * x0 + gy[g] * y0); }
+      tt = 0.5 - x1 * x1 - y1 * y1; if (tt > 0) { const g = pm12[ii + i1 + perm[jj + j1]]; tt *= tt; n += tt * tt * (gx[g] * x1 + gy[g] * y1); }
+      tt = 0.5 - x2 * x2 - y2 * y2; if (tt > 0) { const g = pm12[ii + 1 + perm[jj + 1]]; tt *= tt; n += tt * tt * (gx[g] * x2 + gy[g] * y2); }
+      return 70 * n; // -1..1
+    }
+    n2.fbm = (x, y, oct) => { let s = 0, a = 1, f = 1, nn = 0; for (let o = 0; o < oct; o++) { s += n2(x * f, y * f) * a; nn += a; a *= 0.5; f *= 2.03; } return s / nn; };
+    n2.ridged = (x, y, oct) => { let s = 0, a = 1, f = 1, nn = 0, w = 1; for (let o = 0; o < oct; o++) { let v = 1 - Math.abs(n2(x * f, y * f)); v *= v; v *= w; w = U.clamp(v * 1.6, 0, 1); s += v * a; nn += a; a *= 0.5; f *= 2.1; } return s / nn; };
+    return n2;
+  };
+  const smooth = (e0, e1, x) => { const t = U.clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+  X.smoothstep = smooth;
+
+  // separable box blur, applied twice (approx gaussian)
+  function blur(src, W, H, r) {
+    if (r <= 0) return src; const tmp = new Float32Array(W * H), out = new Float32Array(src); const R = Math.max(1, Math.round(r));
+    for (let pass = 0; pass < 2; pass++) {
+      for (let y = 0; y < H; y++) { let acc = 0; const row = y * W; for (let x = -R; x <= R; x++) acc += out[row + U.clamp(x, 0, W - 1)]; for (let x = 0; x < W; x++) { tmp[row + x] = acc / (2 * R + 1); acc += out[row + Math.min(W - 1, x + R + 1)] - out[row + Math.max(0, x - R)]; } }
+      for (let x = 0; x < W; x++) { let acc = 0; for (let y = -R; y <= R; y++) acc += tmp[U.clamp(y, 0, H - 1) * W + x]; for (let y = 0; y < H; y++) { out[y * W + x] = acc / (2 * R + 1); acc += tmp[Math.min(H - 1, y + R + 1) * W + x] - tmp[Math.max(0, y - R) * W + x]; } }
+    }
+    return out;
+  }
+  function bil(F, W, H, u, v) { // bilinear in cell-centre space
+    u -= 0.5; v -= 0.5; if (u < 0) u = 0; if (v < 0) v = 0; if (u > W - 1.001) u = W - 1.001; if (v > H - 1.001) v = H - 1.001;
+    const x0 = u | 0, y0 = v | 0, fx = u - x0, fy = v - y0, k = y0 * W + x0;
+    const a = F[k] + (F[k + 1] - F[k]) * fx, b = F[k + W] + (F[k + W + 1] - F[k + W]) * fx; return a + (b - a) * fy;
+  }
+
+  // per-terrain relief weights: mountain, hill, flat, dune, valley, cliff
+  const RW = {};
+  const setW = (k, m, h, f, d, v, c) => { RW[T[k]] = [m, h, f, d, v, c]; };
+  setW('grass', 0, 0.12, 0.3, 0, 0, 0); setW('plains', 0, 0.05, 0.6, 0, 0, 0); setW('forest', 0, 0.22, 0.1, 0, 0, 0); setW('ancient', 0, 0.3, 0, 0, 0, 0);
+  setW('hills', 0.02, 1, 0, 0, 0, 0); setW('mountains', 1, 0.4, 0, 0, 0, 0); setW('desert', 0, 0.15, 0.3, 0.25, 0, 0); setW('dunes', 0, 0, 0.3, 1, 0, 0);
+  setW('swamp', 0, 0, 1, 0, 0.45, 0); setW('marsh', 0, 0, 1, 0, 0.3, 0); setW('snow', 0.3, 0.45, 0, 0, 0, 0); setW('tundra', 0.08, 0.3, 0.2, 0, 0, 0);
+  setW('lake', 0, 0, 1, 0, 0, 0); setW('cliffs', 0.35, 0.4, 0, 0, 0, 1); setW('volcanic', 0.55, 0.3, 0, 0, 0, 0); setW('farmland', 0, 0, 1, 0, 0, 0);
+  setW('beach', 0, 0, 1, 0, 0, 0); setW('valley', 0, 0, 0.6, 0, 1, 0);
+
+  // mask bits (per heightmap sample)
+  const M = X.MASK = { ROAD: 1, RIVER: 2, TOWN: 4, LAKE: 8, BUILD: 16, PLAZA: 32, WOODS: 64, NOVEG: 128 };
+  X.FT = 0.3048; // feet -> metres
+
+  // ---------------- main build ----------------
+  X.buildWorld = async function (world, opt, progress) {
+    opt = opt || {}; progress = progress || (() => {});
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    const W = world.W, H = world.H; const CELL = opt.cell || 32; const sizeX = W * CELL, sizeZ = H * CELL;
+    const SP = Math.max(opt.minSpacing || 4, Math.ceil(Math.max(sizeX, sizeZ) / (opt.maxSamples || 2048) * 4) / 4);
+    const NX = Math.floor(sizeX / SP) + 1, NZ = Math.floor(sizeZ / SP) + 1;
+    const seed = (world.seed >>> 0) || 1; const nz = X.simplex(seed), nz2 = X.simplex(seed ^ 0x9e3779b9), nz3 = X.simplex(seed ^ 0x51ed27);
+    const G = { world, CELL, SP, NX, NZ, sizeX, sizeZ, seed, nz, M };
+    progress(0.02, 'Reading the map');
+
+    // ---- per-cell fields ----
+    const E0 = new Float32Array(W * H); const tw = [0, 1, 2, 3, 4, 5].map(() => new Float32Array(W * H)); const lakeC = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x; let e = world.elev[i];
+      const edge = Math.min(x, y, W - 1 - x, H - 1 - y); if (edge < 3) e = Math.min(e, -6 - (3 - edge) * 10); // world edge sinks into the sea
+      E0[i] = e; const t = world.terrain[i]; const w = RW[t] || RW[0]; if (e > 0) for (let k = 0; k < 6; k++) tw[k][i] = w[k];
+      if (t === T.lake && world.elev[i] > 0) lakeC[i] = 1;
+    }
+    const E = blur(E0, W, H, 1); const wM = blur(tw[0], W, H, 2), wH = blur(tw[1], W, H, 1.5), wF = blur(tw[2], W, H, 1.2), wD = blur(tw[3], W, H, 1.2), wV = blur(tw[4], W, H, 1.5), wC = blur(tw[5], W, H, 1);
+    const LK = lakeC;
+    G.cellE = E;
+
+    // ---- heightfield + biome ----
+    const N = NX * NZ; const h = new Float32Array(N); const biome = new Uint8Array(N); const wl = new Float32Array(N).fill(-1e4); const mask = new Uint8Array(N);
+    const lakeF = new Float32Array(N);
+    G.h = h; G.biome = biome; G.wl = wl; G.mask = mask;
+    const terr = world.terrain;
+    // large-scale noise on a coarse lattice (every CS samples), bilinear-upsampled in the fine loop
+    const CS = 4, CX = Math.ceil((NX - 1) / CS) + 2, CZ = Math.ceil((NZ - 1) / CS) + 2;
+    const cUnd = new Float32Array(CX * CZ), cHill = new Float32Array(CX * CZ), cRidge = new Float32Array(CX * CZ), cWarp = new Float32Array(CX * CZ);
+    for (let cj = 0; cj < CZ; cj++) for (let ci = 0; ci < CX; ci++) { const Xm = ci * CS * SP, Z = cj * CS * SP, q = cj * CX + ci;
+      cUnd[q] = nz.fbm(Xm / 760, Z / 760, 4) * 15 + nz2.fbm(Xm / 150, Z / 150, 3) * 3.2; cHill[q] = 0.55 + 0.45 * nz2.fbm(Xm / 270 + 13, Z / 270 - 7, 4);
+      cRidge[q] = nz.ridged(Xm / 820 + 31, Z / 820 - 11, 5); cWarp[q] = nz.fbm(Xm / 240, Z / 240, 2) * 3.2; }
+    const cb = (F, fi, fj) => { const i0 = fi | 0, j0 = fj | 0, fx = fi - i0, fz = fj - j0, q = j0 * CX + i0; const a = F[q] + (F[q + 1] - F[q]) * fx, b = F[q + CX] + (F[q + CX + 1] - F[q + CX]) * fx; return a + (b - a) * fz; };
+    const hj = (i, j, s) => U.hash2(i, j, s) - 0.5;
+    for (let j = 0; j < NZ; j++) {
+      const Z = j * SP, v = Z / CELL, fj = j / CS;
+      for (let i = 0; i < NX; i++) {
+        const Xm = i * SP, u = Xm / CELL, fi = i / CS; const k = j * NX + i;
+        let e = bil(E, W, H, u, v);
+        if (e > -25 && e < 25) e += nz.fbm(Xm / 110, Z / 110, 3) * 3.4; // coast wiggle (matches the inked map's rough coastline)
+        let hh;
+        if (e > 0) {
+          // biome: jittered nearest cell, like the 2D renderer
+          const ju = U.clamp(Math.floor(u + nz2(Xm / 26, Z / 26) * 0.45 + hj(i, j, 3) * 0.3), 0, W - 1), jv = U.clamp(Math.floor(v + nz2(Z / 26 + 40, Xm / 26 - 17) * 0.45 + hj(i, j, 7) * 0.3), 0, H - 1);
+          const lf = bil(LK, W, H, u, v); lakeF[k] = lf > 0.05 ? lf + nz3(Xm / 40, Z / 40) * 0.12 : lf;
+          const bt = terr[jv * W + ju]; biome[k] = bt === T.lake ? (lakeF[k] > 0.5 ? T.lake : T.grass) : bt; if (lakeF[k] > 0.5) biome[k] = T.lake;
+          const kk = smooth(0, 9, e);
+          const m = bil(wM, W, H, u, v), hl = bil(wH, W, H, u, v), fl = bil(wF, W, H, u, v), du = bil(wD, W, H, u, v), va = bil(wV, W, H, u, v), cl = bil(wC, W, H, u, v);
+          hh = 0.55 * e + 0.0032 * e * e;
+          hh += cb(cUnd, fi, fj) * kk * (1 - 0.75 * fl);
+          if (hl > 0.01) hh += hl * cb(cHill, fi, fj) * 46 * kk;
+          if (m > 0.01) { const rg = cb(cRidge, fi, fj); hh += (Math.pow(m, 1.4) * 125 + m * (rg * 185 + nz3(Xm / 45, Z / 45) * 5)) * kk; }
+          if (va > 0.01) hh -= va * 13 * kk;
+          if (du > 0.01) { const d = 1 - Math.abs(Math.sin((Xm * 0.8 + Z * 0.35) / 34 + cb(cWarp, fi, fj))); hh += du * d * d * 10 * kk; }
+          if (cl > 0.01) { const s = 10; const q = hh / s; const tq = Math.floor(q) * s + s * smooth(0.72, 1, q - Math.floor(q)); hh += (tq - hh) * cl * 0.85; hh += cl * 14 * smooth(0, 4, e); }
+          if (hh < 0.15) hh = 0.15 + e * 0.02;
+        } else { biome[k] = 255; hh = e * 0.45 - (e < -2 ? cb(cHill, fi, fj) * 3 * smooth(0, -20, e) : 0); }
+        h[k] = hh;
+      }
+      if ((j & 127) === 0) { progress(0.04 + 0.4 * j / NZ, 'Raising mountains and valleys'); await tick(); }
+    }
+    G.lakeF = lakeF;
+
+    // ---- volcanoes ----
+    progress(0.46, 'Kindling volcanoes'); await tick();
+    G.volcanoes = [];
+    { const seen = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) { if (seen[i] || terr[i] !== T.volcanic || world.elev[i] <= 0) continue; const st = [i]; seen[i] = 1; let sx = 0, sy = 0, n = 0; while (st.length) { const c = st.pop(); const cx = c % W, cy = (c / W) | 0; sx += cx; sy += cy; n++; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = cx + dx, y = cy + dy; if (x < 0 || y < 0 || x >= W || y >= H) continue; const q = y * W + x; if (!seen[q] && terr[q] === T.volcanic && world.elev[q] > 0) { seen[q] = 1; st.push(q); } } } if (n >= 3) G.volcanoes.push({ x: (sx / n + 0.5) * CELL, z: (sy / n + 0.5) * CELL, r: Math.max(90, Math.sqrt(n) * CELL * 0.9), hgt: 70 + Math.min(220, n * 9) }); } }
+    for (const mk of world.markers || []) if (mk.type === 'volcano') G.volcanoes.push({ x: mk.x * CELL, z: mk.y * CELL, r: 220, hgt: 170, marker: mk });
+    for (const vo of G.volcanoes) {
+      const R = vo.r; const i0 = Math.max(0, Math.floor((vo.x - R) / SP)), i1 = Math.min(NX - 1, Math.ceil((vo.x + R) / SP)), j0 = Math.max(0, Math.floor((vo.z - R) / SP)), j1 = Math.min(NZ - 1, Math.ceil((vo.z + R) / SP));
+      let top = 0; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = Math.hypot(i * SP - vo.x, j * SP - vo.z) / R; if (d > 1) continue; const k = j * NX + i; if (h[k] <= 0.2) continue; const prof = Math.pow(1 - d, 1.5) * vo.hgt; const rim = 0.17; const crater = d < rim ? -(1 - d / rim) * vo.hgt * 0.22 : 0; h[k] += prof + crater + nz.fbm(i * SP / 25, j * SP / 25, 2) * 3 * (1 - d); if (d < 0.75) biome[k] = T.volcanic; if (d < 0.05) top = Math.max(top, h[k]); }
+      vo.y = (G.heightAt ? 0 : 0); vo.craterR = R * 0.17;
+    }
+
+    // ---- helpers over the heightfield ----
+    const hAt = G.heightAt = (x, z) => { let u = x / SP, v = z / SP; if (u < 0) u = 0; if (v < 0) v = 0; if (u > NX - 1.001) u = NX - 1.001; if (v > NZ - 1.001) v = NZ - 1.001; const i0 = u | 0, j0 = v | 0, fx = u - i0, fz = v - j0, k = j0 * NX + i0; const a = h[k] + (h[k + 1] - h[k]) * fx, b = h[k + NX] + (h[k + NX + 1] - h[k + NX]) * fx; return a + (b - a) * fz; };
+    G.waterAt = (x, z) => { const i = Math.round(x / SP), j = Math.round(z / SP); if (i < 0 || j < 0 || i >= NX || j >= NZ) return 0; const k = j * NX + i; const w = wl[k]; return h[k] < 0 ? Math.max(w, 0) : w; };
+    G.sampleIndex = (x, z) => { const i = U.clamp(Math.round(x / SP), 0, NX - 1), j = U.clamp(Math.round(z / SP), 0, NZ - 1); return j * NX + i; };
+    G.slopeAt = (x, z) => { const d = SP; const gx = (hAt(x + d, z) - hAt(x - d, z)) / (2 * d), gz = (hAt(x, z + d) - hAt(x, z - d)) / (2 * d); return Math.sqrt(gx * gx + gz * gz); };
+    for (const vo of G.volcanoes) vo.y = hAt(vo.x, vo.z);
+    // visit samples within radius of a segment
+    function forSeg(ax, az, bx, bz, R, fn) {
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - R) / SP)), i1 = Math.min(NX - 1, Math.ceil((Math.max(ax, bx) + R) / SP)), j0 = Math.max(0, Math.floor((Math.min(az, bz) - R) / SP)), j1 = Math.min(NZ - 1, Math.ceil((Math.max(az, bz) + R) / SP));
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const px = i * SP, pz = j * SP; let t = ((px - ax) * dx + (pz - az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t; const d = Math.hypot(px - ax - t * dx, pz - az - t * dz); if (d <= R) fn(j * NX + i, d, t); }
+    }
+    G.forSeg = forSeg;
+    const resample = (pts, step) => { const out = []; for (let s = 0; s < pts.length - 1; s++) { const [ax, az] = pts[s], [bx, bz] = pts[s + 1]; const L = Math.hypot(bx - ax, bz - az); const n = Math.max(1, Math.ceil(L / step)); for (let q = 0; q < n; q++) out.push([ax + (bx - ax) * q / n, az + (bz - az) * q / n]); } out.push(pts[pts.length - 1].slice()); return out; };
+    // Catmull-Rom smoothing for line features drawn as polylines
+    const smoothLine = (pts, sub) => { if (pts.length < 3) return pts; const out = []; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)]; for (let q = 0; q < sub; q++) { const t = q / sub, t2 = t * t, t3 = t2 * t; out.push([0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3), 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3)]); } } out.push(pts[pts.length - 1]); return out; };
+    G.resample = resample; G.smoothLine = smoothLine;
+
+    // ---- settlements: placement + terraces ----
+    progress(0.5, 'Founding settlements'); await tick();
+    G.towns = [];
+    const stls = (world.settlements || []);
+    for (const stl of stls) {
+      let town = stl.townId && world.towns && world.towns[stl.townId]; let generated = false;
+      if (!town && MA.TownGen) { try { town = MA.TownGen.generate(stl, U.hashStr(stl.id) ^ (world.seed >>> 0)); generated = true; } catch (e) { console.warn('town gen failed', e); } }
+      if (!town) continue;
+      const cx = stl.x * CELL, cz = stl.y * CELL; let Wm = town.W * X.FT, Hm = town.H * X.FT;
+      let nearest = 1e9; for (const o of stls) if (o !== stl) nearest = Math.min(nearest, Math.hypot(o.x - stl.x, o.y - stl.y) * CELL);
+      const scale = U.clamp(nearest * 0.48 / (Math.hypot(Wm, Hm) / 2), 0.45, 1);
+      Wm *= scale; Hm *= scale;
+      // rotation: ports turn their harbour toward the real sea; others keep north up
+      let rot = 0; const waterPolys = (town.polys || []).filter((p) => p.kind === 'water');
+      if (waterPolys.length) {
+        let sx = 0, sy = 0, n = 0; for (const p of waterPolys) for (const q of p.points) { sx += q[0]; sy += q[1]; n++; } const wa = Math.atan2(sy / n - town.H / 2, sx / n - town.W / 2);
+        let best = null; for (let a = 0; a < 16; a++) { const ang = a / 16 * Math.PI * 2; let depth = 0; for (let rr = 0.15; rr <= 0.7; rr += 0.05) depth += Math.min(0, hAt(cx + Math.cos(ang) * Math.max(Wm, Hm) * rr, cz + Math.sin(ang) * Math.max(Wm, Hm) * rr)); if (!best || depth < best.d) best = { d: depth, a: ang }; }
+        if (best && best.d < -2) rot = best.a - wa;
+      }
+      const cr = Math.cos(rot), sr = Math.sin(rot);
+      const toW = (fx, fy) => { const lx = (fx - town.W / 2) * X.FT * scale, lz = (fy - town.H / 2) * X.FT * scale; return [cx + lx * cr - lz * sr, cz + lx * sr + lz * cr]; };
+      const toL = (wx, wz) => { const dx = wx - cx, dz = wz - cz; const lx = dx * cr + dz * sr, lz = -dx * sr + dz * cr; return [lx / (X.FT * scale) + town.W / 2, lz / (X.FT * scale) + town.H / 2]; };
+      const rx = Wm / 2, rz = Hm / 2; const RR = Math.max(rx, rz) * 1.2;
+      // platform height
+      let sum = 0, cnt = 0; for (let a = 0; a < 40; a++) { const ang = a / 40 * Math.PI * 2; for (const f of [0, 0.3, 0.6]) { const v = hAt(cx + Math.cos(ang) * rx * f, cz + Math.sin(ang) * rz * f); if (v > 0.5) { sum += v; cnt++; } } }
+      const base = Math.max(waterPolys.length ? 2.2 : 1.4, cnt ? sum / cnt : 2);
+      const T0 = { stl, town, generated, cx, cz, Wm, Hm, rot, scale, base, toW, toL, rx, rz };
+      G.towns.push(T0);
+      const i0 = Math.max(0, Math.floor((cx - RR * 1.3) / SP)), i1 = Math.min(NX - 1, Math.ceil((cx + RR * 1.3) / SP)), j0 = Math.max(0, Math.floor((cz - RR * 1.3) / SP)), j1 = Math.min(NZ - 1, Math.ceil((cz + RR * 1.3) / SP));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const k = j * NX + i; const dx = i * SP - cx, dz = j * SP - cz; const lx = dx * cr + dz * sr, lz = -dx * sr + dz * cr; const q = Math.hypot(lx / rx, lz / rz);
+        const f = 1 - smooth(0.82, 1.22, q); if (f <= 0) continue; if (h[k] < -1 && q > 0.95) continue;
+        h[k] = h[k] + (base + (h[k] - base) * 0.12 - h[k]) * f; if (q < 1) { mask[k] |= M.TOWN; if (biome[k] === 255 || biome[k] === T.lake) biome[k] = T.grass; }
+      }
+      // harbour / lakes drawn in the town
+      for (const p of waterPolys) {
+        const wp = p.points.map((q) => toW(q[0], q[1])); let minx = 1e9, minz = 1e9, maxx = -1e9, maxz = -1e9; for (const [x, z] of wp) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }
+        const nearSea = rot !== 0 || hAt((minx + maxx) / 2, (minz + maxz) / 2) < 0; const level = nearSea ? 0 : base - 1.2;
+        for (let j = Math.max(0, Math.floor(minz / SP) - 3); j <= Math.min(NZ - 1, Math.ceil(maxz / SP) + 3); j++) for (let i = Math.max(0, Math.floor(minx / SP) - 3); i <= Math.min(NX - 1, Math.ceil(maxx / SP) + 3); i++) {
+          const k = j * NX + i; const x = i * SP, z = j * SP; const inside = GEO.pointInPoly(x, z, wp); const d = GEO.distToPolyline(x, z, wp, true);
+          if (inside) { h[k] = Math.min(h[k], level - 1 - Math.min(6, d * 0.25)); wl[k] = level; mask[k] = (mask[k] | M.LAKE) & ~M.TOWN; biome[k] = nearSea ? 255 : T.lake; }
+          else if (d < 10) { const t = d / 10; h[k] = Math.min(h[k], level + 0.6 + t * (h[k] - level - 0.6)); }
+        }
+        T0.water = T0.water || []; T0.water.push({ pts: wp, level, sea: nearSea });
+      }
+    }
+
+    // ---- lakes ----
+    progress(0.56, 'Filling lakes'); await tick();
+    G.lakes = [];
+    { const comp = new Int32Array(W * H).fill(-1); let nc = 0; const comps = [];
+      for (let i = 0; i < W * H; i++) { if (comp[i] >= 0 || !lakeC[i]) continue; const st = [i]; comp[i] = nc; const cells = []; while (st.length) { const c = st.pop(); cells.push(c); const cx = c % W, cy = (c / W) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const x = cx + dx, y = cy + dy; if (x < 0 || y < 0 || x >= W || y >= H) continue; const q = y * W + x; if (comp[q] < 0 && lakeC[q]) { comp[q] = nc; st.push(q); } } } comps.push(cells); nc++; }
+      for (let c = 0; c < nc; c++) {
+        const cells = comps[c]; let minx = 1e9, miny = 1e9, maxx = -1, maxy = -1; for (const q of cells) { const x = q % W, y = (q / W) | 0; minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); }
+        const i0 = Math.max(0, Math.floor((minx - 1.5) * CELL / SP)), i1 = Math.min(NX - 1, Math.ceil((maxx + 2.5) * CELL / SP)), j0 = Math.max(0, Math.floor((miny - 1.5) * CELL / SP)), j1 = Math.min(NZ - 1, Math.ceil((maxy + 2.5) * CELL / SP));
+        const own = (k) => { const x = U.clamp(Math.floor((k % NX) * SP / CELL), 0, W - 1), y = U.clamp(Math.floor(((k / NX) | 0) * SP / CELL), 0, H - 1); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && comp[yy * W + xx] === c) return true; } return false; };
+        let level = 1e9; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NX + i; const lf = lakeF[k]; if (lf > 0.28 && lf < 0.5 && own(k)) level = Math.min(level, h[k]); }
+        if (level > 1e8) continue; level = Math.max(0.3, level - 0.35);
+        let any = false;
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NX + i; const lf = lakeF[k]; if (lf < 0.2 || !own(k)) continue;
+          if (lf >= 0.5) { h[k] = Math.min(h[k], level - 0.5 - smooth(0.5, 0.95, lf) * 9); wl[k] = level; mask[k] |= M.LAKE; biome[k] = T.lake; any = true; }
+          else { if (lf > 0.42) wl[k] = level; h[k] = Math.max(h[k], level + 0.12 + (0.5 - lf) * 5); }
+        }
+        if (any) G.lakes.push({ level, cells, comp: c, bbox: [i0, j0, i1, j1] });
+      }
+      G.lakeComp = comp;
+    }
+
+    // ---- rivers ----
+    progress(0.6, 'Carving rivers'); await tick();
+    G.rivers = [];
+    const rivLines = (world.lines || []).filter((l) => l.kind === 'river' && l.points && l.points.length > 1);
+    for (const ln of rivLines) {
+      let pts = smoothLine(ln.points.map(([x, y]) => [x * CELL, y * CELL]), 4); pts = resample(pts, SP);
+      if (hAt(pts[0][0], pts[0][1]) < hAt(pts[pts.length - 1][0], pts[pts.length - 1][1])) pts.reverse();
+      const n = pts.length; if (n < 3) continue; const S = new Float32Array(n), Wd = new Float32Array(n);
+      let cur = 1e9; for (let i = 0; i < n; i++) { const th = hAt(pts[i][0], pts[i][1]); const lw = G.waterAt(pts[i][0], pts[i][1]); let s = Math.min(cur, th - 0.9); if (lw > -100 && lw < s + 3) s = Math.min(s, lw); cur = s; S[i] = Math.max(s, i > n * 0.5 ? 0.02 : -50); }
+      // relax small jitter while keeping it monotonic
+      for (let it = 0; it < 3; it++) for (let i = 1; i < n - 1; i++) { const a = (S[i - 1] + S[i] * 2 + S[i + 1]) / 4; S[i] = Math.min(S[i - 1], Math.max(a, S[i + 1])); }
+      for (let i = 0; i < n; i++) { if (S[i] < 0.02 && hAt(pts[i][0], pts[i][1]) < 0.5) S[i] = Math.max(S[i], 0.02); }
+      const wmul = U.clamp(ln.width || 1, 0.6, 2.2);
+      for (let i = 0; i < n; i++) Wd[i] = (5 + 11 * Math.pow(i / (n - 1), 0.7)) * wmul;
+      const falls = []; for (let i = 3; i < n; i++) if (S[i - 3] - S[i] > 3.5) falls.push(i);
+      const R = { pts: pts.map((p, i) => ({ x: p[0], z: p[1], y: S[i], w: Wd[i] })), falls, name: ln.name || '' };
+      // two passes: shape the banks first, then cut the channel, so a neighbouring segment's bank never refills the bed
+      for (const pass of [0, 1]) for (let i = 0; i < n - 1; i++) {
+        const a = pts[i], b = pts[i + 1]; const w = Wd[i], hw = w / 2, bank = w * 0.7 + 7, depth = 1.3 + w * 0.12;
+        forSeg(a[0], a[1], b[0], b[1], pass ? hw : hw + bank, (k, d, t) => {
+          const s = S[i] + (S[i + 1] - S[i]) * t;
+          if (pass === 0 && d < hw) return;
+          if (d < hw) { const bed = s - 0.3 - depth * (1 - (d / hw) * (d / hw)); if (h[k] > bed) h[k] = bed; if (s > wl[k]) wl[k] = s; mask[k] |= M.RIVER; }
+          else { const tt = smooth(0, 1, (d - hw) / bank); const target = s + 0.45; const nh = target + (h[k] - target) * tt; if (mask[k] & M.TOWN) { if (nh < h[k]) h[k] = nh; } else h[k] = nh; if (d < hw + 1.5 && s > wl[k]) wl[k] = s; if (d < hw + 2.5) mask[k] |= M.RIVER; }
+        });
+      }
+      G.rivers.push(R);
+    }
+
+    // ---- towns: roads, plazas, buildings, town rivers ----
+    progress(0.66, 'Laying streets'); await tick();
+    for (const T0 of G.towns) {
+      const town = T0.town; const sc = X.FT * T0.scale;
+      for (const l of town.lines || []) {
+        const def = MA.TOWN_LINES[l.kind]; if (!def || !l.points || l.points.length < 2) continue; const wp = l.points.map((q) => T0.toW(q[0], q[1])); if (l.closed) wp.push(wp[0]);
+        const w = (l.width || def.width) * sc;
+        if (def.group === 'roads') { for (let i = 0; i < wp.length - 1; i++) forSeg(wp[i][0], wp[i][1], wp[i + 1][0], wp[i + 1][1], w / 2 + 1, (k) => { mask[k] |= M.ROAD; }); }
+        else if (def.group === 'walls') { for (let i = 0; i < wp.length - 1; i++) forSeg(wp[i][0], wp[i][1], wp[i + 1][0], wp[i + 1][1], w / 2 + 1.5, (k) => { mask[k] |= M.NOVEG; }); }
+        else if (def.group === 'water') {
+          const pts = resample(smoothLine(wp, 3), SP); const level = T0.base - 1.1; const hw = w / 2; const depth = 1 + w * 0.1;
+          const seg = { pts: pts.map((p) => ({ x: p[0], z: p[1], y: level, w })), falls: [], town: true };
+          for (let i = 0; i < pts.length - 1; i++) forSeg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], hw + 6, (k, d) => { if (d < hw) { const bed = level - 0.3 - depth * (1 - (d / hw) ** 2); if (h[k] > bed) h[k] = bed; wl[k] = Math.max(wl[k], level); mask[k] |= M.RIVER; } else { const t = (d - hw) / 6; const target = level + 0.5; if (h[k] > target) h[k] = target + (h[k] - target) * smooth(0, 1, t); } });
+          G.rivers.push(seg);
+        }
+      }
+      for (const p of town.polys || []) {
+        if (p.kind !== 'plaza' && p.kind !== 'woods') continue; const wp = p.points.map((q) => T0.toW(q[0], q[1])); let minx = 1e9, minz = 1e9, maxx = -1e9, maxz = -1e9; for (const [x, z] of wp) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }
+        for (let j = Math.max(0, Math.floor(minz / SP)); j <= Math.min(NZ - 1, Math.ceil(maxz / SP)); j++) for (let i = Math.max(0, Math.floor(minx / SP)); i <= Math.min(NX - 1, Math.ceil(maxx / SP)); i++) if (GEO.pointInPoly(i * SP, j * SP, wp)) mask[j * NX + i] |= p.kind === 'plaza' ? M.PLAZA : M.WOODS;
+      }
+      for (const o of town.objects || []) {
+        if (o.kind !== 'building') continue; const [x, z] = T0.toW(o.x, o.y); const w = o.w * sc, d = o.h * sc; const rr = Math.hypot(w, d) / 2 + 2;
+        const ang = (o.rot || 0) + T0.rot; const c = Math.cos(ang), s = Math.sin(ang);
+        for (let j = Math.max(0, Math.floor((z - rr) / SP)); j <= Math.min(NZ - 1, Math.ceil((z + rr) / SP)); j++) for (let i = Math.max(0, Math.floor((x - rr) / SP)); i <= Math.min(NX - 1, Math.ceil((x + rr) / SP)); i++) { const dx = i * SP - x, dz = j * SP - z; const lx = dx * c + dz * s, lz = -dx * s + dz * c; if (Math.abs(lx) < w / 2 + 1.5 && Math.abs(lz) < d / 2 + 1.5) mask[j * NX + i] |= M.BUILD; }
+      }
+    }
+
+    // ---- world roads & trails ----
+    progress(0.72, 'Building roads and bridges'); await tick();
+    G.roads = [];
+    for (const ln of (world.lines || [])) {
+      if ((ln.kind !== 'road' && ln.kind !== 'trail') || !ln.points || ln.points.length < 2) continue;
+      const trail = ln.kind === 'trail'; const w = trail ? 3.2 : 6;
+      let pts = resample(smoothLine(ln.points.map(([x, y]) => [x * CELL, y * CELL]), 3), SP); const n = pts.length; if (n < 2) continue;
+      const th = new Float32Array(n), wet = new Uint8Array(n), Y = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const [x, z] = pts[i]; th[i] = hAt(x, z); const k = G.sampleIndex(x, z); wet[i] = (mask[k] & (M.RIVER | M.LAKE)) || th[i] < 0.1 ? 1 : 0; }
+      // smooth the grade (moving average), roads hug the land
+      const win = trail ? 3 : 6; for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let q = -win; q <= win; q++) { const ii = U.clamp(i + q, 0, n - 1); if (wet[ii]) continue; s += th[ii]; c++; } Y[i] = c ? s / c : th[i]; }
+      // bridges over water
+      const bridges = []; for (let i = 0; i < n; i++) { if (!wet[i]) continue; let j = i; while (j < n - 1 && wet[j + 1]) j++; const a = Math.max(0, i - 2), b = Math.min(n - 1, j + 2); let water = -1e4; for (let q = i; q <= j; q++) water = Math.max(water, G.waterAt(pts[q][0], pts[q][1])); const len = (b - a) * SP; if (len < 220) { const ya = Y[a], yb = Y[b]; const deck = Math.max(water + 1.8, Math.min(ya, yb)); for (let q = a; q <= b; q++) { const t = (q - a) / Math.max(1, b - a); const arch = Math.sin(t * Math.PI) * Math.min(2.5, len * 0.03); Y[q] = Math.max(ya + (yb - ya) * t, deck) + arch; } bridges.push({ a, b, water, stone: !trail && len < 70 }); } i = j; }
+      const inBridge = new Uint8Array(n); for (const br of bridges) for (let q = br.a; q <= br.b; q++) inBridge[q] = 1;
+      for (let i = 0; i < n - 1; i++) { if (inBridge[i] || inBridge[i + 1]) continue; const a = pts[i], b = pts[i + 1]; const R = w / 2 + 5;
+        forSeg(a[0], a[1], b[0], b[1], R, (k, d, t) => { if (mask[k] & (M.RIVER | M.LAKE)) return; const y = Y[i] + (Y[i + 1] - Y[i]) * t - 0.08; const tt = smooth(w / 2 - 0.5, R, d); h[k] = y + (h[k] - y) * tt; if (d < w / 2 + 0.6) mask[k] |= M.ROAD; });
+      }
+      for (let i = 0; i < n; i++) if (!inBridge[i]) Y[i] = Math.max(Y[i], hAt(pts[i][0], pts[i][1]));
+      G.roads.push({ kind: ln.kind, w, pts: pts.map((p, i) => ({ x: p[0], z: p[1], y: Y[i] })), bridges, name: ln.name || '' });
+    }
+
+    // ---- re-cut town streams that later terracing or street levelling may have filled ----
+    for (const R of G.rivers) if (R.town) for (let i = 0; i < R.pts.length - 1; i++) { const a = R.pts[i], b = R.pts[i + 1]; const hw = a.w / 2; forSeg(a.x, a.z, b.x, b.z, Math.max(hw * 0.8, SP * 0.8), (k) => { if (h[k] > a.y - 0.6) h[k] = a.y - 0.6; if (a.y > wl[k]) wl[k] = a.y; mask[k] |= M.RIVER; }); }
+
+    // ---- sea level water + mask for no vegetation ----
+    for (let k = 0; k < N; k++) { if (h[k] < 0.05) wl[k] = Math.max(wl[k], 0); }
+
+    // ---- landmarks & caves ----
+    progress(0.78, 'Hiding caves and treasures'); await tick();
+    G.landmarks = [];
+    for (const mk of world.markers || []) { if (mk.type === 'volcano') continue; const x = mk.x * CELL, z = mk.y * CELL; G.landmarks.push({ marker: mk, type: mk.type, name: mk.name || (MA.MARKERS[mk.type] || {}).name || 'Landmark', notes: mk.notes || '', x, z, y: hAt(x, z), hidden: !!mk.hidden }); }
+    G.caves = [];
+    for (const lm of G.landmarks) if (lm.type === 'dungeon') { const c = X.placeCave(G, lm.x, lm.z, 60); if (c) { c.name = lm.name; c.notes = lm.notes; c.marker = lm.marker; lm.cave = c; G.caves.push(c); } }
+    { // a few natural caves in the hills and mountains
+      const r = U.rng(seed ^ 0xca7e); const want = Math.max(2, Math.min(8, Math.round(W * H / 14000))) ; let tries = 0;
+      while (G.caves.length < want + G.landmarks.filter((l) => l.type === 'dungeon').length && tries++ < 4000) {
+        const x = r() * sizeX, z = r() * sizeZ; const k = G.sampleIndex(x, z); const b = biome[k]; if (!(b === T.mountains || b === T.hills || b === T.cliffs || b === T.snow || b === T.tundra || b === T.forest)) continue;
+        if (mask[k]) continue; const sl = G.slopeAt(x, z); if (sl < 0.35 || sl > 1.4) continue; if (G.caves.some((c) => Math.hypot(c.x - x, c.z - z) < 700)) continue; if (G.towns.some((t) => Math.hypot(t.cx - x, t.cz - z) < Math.max(t.rx, t.rz) + 150)) continue;
+        const c = X.placeCave(G, x, z, 0); if (c) { c.name = X.caveName(r); c.auto = true; G.caves.push(c); }
+      }
+    }
+
+    // ---- spawn ----
+    const cap = stls.find((s) => s.capital) || stls.find((s) => s.type === 'city' || s.type === 'fortified') || stls[0];
+    G.spawnFor = (stl) => { const T0 = G.towns.find((t) => t.stl === stl); if (!T0) return null; let best = null; for (let a = 0; a < 200; a++) { const ang = a * 2.39996, rr = Math.sqrt(a) * 6; const x = T0.cx + Math.cos(ang) * rr, z = T0.cz + Math.sin(ang) * rr; const k = G.sampleIndex(x, z); if (mask[k] & (M.BUILD | M.RIVER | M.LAKE)) continue; if (hAt(x, z) < 0.6) continue; best = { x, z, yaw: Math.atan2(T0.cx - x, T0.cz - z) }; if (mask[k] & (M.ROAD | M.PLAZA)) break; if (a > 30) break; } return best; };
+    G.spawn = (cap && G.spawnFor(cap)) || (() => { let best = null; for (let t = 0; t < 4000; t++) { const x = sizeX * (0.3 + 0.4 * U.hash2(t, 1, seed)), z = sizeZ * (0.3 + 0.4 * U.hash2(t, 2, seed)); const y = hAt(x, z); if (y > 2 && G.slopeAt(x, z) < 0.25) { best = { x, z, yaw: 0 }; break; } } return best || { x: sizeX / 2, z: sizeZ / 2, yaw: 0 }; })();
+
+    // ---- splat (material weights) at half resolution ----
+    progress(0.84, 'Painting the land'); await tick();
+    X.buildSplat(G);
+    progress(0.9, 'Ready'); await tick();
+    return G;
+  };
+
+  X.caveName = (r) => r.pick(['The Gloomhollow', 'Wyrmrest Cavern', 'The Whispering Grotto', 'Goblin Warren', 'The Sunken Vault', 'Echoing Deep', 'Bat-Wing Cave', 'The Crystal Maw', 'Old Miner\'s Hole', 'The Drowned Cellar', 'Spider\'s Rest', 'The Hollow King\'s Tomb']);
+
+  // find a hillside spot near (x,z) whose downhill direction gives the cave mouth an orientation
+  X.placeCave = function (G, x, z, searchR) {
+    let best = null; const tries = searchR ? 60 : 1;
+    for (let t = 0; t < tries; t++) {
+      const a = t * 2.39996, rr = searchR ? Math.sqrt(t / tries) * searchR : 0; const px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr; const k = G.sampleIndex(px, pz);
+      if (G.mask[k] & (G.M.RIVER | G.M.LAKE | G.M.BUILD)) continue; const y = G.heightAt(px, pz); if (y < 1) continue;
+      const sl = G.slopeAt(px, pz); const score = Math.min(sl, 0.9) - rr / 400; if (!best || score > best.score) best = { x: px, z: pz, y, score, sl };
+    }
+    if (!best) return null; const d = 3; const gx = G.heightAt(best.x + d, best.z) - G.heightAt(best.x - d, best.z), gz = G.heightAt(best.x, best.z + d) - G.heightAt(best.x, best.z - d);
+    const yaw = Math.atan2(-gx, -gz); // faces downhill
+    return { x: best.x, z: best.z, y: best.y, yaw, seed: (Math.abs(Math.round(best.x * 7 + best.z * 13)) ^ G.seed) >>> 0 };
+  };
+
+  // material weights for the terrain shader: 3 RGBA textures
+  // A: grass, dry grass, forest floor, sand  B: mud, snow, ash, tundra  C: farmland, rock, lakebed, worn earth (towns)
+  X.buildSplat = function (G) {
+    const { NX, NZ, biome, mask } = G; const SX = Math.ceil(NX / 2), SZ = Math.ceil(NZ / 2); const A = new Uint8Array(SX * SZ * 4), B = new Uint8Array(SX * SZ * 4), C = new Uint8Array(SX * SZ * 4);
+    const MAT = {}; const set = (key, arr) => { MAT[T[key]] = arr; };
+    //            grass dry forest sand | mud snow ash tun | farm rock lake worn
+    set('grass', [1, 0.15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); set('plains', [0.3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); set('forest', [0.45, 0, 0.75, 0, 0, 0, 0, 0, 0, 0, 0, 0]); set('ancient', [0.1, 0, 1, 0, 0.15, 0, 0, 0, 0, 0, 0, 0]);
+    set('hills', [0.8, 0.45, 0, 0, 0, 0, 0, 0, 0, 0.1, 0, 0]); set('mountains', [0.25, 0.2, 0, 0, 0, 0, 0, 0.15, 0, 0.75, 0, 0]); set('desert', [0, 0.05, 0, 1, 0, 0, 0, 0, 0, 0.05, 0, 0]); set('dunes', [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    set('swamp', [0.15, 0, 0.2, 0, 1, 0, 0, 0, 0, 0, 0, 0]); set('marsh', [0.5, 0.1, 0, 0, 0.7, 0, 0, 0, 0, 0, 0, 0]); set('snow', [0, 0, 0, 0, 0, 1, 0, 0.1, 0, 0.05, 0, 0]); set('tundra', [0, 0.2, 0, 0, 0, 0.25, 0, 1, 0, 0.15, 0, 0]);
+    set('lake', [0, 0, 0, 0.3, 0.2, 0, 0, 0, 0, 0, 1, 0]); set('cliffs', [0.2, 0.1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]); set('volcanic', [0, 0, 0, 0, 0, 0, 1, 0, 0, 0.3, 0, 0]); set('farmland', [0.2, 0.1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+    set('beach', [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]); set('valley', [1, 0, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const SEA = [0, 0, 0, 0.7, 0.15, 0, 0, 0, 0, 0.1, 0.4, 0];
+    const acc = new Float32Array(12);
+    for (let j = 0; j < SZ; j++) for (let i = 0; i < SX; i++) {
+      acc.fill(0); let n = 0;
+      for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) { const ii = Math.min(NX - 1, i * 2 + di), jj = Math.min(NZ - 1, j * 2 + dj); const k = jj * NX + ii; const b = biome[k]; const m = b === 255 ? SEA : (MAT[b] || MAT[0]); for (let q = 0; q < 12; q++) acc[q] += m[q]; if (mask[k] & (G.M.TOWN)) { acc[11] += 0.35; acc[0] += 0.2; } if (mask[k] & G.M.PLAZA) acc[11] += 1.2; n++; }
+      let s = 0; for (let q = 0; q < 12; q++) s += acc[q]; s = s || 1; const o = (j * SX + i) * 4;
+      for (let q = 0; q < 4; q++) { A[o + q] = Math.round(acc[q] / s * 255); B[o + q] = Math.round(acc[q + 4] / s * 255); C[o + q] = Math.round(acc[q + 8] / s * 255); }
+    }
+    G.splat = { SX, SZ, A, B, C };
+  };
+})(window.MA = window.MA || {});

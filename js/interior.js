@@ -33,8 +33,11 @@
       else if (t === 'mansion' || t === 'noble_estate') { o.push(F('rug', cx, cy), F('table', cx, cy), F('chair', cx - 4, cy), F('chair', cx + 4, cy), F('fireplace', cx, 1.5), F('bookshelf', 1.2, cy, Math.PI / 2), F('statue', W - 3, 3), F('plant', W - 3, H - 4), F('stairs_up', 3, H - 7)); o.push(NPC(owner, 'Owner', 'old-king', cx, cy - 4), NPC('Butler', 'Servant', 'meeple', cx + 6, H - 4)); it.floors.push({ id: U.uid('fl'), name: 'Upper Floor', objects: [F('double_bed', cx, 5), F('wardrobe', 3, 2), F('chest', cx, 9), F('desk', W - 4, 4), F('stairs_down', 3, H - 7), ITEM('Locked Strongbox', 'open-treasure-chest', cx + 5, 9, 'Contains family deeds and 300 gp.', true)], lines: [], polys: [] }); }
       else if (t === 'mine') { o.push(F('crate', 3, 3), F('barrel', 6, 3), F('workbench', cx, 3)); o.push(NPC(owner, 'Mine foreman', 'dwarf-face', cx, cy)); o.push(ITEM('Ore Vein', 'minerals', W - 4, H - 4, 'Rich silver ore.')); }
       else { // homes and anything else
-        o.push(F('bed', 3, 4.5), F('table', cx + 2, cy), F('chair', cx - 1.5, cy), F('chair', cx + 5.5, cy), F('fireplace', W - 3.5, 2.5), F('chest', 3, 9.5)); if (W > 24) o.push(F('bed', 7, 4.5)); o.push(NPC(owner, 'Resident', 'meeple', cx, cy + 4));
+        o.push(F('bed', 3, 4.5), F('table', cx + 2, cy), F('chair', cx - 1.5, cy), F('chair', cx + 5.5, cy), F('fireplace', W - 3.5, 2.5), F('chest', 3, 9.5)); if (W > 24) o.push(F('bed', 7, 4.5)); const res = MA.NPCS.make(MA.NPCS.pickIcon(r), cx, cy + 4, r); res.name = owner; res.role = 'Resident'; o.push(res);
       }
+      // a few extra patrons with their own looks, personalities and secrets
+      if (t === 'tavern' || t === 'inn') { const n = 2 + r.int(0, 2); for (let i = 0; i < n; i++) { const tb = o.filter((f) => f.type === 'table' || f.type === 'round_table')[i]; if (!tb) break; o.push(MA.NPCS.make(MA.NPCS.pickIcon(r, ['folk', 'peoples', 'arms', 'shady']), tb.x, tb.y + 2.6, r)); } }
+      else if (['general_store', 'trading_post', 'market', 'temple'].includes(t) && r() < 0.7) o.push(MA.NPCS.make(MA.NPCS.pickIcon(r, t === 'temple' ? ['folk', 'nobles'] : ['folk', 'peoples']), cx + 3, H - 5, r));
       for (const f of it.floors) for (const ob of f.objects) { ob.x = U.clamp(ob.x, ob.w / 2 + 0.6, W - ob.w / 2 - 0.6); ob.y = U.clamp(ob.y, ob.h / 2 + 0.6, H - ob.h / 2 - 0.6); }
       return it;
     },
@@ -84,7 +87,7 @@
     defaultLabelSize() { return 2; }
     newObject(kind, type, x, y) {
       if (kind === 'furniture') return F(type, x, y);
-      if (kind === 'npc') return NPC('New Character', MA.NPC_ICONS[type] || '', type, x, y);
+      if (kind === 'npc') return MA.NPCS.make(type, x, y);
       if (kind === 'item') return ITEM(MA.ITEM_ICONS[type] || 'Item', type, x, y);
       return null;
     }
@@ -99,7 +102,7 @@
           { id: 'eraser', label: 'Erase', icon: 'trash-can', hint: 'Click anything to delete it.' },
           { id: 'line:iwall', label: 'Interior Wall', icon: 'stone-wall', hint: 'Click points to draw walls between rooms; double-click to finish.' },
         ] },
-        { title: 'Characters (NPCs)', items: Object.entries(MA.NPC_ICONS).map(([k, n]) => ({ id: 'place:npc:' + k, label: n, icon: k, draggable: true, hint: 'Place a character token. Give them a name, role and notes.' })) },
+        ...MA.NPCS.toolSections(),
         { title: 'Important Objects', items: Object.entries(MA.ITEM_ICONS).map(([k, n]) => ({ id: 'place:item:' + k, label: n, icon: k, draggable: true, hint: 'Place an important object, treasure or clue.' })) },
         { title: 'Furniture', items: Object.entries(MA.FURNITURE).map(([k, f]) => ({ id: 'place:furniture:' + k, label: f.name, swatch: f.color, draggable: true, hint: 'Click to place ' + f.name.toLowerCase() + '.' })) },
       ];
@@ -118,6 +121,7 @@
     drawLineFeature(ctx, l, z) { MA.townDraw.line(ctx, l, z, { pal: MA.townDraw.palette('parchment') }); }
     drawObject(ctx, o, z) {
       if (o.kind === 'furniture') drawFurniture(ctx, o, z);
+      else if (o.kind === 'npc' && MA.NPCS) MA.NPCS.drawToken(ctx, o, z);
       else if (o.kind === 'npc') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.arc(o.x, o.y, r, 0, 7); ctx.fillStyle = '#f6ecd2'; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 6; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.16; ctx.strokeStyle = o.color || '#2f5f8a'; ctx.stroke(); MA.icon.draw(ctx, o.type, o.x, o.y, r * 1.45, '#2a1f16'); if (z > 6) D.text(ctx, o.name, o.x, o.y + r + 0.9, { size: Math.max(0.9, 11 / z), font: 'MedievalSharp', color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); ctx.restore(); }
       else if (o.kind === 'item') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha = 0.55; ctx.translate(o.x, o.y); ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath(); ctx.fillStyle = '#fff3c4'; ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.12; ctx.strokeStyle = o.color || '#b8860b'; ctx.stroke(); MA.icon.draw(ctx, o.type, 0, 0, r * 1.2, '#5a3a0a'); ctx.restore(); if (z > 8) D.text(ctx, o.name, o.x, o.y + r + 0.9, { size: Math.max(0.8, 10 / z), font: 'IM Fell English', italic: true, color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); }
       else if (o.kind === 'label') D.text(ctx, o.text, o.x, o.y, { size: o.size, font: 'MedievalSharp', color: o.color || '#fff6e0', halo: 'rgba(20,14,8,0.75)', angle: o.rot || 0 });

@@ -61,7 +61,8 @@
       sec.push({ title: 'Coastlines', items: Object.entries(COAST_TOOLS).map(([k, v]) => ({ id: 'coast:' + k, label: v.label, icon: v.icon, hint: v.hint })), extra: [{ label: 'Randomise all coastlines', icon: 'perspective-dice-six-faces-random', action: () => this.randomCoast() }] });
       sec.push({ title: 'Rivers, Roads & Borders', items: Object.entries(MA.WORLD_LINES).map(([k, v]) => ({ id: 'line:' + k, label: v.name, icon: v.icon, hint: 'Click to add points, double-click (or Enter) to finish. Or press and drag to draw freehand.' })) });
       sec.push({ title: 'Settlements', items: Object.entries(MA.SETTLEMENTS).map(([k, v]) => ({ id: 'settle:' + k, label: v.name, icon: v.icon, draggable: true, hint: 'Click the map (or drag this button onto it) to place a ' + v.name.toLowerCase() + '.' })) });
-      sec.push({ title: 'Location Markers', items: Object.entries(MA.MARKERS).map(([k, v]) => ({ id: 'marker:' + k, label: v.name, icon: v.icon, draggable: true, hint: 'Click the map (or drag) to place a ' + v.name.toLowerCase() + ' marker.' })) });
+      sec.push({ title: 'Location Markers', items: Object.entries(MA.MARKERS).filter(([, v]) => !v.special).map(([k, v]) => ({ id: 'marker:' + k, label: v.name, icon: v.icon, draggable: true, hint: 'Click the map (or drag) to place a ' + v.name.toLowerCase() + ' marker.' })) });
+      if (MA.WorldExtras) sec.push(...MA.WorldExtras.toolSections(this));
       return sec;
     }
     isBrush(t = this.tool) { return t.startsWith('terrain:') || ['coast:land', 'coast:sea', 'coast:raise', 'coast:lower', 'coast:smooth', 'coast:roughen', 'coast:beach', 'coast:cliffs', 'coast:island', 'coast:archipelago', 'coast:bay', 'coast:peninsula'].includes(t); }
@@ -121,7 +122,7 @@
     hitTest(wx, wy) {
       const w = this.world, z = this.view.cam.z; const L = this.layers; const dm = this.app.dmMode;
       const st = L.settlements ? this.stlAt(wx, wy) : null; if (st) return { type: 'settlement', id: st.id };
-      if (L.markers) for (let i = w.markers.length - 1; i >= 0; i--) { const m = w.markers[i]; if (m.hidden && !dm) continue; const s = 24 * (m.scale || 1) / z; if (Math.abs(wx - m.x) < s * 0.55 && wy < m.y + 2 / z && wy > m.y - s * 1.5) return { type: 'marker', id: m.id }; }
+      if (L.markers) for (let i = w.markers.length - 1; i >= 0; i--) { const m = w.markers[i]; if (m.hidden && !dm) continue; if (MA.WorldExtras && MA.WorldExtras.isSpecial(m)) { if (MA.WorldExtras.hit(m, wx, wy, z)) return { type: 'marker', id: m.id }; continue; } const s = 24 * (m.scale || 1) / z; if (Math.abs(wx - m.x) < s * 0.55 && wy < m.y + 2 / z && wy > m.y - s * 1.5) return { type: 'marker', id: m.id }; }
       if (L.labels) for (let i = w.labels.length - 1; i >= 0; i--) { const l = w.labels[i]; const ctx = this.app.ctx; ctx.save(); ctx.font = this.labelFont(l, l.size); const tw = ctx.measureText(l.text).width * (1 + (l.style === 'region' ? 0.25 : 0.05)); ctx.restore(); const [lx, ly] = G.toLocal(wx, wy, { x: l.x, y: l.y, rot: l.angle || 0 }); if (Math.abs(lx) < tw / 2 && Math.abs(ly) < l.size * 0.6) return { type: 'label', id: l.id }; }
       for (let i = w.lines.length - 1; i >= 0; i--) { const ln = w.lines[i]; if (!this.lineVisible(ln)) continue; const tol = Math.max(6 / z, (MA.WORLD_LINES[ln.kind].width * (ln.width || 1)) / 2 + 2 / z); if (G.distToPolyline(wx, wy, ln.points) < tol) return { type: 'line', id: ln.id }; }
       return null;
@@ -144,6 +145,7 @@
         const ln = this.sel && this.sel.type === 'line' ? this.getSel() : null;
         if (ln) { const z = this.view.cam.z; const vi = ln.points.findIndex((p) => Math.hypot(p[0] - wx, p[1] - wy) < 7 / z); if (vi >= 0) { this.drag = { kind: 'vertex', obj: ln, vi }; return; } }
         const hit = this.hitTest(wx, wy);
+        if ((!hit || hit.type === 'line') && MA.WorldExtras && MA.WorldExtras.crossingClick(this, wx, wy, sx, sy)) return;
         if (hit) { if (!this.sel || this.sel.id !== hit.id) this.select(hit); const o = this.getSel(); this.drag = { kind: 'move', obj: o, type: hit.type, start: [wx, wy], orig: hit.type === 'line' ? o.points.map((p) => p.slice()) : [o.x, o.y] }; }
         else { if (this.sel) this.select(null); this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam } }; }
         return;
@@ -154,6 +156,7 @@
       if (t === 'label') { this.addLabel(wx, wy); return; }
       if (t.startsWith('settle:')) { this.placeSettlement(t.slice(7), wx, wy); return; }
       if (t.startsWith('marker:')) { this.placeMarker(t.slice(7), wx, wy); return; }
+      if (t.startsWith('army:') && MA.WorldExtras) { MA.WorldExtras.placeArmy(this, t.slice(5), wx, wy); return; }
       if (t.startsWith('line:')) { if (!this.lineDraft) this.lineDraft = { kind: t.slice(5), points: [[wx, wy]], free: false, pressed: true }; else { const lp = this.lineDraft.points[this.lineDraft.points.length - 1]; if (Math.hypot(lp[0] - wx, lp[1] - wy) * this.view.cam.z > 5) this.lineDraft.points.push([wx, wy]); this.lineDraft.pressed = true; } this.app.requestRender(); return; }
       if (t === 'coast:island' || t === 'coast:archipelago') { this.checkpoint(); if (t === 'coast:island') MA.WorldGen.stampIsland(this.world, wx, wy, this.brush, (Math.random() * 1e9) | 0); else { const n = 4 + ((Math.random() * 5) | 0); for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, d = Math.random() * this.brush * 2.4; MA.WorldGen.stampIsland(this.world, wx + Math.cos(a) * d, wy + Math.sin(a) * d, Math.max(1.5, this.brush * (0.2 + Math.random() * 0.35)), (Math.random() * 1e9) | 0); } }
         const R = this.brush * 4; this.renderer.markDirty(wx - R, wy - R, wx + R, wy + R); this.rasterChanged(); this.app.changed(); this.app.requestRender(); return; }
@@ -185,7 +188,7 @@
     dblClick(e, wx, wy) {
       if (this.tool.startsWith('line:') && this.lineDraft) { // remove duplicate point from the double click
         this.finishLine(); return; }
-      if (this.tool === 'select') { const hit = this.hitTest(wx, wy); if (hit && hit.type === 'settlement') this.app.enterTown(this.getSel(hit)); else if (hit && hit.type === 'label') this.app.ui.focusField('text'); }
+      if (this.tool === 'select') { const hit = this.hitTest(wx, wy); if (hit && hit.type === 'settlement') this.app.enterTown(this.getSel(hit)); else if (hit && hit.type === 'marker' && MA.CAVE_MARKERS && MA.CAVE_MARKERS.includes(this.getSel(hit).type)) this.app.enterCave(this.getSel(hit)); else if (hit && hit.type === 'label') this.app.ui.focusField('text'); }
     }
     finishLine() {
       const ld = this.lineDraft; this.lineDraft = null; if (!ld) return; let pts = ld.points; if (ld.free) pts = G.simplify(pts, 0.35);
@@ -207,9 +210,9 @@
       const s = { id: U.uid('stl'), name: MA.names.place(r), type, x: wx, y: wy, townId: null, notes: '', hidden: false };
       this.world.settlements.push(s); this.app.changed(); this.select({ type: 'settlement', id: s.id }); MA.dom.toast(`${MA.SETTLEMENTS[type].name} "${s.name}" founded. Double-click it to open the town editor.`);
     }
-    placeMarker(type, wx, wy) { if (wx < 0 || wy < 0 || wx > this.world.W || wy > this.world.H) return; this.checkpoint(); const m = { id: U.uid('mk'), type, name: MA.MARKERS[type].name, x: wx, y: wy, notes: '', color: '#8b1a1a', hidden: false }; this.world.markers.push(m); this.app.changed(); this.select({ type: 'marker', id: m.id }); }
+    placeMarker(type, wx, wy) { if (wx < 0 || wy < 0 || wx > this.world.W || wy > this.world.H) return; this.checkpoint(); const m = { id: U.uid('mk'), type, name: MA.MARKERS[type].name, x: wx, y: wy, notes: '', color: '#8b1a1a', hidden: false }; if (MA.WorldExtras && MA.WorldExtras.isSpecial(m)) MA.WorldExtras.init(m, this); this.world.markers.push(m); this.app.changed(); this.select({ type: 'marker', id: m.id }); }
     async addLabel(wx, wy) { const txt = await MA.dom.prompt('New Label', 'Label text', this.labelStyle === 'water' ? 'The Silent Sea' : this.labelStyle === 'region' ? 'KINGDOM OF ELDORAN' : 'Old Forest'); if (!txt) return; this.checkpoint(); const W = this.world.W; const size = this.labelStyle === 'region' ? Math.max(4, W / 70) : this.labelStyle === 'water' ? Math.max(3, W / 100) : Math.max(1.6, W / 200); const l = { id: U.uid('lbl'), x: wx, y: wy, text: txt, size: Math.round(size * 10) / 10, style: this.labelStyle, angle: 0, color: '' }; this.world.labels.push(l); this.app.changed(); this.select({ type: 'label', id: l.id }); }
-    dropItem(id, wx, wy) { if (id.startsWith('settle:')) this.placeSettlement(id.slice(7), wx, wy); else if (id.startsWith('marker:')) this.placeMarker(id.slice(7), wx, wy); }
+    dropItem(id, wx, wy) { if (id.startsWith('army:') && MA.WorldExtras) MA.WorldExtras.placeArmy(this, id.slice(5), wx, wy); else if (id.startsWith('settle:')) this.placeSettlement(id.slice(7), wx, wy); else if (id.startsWith('marker:')) this.placeMarker(id.slice(7), wx, wy); }
     // ---------- rendering ----------
     labelFont(l, size) { return l.style === 'region' ? `700 ${size}px "Cinzel", serif` : l.style === 'water' ? `italic ${size}px "IM Fell English", serif` : `${size}px "MedievalSharp", serif`; }
     render(ctx, opts = {}) {
@@ -242,7 +245,7 @@
       if (night) { ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = '#3d4a7a'; ctx.fillRect(0, 0, w.W, w.H); ctx.restore(); ctx.save(); ctx.globalCompositeOperation = 'lighter';
         for (const s of w.settlements) { if (s.hidden && !dm) continue; const R = (MA.SETTLEMENTS[s.type] || {}).r * 3.2 || 3; const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, R); g.addColorStop(0, 'rgba(255,190,90,0.55)'); g.addColorStop(1, 'rgba(255,150,50,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s.x, s.y, R, 0, 7); ctx.fill(); } ctx.restore(); }
       // markers
-      if (L.markers) for (const m of w.markers) { if (m.hidden && !dm) continue; const s = 24 * (m.scale || 1) / z; ctx.globalAlpha = m.hidden ? 0.55 : 1; D.badge(ctx, m.icon || (MA.MARKERS[m.type] || MA.MARKERS.pin).icon, m.x, m.y, s, '#f6ecd2', m.color || '#8b1a1a', m.color || '#8b1a1a', 'pin'); ctx.globalAlpha = 1;
+      if (L.markers) for (const m of w.markers) { if (m.hidden && !dm) continue; if (MA.WorldExtras && MA.WorldExtras.drawMarker(ctx, m, th, z, this, exporting)) continue; const s = 24 * (m.scale || 1) / z; ctx.globalAlpha = m.hidden ? 0.55 : 1; D.badge(ctx, m.icon || (MA.MARKERS[m.type] || MA.MARKERS.pin).icon, m.x, m.y, s, '#f6ecd2', m.color || '#8b1a1a', m.color || '#8b1a1a', 'pin'); ctx.globalAlpha = 1;
         if (this.sel && this.sel.id === m.id && !exporting) { ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.arc(m.x, m.y - s * 0.95, s * 0.75, 0, 7); ctx.stroke(); }
         if (z > 5 || (this.sel && this.sel.id === m.id)) D.text(ctx, m.name, m.x, m.y + 9 / z, { size: 12 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo }); }
       // settlements
@@ -251,7 +254,7 @@
     renderOverlay(ctx) { this.view.apply(ctx); const z = this.view.cam.z;
       const hs = this.hover && this.hover.type === 'settlement' && !(this.sel && this.sel.id === this.hover.id) && this.getSel(this.hover);
       if (hs) { const size = this.stlSize(hs) / z; ctx.save(); ctx.beginPath(); ctx.arc(hs.x, hs.y, size * 0.66, 0, 7); ctx.fillStyle = 'rgba(255,248,225,0.28)'; ctx.fill(); ctx.lineWidth = 2.5 / z; ctx.strokeStyle = 'rgba(212,160,23,0.95)'; ctx.stroke(); ctx.restore(); }
-      this.drawTransient(ctx, this.renderer.theme, z); }
+      this.drawTransient(ctx, this.renderer.theme, z); if (MA.WorldExtras) MA.WorldExtras.overlay(ctx, this, z); }
     drawLine(ctx, ln, th, z) {
       const def = MA.WORLD_LINES[ln.kind] || MA.WORLD_LINES.road; const wd = def.width * (ln.width || 1); const pts = D.smoothPts(ln.points); const sel = this.sel && this.sel.id === ln.id;
       ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -283,6 +286,7 @@
       if (c && this.isBrush() && this.tool !== 'coast:bay' && this.tool !== 'coast:peninsula') { const R = this.tool === 'coast:archipelago' ? this.brush * 2.4 : this.brush; ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.arc(c[0], c[1], R, 0, 7); ctx.stroke(); ctx.strokeStyle = 'rgba(40,20,0,0.9)'; ctx.lineWidth = 1 / z; ctx.stroke(); ctx.restore(); }
     }
     popup() {
+      if (this.sel && this.sel.type === 'marker' && !this.drag && MA.CAVE_MARKERS) { const m = this.getSel(); if (m && MA.CAVE_MARKERS.includes(m.type)) { const [sx, sy] = this.view.w2s(m.x, m.y); return { x: sx, y: sy - 22, title: m.name || MA.MARKERS[m.type].name, sub: MA.MARKERS[m.type].name, button: 'Enter Cave ▸', action: () => this.app.enterCave(m) }; } }
       if (!this.sel || this.sel.type !== 'settlement' || this.drag) return null; const s = this.getSel(); if (!s) return null; const [sx, sy] = this.view.w2s(s.x, s.y);
       return { x: sx, y: sy - this.stlSize(s) * 0.5 - 8, title: s.name, sub: MA.SETTLEMENTS[s.type].name, button: 'Enter Town ▸', action: () => this.app.enterTown(s) };
     }

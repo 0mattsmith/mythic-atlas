@@ -40,10 +40,25 @@
         { id: 'poly:plaza', label: 'Paved Plaza', icon: 'stone-path', hint: 'Draw a cobbled plaza or courtyard.' },
         { id: 'poly:woods', label: 'Woodland', icon: 'forest', hint: 'Draw an area filled with trees.' },
       ] });
-      sec.push({ title: 'Trees & Decorations', items: Object.entries(MA.DECOR).map(([k, d]) => ({ id: 'place:decor:' + k, label: d.name, icon: d.icon, draggable: true, hint: 'Click to place. Hold Shift while dragging to paint many.' })) });
+      const MARKET = ['market_stall', 'produce', 'cart', 'crates', 'barrels', 'animal_pen'];
+      sec.push({ title: 'Market', items: [{ id: 'place:building:market', label: 'Market Square', icon: 'shop', draggable: true, hint: 'A cobbled market place full of stalls.' }].concat(MARKET.filter((k) => MA.DECOR[k]).map((k) => ({ id: 'place:decor:' + k, label: MA.DECOR[k].name, icon: MA.DECOR[k].icon, draggable: true, hint: 'Click to place. Hold Shift while dragging to place a row. Change the awning colour in the panel on the right.' }))) });
+      sec.push({ title: 'Trees & Decorations', items: Object.entries(MA.DECOR).filter(([k]) => !MARKET.includes(k)).map(([k, d]) => ({ id: 'place:decor:' + k, label: d.name, icon: d.icon, draggable: true, hint: 'Click to place. Hold Shift while dragging to paint many.' })) });
       sec.push({ title: 'Points of Interest', items: Object.entries(MA.POIS).map(([k, d]) => ({ id: 'place:poi:' + k, label: d.name, icon: d.icon, draggable: true, hint: d.hidden ? 'Hidden locations are only visible in DM view.' : 'Click to place a point of interest.' })) });
       return sec;
     }
+    // click where a road crosses a river or stream: offer a bridge or a ford sized to fit
+    townCrossings() {
+      const s = this.town, G = MA.geom; const out = []; const wat = s.lines.filter((l) => (MA.TOWN_LINES[l.kind] || {}).group === 'water'); const rds = s.lines.filter((l) => (MA.TOWN_LINES[l.kind] || {}).group === 'roads');
+      for (const rv of wat) for (const rd of rds) for (let i = 1; i < rd.points.length; i++) for (let j = 1; j < rv.points.length; j++) { const X = G.segIntersect(rd.points[i - 1], rd.points[i], rv.points[j - 1], rv.points[j]); if (!X) continue; out.push({ x: X[0], y: X[1], angle: Math.atan2(rd.points[i][1] - rd.points[i - 1][1], rd.points[i][0] - rd.points[i - 1][0]), riverW: rv.width || 12, roadW: rd.width || 10, road: rd, river: rv }); }
+      return out.filter((c) => !s.objects.some((o) => (o.type === 'bridge' || o.type === 'ford') && Math.hypot(o.x - c.x, o.y - c.y) < c.riverW * 0.8));
+    }
+    pointerDown(e, wx, wy, sx, sy) {
+      if (this.tool === 'select' && MA.WorldExtras && this.layerOn('roads') && this.layerOn('water')) { const hit = this.hitTest(wx, wy); if (!hit || hit.type === 'line') { const z = this.view.cam.z; const c = this.townCrossings().find((q) => Math.hypot(q.x - wx, q.y - wy) < Math.max(10 / z, q.riverW * 0.6)); if (c) {
+        const add = (type) => { this.checkpoint(); const b = MA.Town.newBuilding(type, c.x, c.y, null, c.angle + Math.PI / 2); b.h = Math.round(c.riverW + (type === 'ford' ? 8 : 14)); b.w = Math.round(c.roadW + (type === 'ford' ? 6 : 4)); MA.Lore.fill(b); this.town.objects.push(b); this.app.changed(); this.select({ type: 'obj', id: b.id }); MA.dom.toast((type === 'ford' ? 'Ford' : 'Bridge') + ' added. Resize it with the corner handles or in the panel.'); };
+        MA.WorldExtras.menu(sx, sy, ((c.road.name || 'Road') + ' crosses ' + (c.river.name || (c.river.kind === 'stream' ? 'a stream' : 'the river'))).toUpperCase(), [{ label: 'Add a bridge', icon: 'stone-bridge', action: () => add('bridge') }, { label: 'Add a ford', icon: 'boot-prints', action: () => add('ford') }]); return; } } }
+      super.pointerDown(e, wx, wy, sx, sy);
+    }
+    renderOverlay(ctx) { super.renderOverlay(ctx); if (this.tool !== 'select' || !this.layerOn('roads') || !this.layerOn('water')) return; const z = this.view.cam.z; const cs = this.townCrossings(); if (!cs.length) return; ctx.save(); ctx.setLineDash([4 / z, 3 / z]); ctx.lineWidth = 1.5 / z; ctx.strokeStyle = 'rgba(139,26,26,0.85)'; for (const c of cs) { ctx.beginPath(); ctx.arc(c.x, c.y, Math.max(8 / z, c.riverW * 0.55), 0, 7); ctx.stroke(); } ctx.restore(); }
     dropItem(id, wx, wy) { if (id.startsWith('place:')) { const [, k, t] = id.split(':'); this.placeAt(k, t, wx, wy); } }
     onDoubleClickObject(o) { if (o.kind === 'building') this.app.enterBuilding(o); else if (o.kind === 'label') this.app.ui.focusField('text'); }
     unitText(L) { const ft = Math.round(L); return `${ft} ft · ${(ft / 5280).toFixed(2)} mi · ${Math.ceil(ft / 5)} squares`; }
@@ -79,7 +94,7 @@
       }
     }
     popup() {
-      if (!this.sel || this.sel.type !== 'obj' || this.drag) return null; const o = this.getSel(); if (!o || o.kind !== 'building') return null; const [sx, sy] = this.view.w2s(o.x, o.y);
+      if (!this.sel || this.sel.type !== 'obj' || this.drag) return null; const o = this.getSel(); if (!o || o.kind !== 'building' || (MA.NO_INTERIOR || []).includes(o.type)) return null; const [sx, sy] = this.view.w2s(o.x, o.y);
       return { x: sx, y: sy - Math.max(o.w, o.h) * 0.5 * this.view.cam.z - 10, title: o.name || MA.BUILDINGS[o.type].name, sub: MA.BUILDINGS[o.type].name, button: 'Open Interior ▸', action: () => this.app.enterBuilding(o) };
     }
     drawMinimap(ctx, mw, mh) {
@@ -103,9 +118,10 @@
       return cv;
     }
     async regenerate() {
-      const ok = await MA.dom.confirm('Generate a new random town?', 'This replaces everything in ' + this.stl.name + ' with a freshly generated layout. You can undo with Ctrl+Z.', 'Generate'); if (!ok) return;
-      this.checkpoint(); const t = MA.TownGen.generate(this.stl, (Math.random() * 1e9) | 0); this.town.objects = t.objects; this.town.lines = t.lines; this.town.polys = t.polys; this.town.W = t.W; this.town.H = t.H; this.sel = null; this.fit(true); this.app.changed(); this.app.ui.refreshPanel(); MA.dom.toast('New layout generated.');
+      const opt = await MA.TownSetup.open(this.stl, true); if (!opt) return;
+      this.checkpoint(); if (opt.type) this.stl.type = opt.type; const t = MA.TownGen.generate(this.stl, (Math.random() * 1e9) | 0, opt); this.town.objects = t.objects; this.town.lines = t.lines; this.town.polys = t.polys; this.town.W = t.W; this.town.H = t.H; this.sel = null; this.fit(true); this.app.changed(); this.app.ui.refreshPanel(); MA.dom.toast(opt.fill ? 'New layout generated.' : 'Town cleared and rebuilt with your chosen extras.'); UI_upd(this.app);
     }
   }
+  const UI_upd = (app) => { app.ui.updateBreadcrumb(); app.updateTopbar && app.updateTopbar(); };
   MA.TownEditor = TownEditor;
 })(window.MA);

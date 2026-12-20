@@ -44,6 +44,15 @@ The maps are generated from fixed seeds in `js/presets.js`, so they are identica
 
 Towns stay linked to their settlement on the world map; everything is saved together in the world.
 
+## Explore in 3D
+
+Press **Explore 3D** in the top bar (or **Explore in 3D** on any settlement) to walk around your world as a D&D hero. Everything on the map is turned into a 3D landscape: terrain types and heights become hills, valleys, mountains with snow caps, deserts, swamps, forests and volcanoes; rivers are carved into valleys with waterfalls; lakes, seas, roads, trails and bridges are placed where you drew them; every settlement is built from its town plan (huts, cottages, taverns, temples, towers, castles, walls and gates, harbours and farms); dungeon markers become caves you can enter, with treasure inside.
+
+- Pick a hero (Fighter, Barbarian, Wizard, Rogue or Ranger), give them a name and choose where to begin, including "where I left off".
+- Controls: `WASD` move · `Shift` sprint · `Space` jump (in the air: glider) · `E` interact · left click / `F` attack or cast · `Q` roll · `M` world map and fast travel · `V` first/third person · `N` skip 3 hours · `1` `2` `3` emotes · `Esc` menu.
+- Day and night cycle, discovery of places, compass, minimap, building info panels with your notes, sound effects.
+- Graphics presets Low / Medium / High / Ultra in the pause menu; it lowers itself automatically if things get slow. Needs a browser with WebGL 2 (any recent Chrome, Edge or Firefox).
+
 ## Other features
 
 - Random world generation (continent, several continents, supercontinent, islands, archipelago; land coverage, climate, seed) with rivers, lakes, settlements, roads and kingdom/sea names.
@@ -51,6 +60,18 @@ Towns stay linked to their settlement on the world map; everything is saved toge
 - Undo / redo, mouse-wheel zoom, drag to pan, smooth animated transitions, minimap, square or hex grid, measuring tool (miles + travel days on the world map, feet and 5 ft squares in towns), layers, search, drag-and-drop from the toolbars.
 - Parchment or colourful map styles with fully customisable colours, day/night view, and DM view vs player view (hides secret locations).
 - Multiple worlds, rename/duplicate/delete, PNG and PDF export of any map, editable project files.
+
+## Building towns, caves, armies and crossings
+
+- **New towns start empty.** The first time you enter a settlement you choose its type and size (Tiny to Huge). Tick **Fill it with buildings automatically** for a generated layout, or leave it unticked and pick only the extras you want: roads, market & stalls, tavern, temple, river, sea coast, walls, farms, trees, districts. **Rebuild / generate town…** in the town panel opens the same choices.
+- **Markets:** a Market section in the town toolbar with market squares, stalls (pick the awning colour), produce, carts and livestock pens.
+- **Characters:** 56 portraits in six groups (townsfolk, peoples, nobility & faith, soldiers & adventurers, shady folk, monsters). Every new character gets a random name, role, personality and secret; **Re-roll** gives a new one.
+- **Cave view:** Cave, Dungeon / Cave and Dragon Lair markers can be entered like towns (double-click, or **Enter Cave**). Start from solid rock and dig with the brushes, or generate caverns with optional lakes, lava, chasms, crystals, creatures, a bandit camp and treasure. Press N for torchlight.
+- **Armies:** muster a Kingdom Host, Elven Warband, Dwarven Legion, Orc Horde, Undead Legion, Mercenaries, Barbarians or a custom army. Set the name, allegiance, banner, status, troops (40 D&D troop types) and commanders.
+- **Bridges, fords & docks:** with the Select tool, click where a road or trail crosses a river (dashed red circle) to add a bridge or ford, on the world map and in towns. Docks come as jetty, pier or large harbour, with ships moored. All resize and turn in the panel.
+
+### Settlement types
+Besides village, town, city, castle, port, mining and ruins, you can pick a hamlet, fishing village, lake town, pirate cove, harbour city, market town, caravanserai, monastery, wizard enclave, frontier fort, logging camp, elven glade, dwarven hold, halfling shire, nomad camp, flooded village, abandoned village or ghost town. Coastal types start with a shoreline, jetties and boats when auto-fill is on.
 
 ## Keyboard shortcuts
 
@@ -60,9 +81,10 @@ Towns stay linked to their settlement on the world map; everything is saved toge
 
 - `index.html` — the app
 - `css/` — styles (fonts are embedded in `fonts.css`)
-- `js/` — `world-*` (world map), `town*` (town editor and generator), `interior.js` (building view), `scene.js` (shared editor for towns/interiors), `storage.js` (saving, PNG/PDF), `ui.js` and `app.js` (interface)
+- `js/` — `world-*` (world map), `town*` (town editor and generator), `interior.js` (building view), `scene.js` (shared editor for towns/interiors), `storage.js` (saving, PNG/PDF), `ui.js` and `app.js` (interface), `explore/` (3D explore mode), `vendor/three.min.js` (Three.js)
+- `assets/3d/` — source 3D models; `tools/build-explore-assets.js` packs them into `js/explore/assets.js`
 
-See `CREDITS.md` for icon and font licences.
+See `CREDITS.md` for icon, font and 3D model licences.
 
 ## Publishing to GitHub Pages
 

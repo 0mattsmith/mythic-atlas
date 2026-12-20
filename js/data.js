@@ -48,12 +48,31 @@
     fortified: { name: 'Fortified City', icon: 'locked-fortress', size: [1400, 1000], r: 1.4 },
     castle: { name: 'Castle', icon: 'castle', size: [900, 680], r: 1.2 },
     port: { name: 'Coastal Port', icon: 'anchor', size: [1100, 820], r: 1.15 },
-    mining: { name: 'Mining Settlement', icon: 'gold-mine', size: [760, 560], r: 0.95 },
+    mining: { name: 'Mining Town', icon: 'gold-mine', size: [760, 560], r: 0.95 },
     ruins: { name: 'Ruined Settlement', icon: 'castle-ruins', size: [760, 560], r: 0.95 },
+    // more settlement types: base = the generator type they build on (see MA.TownGen.VARIANTS in town-gen.js)
+    hamlet: { name: 'Hamlet', icon: 'hut', size: [520, 400], r: 0.75, base: 'village' },
+    fishing_village: { name: 'Fishing Village', icon: 'fishing-boat', size: [760, 560], r: 0.9, base: 'village', coastal: true },
+    lake_town: { name: 'Lake Town', icon: 'wooden-pier', size: [900, 680], r: 1.0, base: 'town', coastal: true },
+    pirate_cove: { name: 'Pirate Cove', icon: 'pirate-flag', size: [800, 600], r: 0.95, base: 'village', coastal: true },
+    harbour_city: { name: 'Harbour City', icon: 'ship-wheel', size: [1400, 1000], r: 1.4, base: 'city', coastal: true },
+    market_town: { name: 'Market Town', icon: 'shop', size: [1000, 740], r: 1.1, base: 'town' },
+    caravanserai: { name: 'Caravanserai / Trading Post', icon: 'camel', size: [720, 540], r: 0.9, base: 'village' },
+    monastery: { name: 'Monastery / Abbey', icon: 'church', size: [760, 560], r: 0.95, base: 'village' },
+    wizard_enclave: { name: 'Wizard Enclave', icon: 'wizard-staff', size: [820, 620], r: 1.0, base: 'village' },
+    frontier_fort: { name: 'Frontier Fort', icon: 'watchtower', size: [720, 540], r: 1.0, base: 'castle' },
+    logging_camp: { name: 'Logging Camp', icon: 'wood-axe', size: [720, 540], r: 0.85, base: 'village' },
+    elven: { name: 'Elven Glade', icon: 'elven-castle', size: [900, 680], r: 1.0, base: 'village' },
+    dwarven: { name: 'Dwarven Hold', icon: 'dwarf-helmet', size: [900, 680], r: 1.1, base: 'mining' },
+    halfling: { name: 'Halfling Shire', icon: 'hobbit-dwelling', size: [780, 580], r: 0.9, base: 'village' },
+    nomad_camp: { name: 'Nomad Camp', icon: 'tipi', size: [700, 520], r: 0.85, base: 'village' },
+    flooded: { name: 'Flooded Village', icon: 'big-wave', size: [820, 620], r: 0.95, base: 'village' },
+    abandoned: { name: 'Abandoned Village', icon: 'broken-wall', size: [760, 560], r: 0.9, base: 'village' },
+    ghost_town: { name: 'Ghost Town', icon: 'haunting', size: [960, 720], r: 1.05, base: 'town' },
   };
 
   MA.MARKERS = {
-    pin: { name: 'Location Pin', icon: 'position-marker' }, dungeon: { name: 'Dungeon / Cave', icon: 'cave-entrance' }, treasure: { name: 'Treasure', icon: 'open-treasure-chest' },
+    pin: { name: 'Location Pin', icon: 'position-marker' }, dungeon: { name: 'Dungeon / Cave', icon: 'cave-entrance' }, cave: { name: 'Cave', icon: 'mountain-cave' }, treasure: { name: 'Treasure', icon: 'open-treasure-chest' },
     danger: { name: 'Danger', icon: 'skull-crossed-bones' }, dragon: { name: 'Dragon Lair', icon: 'dragon-head' }, camp: { name: 'Camp', icon: 'camping-tent' },
     battle: { name: 'Battlefield', icon: 'crossed-swords' }, portal: { name: 'Portal', icon: 'magic-portal' }, quest: { name: 'Quest', icon: 'scroll-unfurled' },
     tower: { name: 'Tower', icon: 'white-tower' }, waterfall: { name: 'Waterfall', icon: 'waterfall' }, monster: { name: 'Monster', icon: 'goblin-head' },
@@ -99,14 +118,18 @@
     magic_academy: { name: 'Magical Academy', cat: 'religious', w: 96, h: 72, draw: 'academy', roof: '#3f4f7d', style: 'slate', icon: 'spell-book' },
     ancient_ruins: { name: 'Ancient Ruins', cat: 'religious', w: 54, h: 44, draw: 'ruins', roof: '#a49d8e', style: 'stone', icon: 'ancient-ruins' },
     bridge: { name: 'Bridge', cat: 'infrastructure', w: 22, h: 56, draw: 'bridge', roof: '#8c6a46', style: 'wood', icon: 'stone-bridge' },
+    ford: { name: 'Ford', cat: 'infrastructure', w: 20, h: 44, draw: 'ford', roof: '#8f877a', style: 'stone', icon: 'boot-prints' },
     well: { name: 'Well', cat: 'infrastructure', w: 10, h: 10, draw: 'well', roof: '#8a8478', style: 'stone', icon: 'well' },
     town_square: { name: 'Town Square', cat: 'infrastructure', w: 96, h: 96, draw: 'square', roof: '#c8bca4', style: 'cobble', icon: 'fountain' },
     farm: { name: 'Farm Fields', cat: 'infrastructure', w: 130, h: 84, draw: 'farm', roof: '#c7b260', style: 'field', icon: 'wheat' },
     windmill: { name: 'Windmill', cat: 'infrastructure', w: 26, h: 26, draw: 'windmill', roof: '#9a6a42', style: 'wood', icon: 'windmill' },
+    jetty: { name: 'Small Jetty', cat: 'infrastructure', w: 10, h: 30, draw: 'dock', roof: '#8a6a48', style: 'wood', icon: 'wooden-pier' },
     dock: { name: 'Dock', cat: 'infrastructure', w: 18, h: 64, draw: 'dock', roof: '#8a6a48', style: 'wood', icon: 'wooden-pier' },
+    long_pier: { name: 'Long Pier', cat: 'infrastructure', w: 24, h: 120, draw: 'dock', roof: '#8a6a48', style: 'wood', icon: 'wooden-pier' },
     harbour: { name: 'Harbour', cat: 'infrastructure', w: 110, h: 64, draw: 'harbour', roof: '#7e6448', style: 'wood', icon: 'harbor-dock' },
     mine: { name: 'Mine Entrance', cat: 'infrastructure', w: 26, h: 20, draw: 'mine', roof: '#6d6256', style: 'stone', icon: 'mine-wagon' },
   };
+  MA.NO_INTERIOR = ['farm', 'bridge', 'ford', 'dock', 'jetty', 'long_pier', 'well', 'wall_section', 'town_square', 'training_ground'];
   MA.ROOF_STYLES = { thatch: 'Thatch', wood: 'Wooden shingles', slate: 'Slate', tile: 'Clay tiles', stone: 'Stone', cloth: 'Cloth awnings', sand: 'Sand', cobble: 'Cobbles', field: 'Field', ruined: 'Ruined' };
 
   MA.DECOR = {
@@ -131,6 +154,9 @@
     lamppost: { name: 'Lamp Post', w: 4, h: 4, icon: 'lantern' },
     boat: { name: 'Boat', w: 26, h: 9, icon: 'fishing-boat' },
     banner: { name: 'Banner', w: 5, h: 5, icon: 'knight-banner' },
+    market_stall: { name: 'Market Stall', w: 12, h: 9, icon: 'shop' },
+    produce: { name: 'Baskets & Sacks', w: 7, h: 6, icon: 'wheat' },
+    animal_pen: { name: 'Livestock Pen', w: 22, h: 16, icon: 'sheep' },
   };
 
   MA.POIS = {

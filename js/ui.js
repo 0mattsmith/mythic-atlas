@@ -73,12 +73,12 @@
   const toolInfo = (ed) => { const t = ed.toolSections().flatMap((s) => s.items).find((i) => i.id === ed.tool); return t ? h('div', { class: 'tool-info' }, head(t.icon || 'arrow-cursor', t.label, 'Active tool'), h('p', { class: 'hint' }, t.hint || '')) : h('div'); };
 
   UI.propsPanel = (ed) => {
-    const app = MA.app; const wrap = h('div');
+    const app = MA.app; const wrap = h('div'); if (ed.propsPanel) return ed.propsPanel(wrap, head, toolInfo);
     if (ed.kind === 'world') {
       const o = ed.getSel(); const w = ed.world; const refreshR = () => app.requestRender();
       if (o && ed.sel.type === 'settlement') {
         wrap.appendChild(head(MA.SETTLEMENTS[o.type].icon, o.name, MA.SETTLEMENTS[o.type].name));
-        wrap.appendChild(UI.buttons([{ label: 'Enter Town ▸', primary: true, icon: 'medieval-village-01', action: () => app.enterTown(o) }]));
+        wrap.appendChild(UI.buttons([{ label: 'Enter Town ▸', primary: true, icon: 'medieval-village-01', action: () => app.enterTown(o) }, { label: 'Explore in 3D', icon: 'mountain-road', action: () => MA.Explore.open(app.world, { at: o.id }) }]));
         wrap.appendChild(UI.form(o, [
           { k: 'name', label: 'Settlement name' },
           { k: 'type', label: 'Settlement type', type: 'select', opts: Object.entries(MA.SETTLEMENTS).map(([k, v]) => [k, v.name]), refresh: true },
@@ -91,10 +91,12 @@
           { k: 'labelColor', label: 'Name colour', type: 'color', def: '#3a2817' },
         ], refreshR));
         wrap.appendChild(UI.buttons([{ label: 'Reset appearance', action: () => { ed.checkpoint(); delete o.icon; delete o.scale; delete o.color; delete o.labelColor; app.changed(); UI.refreshPanel(); } }]));
-        wrap.appendChild(h('div', { class: 'form-note' }, `Location: ${o.x.toFixed(1)}, ${o.y.toFixed(1)} · ${o.townId && w.towns[o.townId] ? w.towns[o.townId].objects.filter((b) => b.kind === 'building').length + ' buildings designed' : 'Town not yet designed (opens with a generated layout)'}`));
+        wrap.appendChild(h('div', { class: 'form-note' }, `Location: ${o.x.toFixed(1)}, ${o.y.toFixed(1)} · ${o.townId && w.towns[o.townId] ? w.towns[o.townId].objects.filter((b) => b.kind === 'building').length + ' buildings designed' : 'Town not yet designed (choose its size and contents when you enter)'}`));
         wrap.appendChild(UI.buttons([{ label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
+      } else if (o && ed.sel.type === 'marker' && MA.WorldExtras && MA.WorldExtras.isSpecial(o)) { MA.WorldExtras.panel(wrap, o, ed, head);
       } else if (o && ed.sel.type === 'marker') {
         wrap.appendChild(head(MA.MARKERS[o.type].icon, o.name, 'Location marker'));
+        if (MA.CAVE_MARKERS && MA.CAVE_MARKERS.includes(o.type)) wrap.appendChild(UI.buttons([{ label: (o.caveId && w.caves && w.caves[o.caveId] ? 'Enter Cave ▸' : 'Explore Cave ▸'), primary: true, icon: 'cave-entrance', action: () => app.enterCave(o) }]));
         wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Marker type', type: 'select', opts: Object.entries(MA.MARKERS).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'icon', label: 'Map icon', type: 'icon', def: MA.MARKERS[o.type].icon }, { k: 'scale', label: 'Size', type: 'range', min: 0.5, max: 3, step: 0.05, get: (x) => x.scale || 1, fmt: (v) => Math.round(v * 100) + '%' }, { k: 'color', label: 'Colour', type: 'color' }, { k: 'notes', label: 'Notes', type: 'textarea', rows: 5 }, { k: 'hidden', label: 'Hidden from players (DM view only)', type: 'checkbox' }], refreshR));
         wrap.appendChild(UI.buttons([{ label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
       } else if (o && ed.sel.type === 'label') {
@@ -125,7 +127,7 @@
       const o = ed.getSel(); const t = ed.town; const rr = () => app.requestRender();
       if (o && ed.sel.type === 'obj' && o.kind === 'building') {
         const def = MA.BUILDINGS[o.type]; wrap.appendChild(head(def.icon, o.name || def.name, def.name + (o.hidden ? ' · hidden' : '')));
-        wrap.appendChild(UI.buttons([{ label: 'Open Interior ▸', primary: true, icon: 'wooden-door', action: () => app.enterBuilding(o) }]));
+        if (!(MA.NO_INTERIOR || []).includes(o.type)) wrap.appendChild(UI.buttons([{ label: 'Open Interior ▸', primary: true, icon: 'wooden-door', action: () => app.enterBuilding(o) }]));
         wrap.appendChild(UI.form(o, [
           { type: 'heading', label: 'Information' },
           { k: 'name', label: 'Building name' },
@@ -160,14 +162,14 @@
       wrap.appendChild(h('div', { class: 'form-h' }, 'This Settlement'));
       wrap.appendChild(UI.form(ed.stl, [{ k: 'name', label: 'Settlement name', noHistory: true }, { k: 'type', label: 'Settlement type', type: 'select', opts: Object.entries(MA.SETTLEMENTS).map(([k, v]) => [k, v.name]), noHistory: true }, { k: 'notes', label: 'Notes & lore', type: 'textarea', rows: 4, noHistory: true }], () => { UI.updateBreadcrumb(); rr(); }));
       wrap.appendChild(h('div', { class: 'stats' }, h('div', {}, h('b', {}, t.W + ' × ' + t.H), ' ft'), h('div', {}, h('b', {}, String(t.objects.filter((b) => b.kind === 'building').length)), ' buildings'), h('div', {}, h('b', {}, String(t.lines.filter((l) => /road|path/.test(l.kind)).length)), ' roads')));
-      wrap.appendChild(UI.buttons([{ label: 'Generate random town', icon: 'perspective-dice-six-faces-random', action: () => ed.regenerate() }]));
+      wrap.appendChild(UI.buttons([{ label: 'Rebuild / generate town…', icon: 'perspective-dice-six-faces-random', action: () => ed.regenerate() }]));
       wrap.appendChild(UI.buttons([{ label: '◂ Back to world map', icon: 'treasure-map', action: () => app.exitToWorld() }]));
       return wrap;
     }
     // interior
     const o = ed.getSel(); const it = ed.it; const rr = () => app.requestRender();
     if (o && ed.sel.type === 'obj') {
-      if (o.kind === 'npc') { wrap.appendChild(head(o.type, o.name, o.role || 'Character')); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'role', label: 'Role / occupation' }, { k: 'type', label: 'Portrait', type: 'select', opts: Object.entries(MA.NPC_ICONS).map(([k, v]) => [k, v]), refresh: true }, { k: 'description', label: 'Description & personality', type: 'textarea', rows: 4 }, { k: 'notes', label: 'Stats, motives & secrets', type: 'textarea', rows: 4 }, { k: 'hidden', label: 'Hidden (DM view only)', type: 'checkbox' }, { k: 'color', label: 'Token colour', type: 'color', def: '#2f5f8a' }], rr)); }
+      if (o.kind === 'npc') { wrap.appendChild(head(o.type, o.name, o.role || 'Character')); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'role', label: 'Role / occupation' }, { k: 'type', label: 'Portrait', type: 'select', opts: MA.NPCS ? MA.NPCS.selectOpts() : Object.entries(MA.NPC_ICONS).map(([k, v]) => [k, v]), refresh: true }, { k: 'description', label: 'Description & personality', type: 'textarea', rows: 4 }, { k: 'notes', label: 'Stats, motives & secrets', type: 'textarea', rows: 4 }, { k: 'hidden', label: 'Hidden (DM view only)', type: 'checkbox' }, { k: 'color', label: 'Token colour', type: 'color', def: '#2f5f8a' }], rr)); if (MA.NPCS) wrap.appendChild(UI.buttons([{ label: 'Re-roll name & personality', icon: 'perspective-dice-six-faces-random', action: () => MA.NPCS.reroll(ed, o) }])); }
       else if (o.kind === 'item') { wrap.appendChild(head(o.type, o.name, 'Important object')); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Icon', type: 'select', opts: Object.entries(MA.ITEM_ICONS).map(([k, v]) => [k, v]), refresh: true }, { k: 'description', label: 'Description', type: 'textarea', rows: 4 }, { k: 'value', label: 'Value' }, { k: 'notes', label: 'Notes / secrets', type: 'textarea', rows: 3 }, { k: 'hidden', label: 'Hidden (DM view only)', type: 'checkbox' }], rr)); }
       else if (o.kind === 'furniture') { const d = MA.FURNITURE[o.type]; wrap.appendChild(head('table', o.name || d.name, 'Furniture')); wrap.appendChild(UI.form(o, [{ k: 'type', label: 'Type', type: 'select', opts: Object.entries(MA.FURNITURE).map(([k, v]) => [k, v.name]) }, { k: 'name', label: 'Name / label' }, { k: 'color', label: 'Colour', type: 'color', def: d.color }, { k: 'notes', label: 'Notes', type: 'textarea', rows: 3 }, { k: 'w', label: 'Width (ft)', type: 'number', min: 0.5, max: 100, step: 0.5 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 0.5, max: 100, step: 0.5 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }], rr)); }
       else if (o.kind === 'label') { wrap.appendChild(head('quill', o.text, 'Label')); wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'size', label: 'Size (ft)', type: 'range', min: 0.5, max: 10, step: 0.1 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436 }, { k: 'color', label: 'Colour', type: 'color', def: '#fff6e0' }], rr)); }
@@ -194,7 +196,7 @@
   };
 
   UI.settingsPanel = (ed) => {
-    const app = MA.app; const wrap = h('div'); const rr = () => app.requestRender();
+    const app = MA.app; const wrap = h('div'); if (ed.settingsPanel) return ed.settingsPanel(wrap, head); const rr = () => app.requestRender();
     if (ed.kind === 'world') {
       const w = ed.world, s = w.settings; wrap.appendChild(head('cog', 'Map Settings', w.name));
       wrap.appendChild(UI.form(s, [{ k: 'theme', label: 'Map style', type: 'select', opts: Object.entries(MA.THEMES).map(([k, v]) => [k, v.name]), noHistory: true }], () => { ed.renderer.applyTheme(); ed.renderer.renderAll(); UI.buildToolbar(); rr(); }));
@@ -228,9 +230,10 @@
     const crumb = (icon, label, onclick, cur) => h('button', { class: 'crumb' + (cur ? ' current' : ''), onclick, title: cur && app.mode === 'world' ? 'Click to rename this world' : label, html: MA.icon.svg(icon) + '<span>' + U.esc(label) + '</span>' });
     if (app.mode !== 'world') bc.appendChild(h('button', { class: 'crumb-back', title: 'Go up a level (Esc)', onclick: () => (app.mode === 'interior' ? app.exitToTown() : app.exitToWorld()) }, '◂ Back'));
     bc.appendChild(crumb('treasure-map', app.world.name, app.mode === 'world' ? () => UI.renameWorld() : () => app.exitToWorld(), app.mode === 'world'));
-    if (app.mode !== 'world' && app.townEd.stl) { bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.SETTLEMENTS[app.townEd.stl.type].icon, app.townEd.stl.name, app.mode === 'interior' ? () => app.exitToTown() : null, app.mode === 'town')); }
+    if (app.mode === 'cave') { const m = app.caveEd.marker; bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb((MA.MARKERS[m.type] || {}).icon || 'cave-entrance', m.name || 'Cave', null, true)); }
+    else if (app.mode !== 'world' && app.townEd.stl) { bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.SETTLEMENTS[app.townEd.stl.type].icon, app.townEd.stl.name, app.mode === 'interior' ? () => app.exitToTown() : null, app.mode === 'town')); }
     if (app.mode === 'interior') { const b = app.intEd.b; bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.BUILDINGS[b.type].icon, (b.name || MA.BUILDINGS[b.type].name) + ' — ' + app.intEd.floor.name, null, true)); }
-    document.title = (app.mode === 'world' ? app.world.name : app.mode === 'town' ? app.townEd.stl.name : (app.intEd.b.name || 'Interior')) + ' · D&D Map Builder';
+    document.title = (app.mode === 'world' ? app.world.name : app.mode === 'cave' ? (app.caveEd.marker.name || 'Cave') : app.mode === 'town' ? app.townEd.stl.name : (app.intEd.b.name || 'Interior')) + ' · D&D Map Builder';
   };
   UI.renameWorld = async () => { const n = await MA.dom.prompt('Rename world', 'World name', MA.app.world.name); if (n && n.trim()) { MA.app.world.name = n.trim(); MA.app.changed(); UI.refreshPanel(); } };
 
