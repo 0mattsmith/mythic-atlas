@@ -42,6 +42,7 @@
       this.scene.add(new THREE.Mesh(mkSurf(fl, true, rock), mat)); this.scene.add(new THREE.Mesh(mkSurf(ce, false, (i, j, h) => { const v = 0.6 + U.hash2(i, j, 7) * 0.3; return [0.12 * v, 0.11 * v, 0.1 * v]; }), mat));
       // decorations: stalagmites, crystals, mushrooms, torches, bones
       const parts = [], glow = []; const B = new X.Builder(THREE); this.lights = []; this.infos = [];
+      const kit = this.E.dungeonKit && this.E.settings.caveStyle !== 'classic' ? this.E.dungeonKit.batch() : null; const dungeon = !this.info.auto;
       const openCells = []; for (let k = 0; k < N * N; k++) if (!g[k]) openCells.push(k);
       const nearWall = (k) => { const i = k % N, j = (k / N) | 0; return g[k - 1] || g[k + 1] || g[k - N] || g[k + N] || (i && j && g[k - N - 1]); };
       for (const k of openCells) {
@@ -54,10 +55,27 @@
         else if (h < 0.16) { B.add(new THREE.CapsuleGeometry(0.06, 0.6, 2, 4).rotateZ(1.4).rotateY(h * 60).translate(x, y + 0.08, z), '#d9d2c2'); B.add(new THREE.SphereGeometry(0.17, 6, 5).translate(x + 0.4, y + 0.14, z + 0.2), '#d9d2c2'); }
       }
       // torches along the main path
-      let placed = 0; for (const k of openCells) { const d = this.dist[k]; if (d % 9 !== 4 || !nearWall(k) || placed > 10) continue; const i = k % N, j = (k / N) | 0; let wx = 0, wz = 0; if (g[k - 1]) wx = -1; else if (g[k + 1]) wx = 1; else if (g[k - N]) wz = -1; else wz = 1; const x = (i + 0.5 + wx * 0.42) * S, z = (j + 0.5 + wz * 0.42) * S; const y = this.groundAt((i + 0.5) * S, (j + 0.5) * S) + 2.1; B.box(0.12, 0.7, 0.12, x, y - 0.3, z, '#4a3424'); this.lights.push({ x, y: y + 0.2, z, color: '#ff9a40', i: 1.4, range: 16, fire: true }); placed++; }
+      let placed = 0; for (const k of openCells) { const d = this.dist[k]; if (d % 9 !== 4 || !nearWall(k) || placed > 10) continue; const i = k % N, j = (k / N) | 0; let wx = 0, wz = 0; if (g[k - 1]) wx = -1; else if (g[k + 1]) wx = 1; else if (g[k - N]) wz = -1; else wz = 1; const x = (i + 0.5 + wx * 0.42) * S, z = (j + 0.5 + wz * 0.42) * S; const y = this.groundAt((i + 0.5) * S, (j + 0.5) * S) + 2.1; if (kit) kit.put('torch_mounted', (i + 0.5 + wx * 0.5) * S, y - 1.1, (j + 0.5 + wz * 0.5) * S, Math.atan2(-wx, -wz), 1.1); else B.box(0.12, 0.7, 0.12, x, y - 0.3, z, '#4a3424'); this.lights.push({ x, y: y + 0.2, z, color: '#ff9a40', i: 1.4, range: 16, fire: true }); placed++; }
+      if (kit) {
+        const free = (k) => !g[k] && !g[k - 1] && !g[k + 1] && !g[k - N] && !g[k + N];
+        const at = (k) => { const i = k % N, j = (k / N) | 0; const x = (i + 0.5) * S, z = (j + 0.5) * S; return [x, this.groundAt(x, z), z]; };
+        // abandoned camps: a broken table, stools, crates and a candle
+        const camps = openCells.filter((k) => free(k) && this.dist[k] > 8 && U.hash2(k % N, (k / N) | 0, 61) < 0.018).slice(0, dungeon ? 6 : 3);
+        for (const k of camps) { const [x, y, z] = at(k); const a = r() * 6.28; const P = (nm, d, da, s) => { const px = x + Math.cos(a + da) * d, pz = z + Math.sin(a + da) * d; kit.put(nm, px, this.groundAt(px, pz), pz, a + da + r() * 0.6, s || 1.1); };
+          P(r() < 0.5 ? 'table_medium_broken' : 'table_small', 0, 0); P('stool', 1.4, 0.4); P(r() < 0.5 ? 'stool' : 'chair', 1.4, 3.3); P('barrel_small_stack', 2.4, 1.6); P(r() < 0.5 ? 'box_stacked' : 'crates_stacked', 2.6, 4.4); P('bed_floor', 2.8, 2.6); P('candle_triple', 0.2, 0.1, 0.9);
+          if (r() < 0.6) P('trunk_medium_A', 2.2, 5.6); if (r() < 0.5) P('keg', 1.9, -1.2);
+          this.lights.push({ x, y: y + 1.6, z, color: '#ffb060', i: 0.9, range: 9, fire: true }); }
+        // scattered barrels, kegs, rubble and old weapons
+        for (const k of openCells) { if (this.dist[k] < 5) continue; const i = k % N, j = (k / N) | 0; const h = U.hash2(i, j, 71); if (h > (dungeon ? 0.05 : 0.025) || !free(k)) continue; const [x, y, z] = at(k);
+          const nm = h < 0.008 ? 'rubble_large' : h < 0.016 ? 'rubble_half' : h < 0.024 ? 'barrel_small' : h < 0.03 ? 'keg' : h < 0.036 ? 'barrel_large' : h < 0.042 ? 'crates_stacked' : 'bottle_A_green'; kit.put(nm, x, y, z, r() * 6.28, 1.1); }
+        // dungeons: pillars along the main way and banners on the walls
+        if (dungeon) { let n = 0; for (const k of openCells) { if (n > 18 || this.dist[k] % 7 !== 3 || !free(k)) continue; const [x, y, z] = at(k); kit.put(n % 3 === 0 ? 'pillar_decorated' : n % 3 === 1 ? 'pillar' : 'column', x, y, z, 0, 1.2); this.solidPts = this.solidPts || []; this.solidPts.push([x, z, 0.7]); n++; }
+          let b = 0; for (const k of openCells) { if (b > 10 || this.dist[k] % 11 !== 6 || !nearWall(k)) continue; const i = k % N, j = (k / N) | 0; let wx = 0, wz = 0; if (g[k - 1]) wx = -1; else if (g[k + 1]) wx = 1; else if (g[k - N]) wz = -1; else wz = 1; const x = (i + 0.5 + wx * 0.5) * S, z = (j + 0.5 + wz * 0.5) * S; kit.put(b % 2 ? 'banner_shield_red' : 'banner_patternA_red', x, this.groundAt((i + 0.5) * S, (j + 0.5) * S) + 0.2, z, Math.atan2(-wx, -wz), 1.2); b++; } }
+      }
       // treasure chest at the far end
       const fi = far % N, fj = (far / N) | 0; const cx = (fi + 0.5) * S, cz = (fj + 0.5) * S, cy = this.groundAt(cx, cz);
-      B.box(1.4, 0.8, 0.9, cx, cy + 0.4, cz, '#7a4f26'); B.box(1.45, 0.12, 0.95, cx, cy + 0.55, cz, '#c9a227'); B.add(new THREE.CylinderGeometry(0.45, 0.45, 1.4, 8, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).translate(cx, cy + 0.8, cz), '#6b4421');
+      if (kit) { kit.put('chest_gold', cx, cy, cz, r() * 6.28, 1.3); for (let n = 0; n < 6; n++) { const a = r() * 6.28, d = 1.2 + r() * 0.8; const px = cx + Math.cos(a) * d, pz = cz + Math.sin(a) * d; if (this.solid(Math.floor(px / S), Math.floor(pz / S))) continue; kit.put(['coin_stack_large', 'coin_stack_medium', 'coin_stack_small'][n % 3], px, this.groundAt(px, pz), pz, r() * 6.28, 1.2); } }
+      else { B.box(1.4, 0.8, 0.9, cx, cy + 0.4, cz, '#7a4f26'); B.box(1.45, 0.12, 0.95, cx, cy + 0.55, cz, '#c9a227'); B.add(new THREE.CylinderGeometry(0.45, 0.45, 1.4, 8, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).translate(cx, cy + 0.8, cz), '#6b4421'); }
       for (let n = 0; n < 14; n++) glow.push(X.paint(THREE, new THREE.CylinderGeometry(0.12, 0.12, 0.05, 8).translate(cx + (r() - 0.5) * 2.4, cy + 0.03, cz + (r() - 0.5) * 2.4), '#e8c040'));
       this.lights.push({ x: cx, y: cy + 1.5, z: cz, color: '#ffd76a', i: 1.0, range: 10 });
       this.chest = { x: cx, z: cz, y: cy, opened: false }; this.infos.push({ kind: 'chest', x: cx, z: cz, y: cy, r: 3, name: 'Treasure chest' });
@@ -70,6 +88,7 @@
       const o = B.take(); parts.push(...o.parts);
       if (parts.length) { const m = new THREE.Mesh(THREE.BufferGeometryUtils.mergeGeometries(parts), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })); this.scene.add(m); }
       if (glow.length) this.scene.add(new THREE.Mesh(THREE.BufferGeometryUtils.mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })));
+      if (kit) kit.finish(this.scene);
       this.pl = []; for (let i = 0; i < 7; i++) { const l = new THREE.PointLight('#ff9a40', 0, 14, 1.6); this.scene.add(l); this.pl.push(l); }
       this.fires = this.lights.filter((l) => l.fire);
     }
@@ -77,7 +96,7 @@
     groundAt(x, z) { return this.hAt(this.fl, x, z); }
     ceilAt(x, z) { return this.hAt(this.ce, x, z); }
     solid(i, j) { const N = this.N; return i < 0 || j < 0 || i >= N || j >= N || this.grid[j * N + i] === 1; }
-    collide(p, R) { const S = this.S; const ci = Math.floor(p.x / S), cj = Math.floor(p.z / S); for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const i = ci + di, j = cj + dj; if (!this.solid(i, j)) continue; const x0 = i * S, z0 = j * S; const qx = U.clamp(p.x, x0, x0 + S), qz = U.clamp(p.z, z0, z0 + S); const dx = p.x - qx, dz = p.z - qz; const d = Math.hypot(dx, dz); const m = R + 0.35; if (d < m) { if (d > 1e-4) { p.x = qx + dx / d * m; p.z = qz + dz / d * m; } else { p.x = (ci + 0.5) * S; p.z = (cj + 0.5) * S; } } } }
+    collide(p, R) { const S = this.S; if (this.solidPts) for (const [x, z, r0] of this.solidPts) { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz), m = R + r0; if (d < m && d > 1e-4) { p.x = x + dx / d * m; p.z = z + dz / d * m; } } const ci = Math.floor(p.x / S), cj = Math.floor(p.z / S); for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const i = ci + di, j = cj + dj; if (!this.solid(i, j)) continue; const x0 = i * S, z0 = j * S; const qx = U.clamp(p.x, x0, x0 + S), qz = U.clamp(p.z, z0, z0 + S); const dx = p.x - qx, dz = p.z - qz; const d = Math.hypot(dx, dz); const m = R + 0.35; if (d < m) { if (d > 1e-4) { p.x = qx + dx / d * m; p.z = qz + dz / d * m; } else { p.x = (ci + 0.5) * S; p.z = (cj + 0.5) * S; } } } }
     clampCam(head, dir, dist) { for (let i = 1; i <= 12; i++) { const t = i / 12 * dist; const x = head.x + dir.x * t, y = head.y + dir.y * t, z = head.z + dir.z * t; if (this.solid(Math.floor(x / this.S), Math.floor(z / this.S)) || y > this.ceilAt(x, z) - 0.4 || y < this.groundAt(x, z) + 0.3) return Math.max(0.8, t - 0.7); } return dist; }
     update(dt) {
       const E = this.E, p = E.player.pos; this.torch.position.set(p.x + Math.sin(E.player.yaw) * 0.4, p.y + 2.1, p.z + Math.cos(E.player.yaw) * 0.4); this.torch.intensity = 12 + Math.sin(E.time * 13) * 0.8 + Math.sin(E.time * 7.3) * 0.6;
@@ -86,7 +105,23 @@
       if (E.fx && this.fires) for (const f of this.fires) if (Math.random() < dt * 20 && Math.hypot(f.x - p.x, f.z - p.z) < 40) this.E.fx.emit(this.E.fx.p, { x: f.x, y: f.y, z: f.z, vx: 0, vy: 1.2, vz: 0, life: 0.5, r: 1, g: 0.5, b: 0.1, s: 0.4, grav: -0.3 });
     }
     loot() { if (this.chest.opened) return null; this.chest.opened = true; const r = this.r; return [LOOT[Math.floor(r() * LOOT.length)], LOOT[Math.floor(r() * LOOT.length)]]; }
-    dispose() { this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
+    dispose() { this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && !o.userData.keepMat) o.material.dispose(); }); }
   }
   X.Cave = Cave;
+  // KayKit Dungeon Remastered props (CC0): parsed once, batched per cave into one mesh per material
+  class DungeonKit {
+    constructor(THREE, gltf) {
+      this.THREE = THREE; this.mods = {}; this.mats = {}; gltf.scene.updateMatrixWorld(true);
+      for (const root of gltf.scene.children) { const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(); const list = [];
+        root.traverse((o) => { if (!o.isMesh) return; const key = o.material.name || 'm'; if (!this.mats[key]) this.mats[key] = new THREE.MeshLambertMaterial({ map: o.material.map || null, color: o.material.color ? o.material.color.clone() : 0xffffff });
+          let gg = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); const ng = new THREE.BufferGeometry(); for (const a of ['position', 'normal', 'uv']) { const s = gg.attributes[a]; if (!s) continue; const arr = new Float32Array(s.count * s.itemSize); for (let i = 0; i < s.count; i++) for (let c = 0; c < s.itemSize; c++) arr[i * s.itemSize + c] = s.getComponent(i, c); ng.setAttribute(a, new THREE.BufferAttribute(arr, s.itemSize)); }
+          if (!ng.attributes.uv) ng.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(ng.attributes.position.count * 2), 2)); ng.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)); list.push({ key, g: ng }); });
+        this.mods[root.name] = list; }
+    }
+    batch() { const kit = this, THREE = this.THREE, out = {}; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+      return { put(name, x, y, z, ry, s) { const L = kit.mods[name]; if (!L) return; m.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, ry || 0), new THREE.Vector3(s || 1, s || 1, s || 1)); for (const p of L) (out[p.key] = out[p.key] || []).push(p.g.clone().applyMatrix4(m)); },
+        finish(scene) { for (const k in out) { const g = THREE.BufferGeometryUtils.mergeGeometries(out[k]); out[k].forEach((x) => x.dispose()); const mesh = new THREE.Mesh(g, kit.mats[k]); mesh.userData.keepMat = true; scene.add(mesh); } } };
+    }
+  }
+  X.DungeonKit = DungeonKit;
 })(window.MA = window.MA || {});

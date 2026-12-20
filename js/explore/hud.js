@@ -175,6 +175,7 @@
         <div class="x-set"><h3>Settings</h3>
           <label>Graphics<select data-s="quality">${Object.entries(X.QUALITY).map(([k, v]) => `<option value="${k}" ${k === s.quality ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
           <label>Building style<select data-s="buildPack"><option value="classic" ${s.buildPack !== 'village' ? 'selected' : ''}>Classic (KayKit + handmade)</option><option value="village" ${s.buildPack === 'village' ? 'selected' : ''}>Medieval Village (Quaternius)</option></select></label>
+          <label>Cave style<select data-s="caveStyle"><option value="dungeon" ${s.caveStyle !== 'classic' ? 'selected' : ''}>KayKit Dungeon (props, torches, camps)</option><option value="classic" ${s.caveStyle === 'classic' ? 'selected' : ''}>Classic (bare rock)</option></select></label>
           <button class="x-btn x-apply-pack hidden" data-a="reload">Rebuild the world with this style</button>
           <label><input type="checkbox" data-s="autoQuality" ${s.autoQuality ? 'checked' : ''}> Lower graphics automatically if it gets slow</label>
           <label>Time of day <span>${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</span><input type="range" min="0" max="23.9" step="0.1" value="${E.tod}" data-s="tod"></label>
@@ -249,6 +250,7 @@
   X.enterCave = async function (E, c) {
     if (E.caveBusy) return; E.caveBusy = true; E.cave_transition = true; await E.hud.fade(true);
     E.returnFrom = { x: c.x + Math.sin(c.yaw) * 6, z: c.z + Math.cos(c.yaw) * 6, yaw: c.yaw };
+    if (E.settings.caveStyle !== 'classic' && !E.dungeonKit && X.ASSETS.dungeon && X.DungeonKit) { try { E.dungeonKit = new X.DungeonKit(E.THREE, await X.parseGLB(E.THREE, 'dungeon')); } catch (e) { console.warn('Dungeon pack failed', e); } }
     const cave = new X.Cave(E, c); E.cave = cave; cave.scene.add(E.player.model); cave.scene.add(E.player.glider); cave.scene.add(E.fx.points); cave.scene.add(E.fx.smoke);
     E.player.teleport(cave.spawn.x, cave.spawn.z, cave.spawn.yaw); E.camera.far = 400; E.camera.updateProjectionMatrix();
     await new Promise((r) => setTimeout(r, 120)); await E.hud.fade(false); E.cave_transition = false; E.caveBusy = false;

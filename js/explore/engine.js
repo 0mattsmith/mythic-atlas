@@ -23,7 +23,7 @@
     constructor(host, world, opts) {
       this.host = host; this.world = world; this.opts = opts || {}; this.THREE = window.THREE; this.dm = this.opts.dm !== false;
       const saved = (() => { try { return JSON.parse(localStorage.getItem('ma:explore:settings') || '{}'); } catch (e) { return {}; } })();
-      this.settings = Object.assign({ quality: 'medium', sens: 1, invertY: false, fov: 62, showFps: false, dayLength: 24, volume: 0.6, autoQuality: true, moveSpeed: 1, buildPack: 'classic' }, saved);
+      this.settings = Object.assign({ quality: 'medium', sens: 1, invertY: false, fov: 62, showFps: false, dayLength: 24, volume: 0.6, autoQuality: true, moveSpeed: 1, buildPack: 'classic', caveStyle: 'dungeon' }, saved);
       this.quality = Object.assign({}, X.QUALITY[this.settings.quality] || X.QUALITY.medium);
       this.uTime = { value: 0 }; this.time = 0; this.tod = 9.5; this.paused = false; this.disposed = false;
       this.keys = {}; this.mouse = { dx: 0, dy: 0, wheel: 0, buttons: 0 }; this.listeners = [];
