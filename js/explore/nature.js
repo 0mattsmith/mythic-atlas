@@ -159,8 +159,9 @@
     constructor(E) {
       const THREE = E.THREE, G = E.G; this.E = E;
       // allowed-mask texture (no grass on roads, water, under buildings)
-      const M = G.M; const a = new Uint8Array(G.NX * G.NZ); for (let k = 0; k < a.length; k++) { const m = G.mask[k]; a[k] = (m & (M.ROAD | M.RIVER | M.LAKE | M.BUILD | M.PLAZA)) || G.wl[k] > G.h[k] - 0.2 ? 0 : (m & M.TOWN ? 150 : 255); }
-      this.maskTex = new THREE.DataTexture(a, G.NX, G.NZ, THREE.RedFormat); this.maskTex.magFilter = THREE.LinearFilter; this.maskTex.minFilter = THREE.LinearFilter; this.maskTex.needsUpdate = true;
+      const M = G.M; const a = new Uint8Array(G.NX * G.NZ); for (let k = 0; k < a.length; k++) { const m = G.mask[k]; a[k] = (m & (M.ROAD | M.RIVER | M.LAKE | M.BUILD | M.PLAZA | M.NOVEG)) || G.wl[k] > G.h[k] - 0.2 ? 0 : (m & M.TOWN ? 150 : 255); }
+      { const NX = G.NX, wet = (q) => G.wl[q] > G.h[q] - 0.2 || (G.mask[q] & (M.RIVER | M.LAKE)); const b = a.slice(); for (let k = NX; k < a.length - NX; k++) if (b[k] && (wet(k - 1) || wet(k + 1) || wet(k - NX) || wet(k + NX))) a[k] = Math.min(a[k], 40); } // bare banks along the water
+      this.maskTex = new THREE.DataTexture(a, G.NX, G.NZ, THREE.RedFormat); this.maskTex.magFilter = THREE.LinearFilter; this.maskTex.minFilter = THREE.LinearFilter; this.maskTex.unpackAlignment = 1; this.maskTex.needsUpdate = true;
       // clump of blades
       const pos = [], nrm = [], tip = []; const blades = 7; const rr = U.rng(77);
       for (let b = 0; b < blades; b++) { const a2 = rr() * Math.PI, ox = (rr() - 0.5) * 0.7, oz = (rr() - 0.5) * 0.7, hgt = 0.45 + rr() * 0.45, w = 0.07 + rr() * 0.04, lean = (rr() - 0.5) * 0.35; const cx = Math.cos(a2) * w, cz = Math.sin(a2) * w;
@@ -168,12 +169,12 @@
         const tri = (A, B, C, ta, tb, tc) => { pos.push(...A, ...B, ...C); tip.push(ta, tb, tc); for (let q = 0; q < 3; q++) nrm.push(0, 1, 0); }; tri(P0, P1, P2, 0, 0, 0.6); tri(P1, P3, P2, 0, 0.6, 0.6); tri(P2, P3, P4, 0.6, 0.6, 1); }
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1));
       this.geo = g; this.setDensity(E.quality.grass);
-      const t = E.terrain; this.u = { uTime: E.uTime, heightTex: { value: t.heightTex }, splatA: { value: t.splatA }, splatB: { value: t.splatB }, splatC: { value: t.splatC }, maskTex: { value: this.maskTex }, hScale: { value: new THREE.Vector2(1 / ((G.NX - 1) * G.SP), 1 / ((G.NZ - 1) * G.SP)) }, splatRes: t.uniforms.splatRes, splatScale: t.uniforms.splatScale, uCenter: { value: new THREE.Vector2() }, uSpacing: { value: 0.6 }, uGrid: { value: this.N }, uPlayer: { value: new THREE.Vector3() }, matCol: t.uniforms.matCol, snowLine: t.uniforms.snowLine };
+      const t = E.terrain; this.u = { uTime: E.uTime, heightTex: { value: t.heightTex }, splatA: { value: t.splatA }, splatB: { value: t.splatB }, splatC: { value: t.splatC }, maskTex: { value: this.maskTex }, mScale: { value: new THREE.Vector2(1 / (G.SP * G.NX), 1 / (G.SP * G.NZ)) }, mOff: { value: new THREE.Vector2(0.5 / G.NX, 0.5 / G.NZ) }, hScale: { value: new THREE.Vector2(1 / ((G.NX - 1) * G.SP), 1 / ((G.NZ - 1) * G.SP)) }, splatRes: t.uniforms.splatRes, splatScale: t.uniforms.splatScale, uCenter: { value: new THREE.Vector2() }, uSpacing: { value: 0.6 }, uGrid: { value: this.N }, uPlayer: { value: new THREE.Vector3() }, matCol: t.uniforms.matCol, snowLine: t.uniforms.snowLine };
       const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, color: 0xffffff }); const u = this.u;
       m.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, u);
         sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-attribute float tip; uniform float uTime; uniform sampler2D heightTex, splatA, splatB, splatC, maskTex; uniform vec2 hScale, splatRes, uCenter; uniform float splatScale, uSpacing, uGrid; uniform vec3 uPlayer; uniform vec3 matCol[12];
+attribute float tip; uniform float uTime; uniform sampler2D heightTex, splatA, splatB, splatC, maskTex; uniform vec2 hScale, splatRes, uCenter, mScale, mOff; uniform float splatScale, uSpacing, uGrid; uniform vec3 uPlayer; uniform vec3 matCol[12];
 varying vec3 vGCol; varying float vTip;
 uniform float snowLine;
 float gh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }`)
@@ -182,7 +183,7 @@ float gh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }`)
   vec2 wp = (floor(uCenter / uSpacing) + cell) * uSpacing; float r1 = gh(wp), r2 = gh(wp + 17.3), r3 = gh(wp + 51.7);
   wp += (vec2(r1, r2) - 0.5) * uSpacing * 1.6;
   vec2 suv = (wp * splatScale + 0.5) / splatRes; vec4 A = texture2D(splatA, suv), B = texture2D(splatB, suv), C = texture2D(splatC, suv);
-  float msk = texture2D(maskTex, wp * hScale).r; float hgt = texture2D(heightTex, wp * hScale).r;
+  float msk = texture2D(maskTex, wp * mScale + mOff).r; msk = smoothstep(0.25, 0.75, msk) * msk; float hgt = texture2D(heightTex, wp * hScale).r;
   // field crops follow the same patchwork as the terrain shader
   vec2 fp = vec2(wp.x * 0.8 + wp.y * 0.6, -wp.x * 0.6 + wp.y * 0.8); float hv = fract(sin(dot(floor(fp / vec2(46.0, 30.0)), vec2(127.1, 311.7))) * 43758.5453);
   float lush = A.r + A.g * 0.8 + A.b * 0.35 + B.r * 0.7 + B.a * 0.15 + C.r * (hv < 0.66 ? 1.0 : 0.0) + C.a * 0.2;
@@ -194,10 +195,10 @@ float gh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }`)
   hy *= 0.7 + r3 * 0.6;
   // bend away from the player
   vec2 away = wp - uPlayer.xz; float pd = length(away); float push = (1.0 - smoothstep(0.0, 1.6, pd)) * step(abs(hgt - uPlayer.y), 2.0);
-  float keep = step(r3, dens * 1.6) * step(0.35, hgt);
-  transformed.y *= hy * keep;
+  float keep = step(r3, dens * 1.6) * step(0.002, dens) * step(0.35, hgt); // r3 can round to exactly 0 far from the origin
+  transformed.y *= hy; transformed *= keep; // culled blades collapse to a point (no flat specks on snow or sand)
   float w = sin(uTime * 1.7 + wp.x * 0.35 + wp.y * 0.2) * 0.12 + sin(uTime * 3.3 + wp.y * 0.9) * 0.04;
-  transformed.xz += (vec2(w, w * 0.6) + (pd > 0.01 ? away / pd : vec2(0.0)) * push * 0.6) * tip * tip * hy;
+  transformed.xz += (vec2(w, w * 0.6) + (pd > 0.01 ? away / pd : vec2(0.0)) * push * 0.6) * tip * tip * hy * keep;
   float ca = r1 * 6.283; transformed.xz = mat2(cos(ca), -sin(ca), sin(ca), cos(ca)) * transformed.xz;
   transformed.xz += wp; transformed.y += hgt - 0.05;
   // colour like the ground beneath, lighter at the tips

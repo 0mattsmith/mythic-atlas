@@ -67,9 +67,11 @@
       const SZ = (MA.TOWN_SIZES[opts.size] || MA.TOWN_SIZES.medium).k;
       const W = Math.round(def.size[0] * SZ / 10) * 10, H = Math.round(def.size[1] * SZ / 10) * 10;
       const town = { id: U.uid('town'), settlementId: stl.id, W, H, seed, objects: [], lines: [], polys: [], settings: MA.Town.defaultSettings() };
+      const GK = MA.TownGround ? MA.TownGround.resolve(opts.ground || V.ground, stl) : null; if (GK) town.terrain = GK;
+      const groundTrees = { snow: { pine_tree: 6, rock: 2, boulder: 1 }, sand: { bush: 3, rock: 3, boulder: 1, fruit_tree: 0.5 }, gravel: { pine_tree: 2, rock: 4, boulder: 2, bush: 1 }, swamp: { bush: 4, oak_tree: 2, rock: 0.5 }, mud: { bush: 3, oak_tree: 3, pine_tree: 1 } }[GK];
       const cx = W / 2 + (r() - 0.5) * W * 0.08, cy = H / 2 + (r() - 0.5) * H * 0.08;
       const big = ['city', 'fortified'].includes(type), mid = ['town', 'port', 'castle'].includes(type);
-      const R = Math.min(W, H) * (big ? 0.42 : mid ? 0.36 : 0.3);
+      const R = Math.min(W, H) * (V.R || (big ? 0.42 : mid ? 0.36 : 0.3));
       const water = [];
       // --- sea for ports
       let seaDir = null; const wCoast = want('coast');
@@ -85,7 +87,7 @@
         const kind = ['village', 'farming', 'mining', 'ruins'].includes(type) ? 'stream' : 'river'; const l = { id: U.uid('ln'), kind, points: pts, width: kind === 'river' ? 30 + r() * 12 : 12 + r() * 5, closed: false, name: kind === 'river' ? 'River ' + N.place(r) : '' }; town.lines.push(l); rivers.push(l); }
       const nearRiver = (x, y, pad) => rivers.some((l) => G.distToPolyline(x, y, l.points) < l.width / 2 + pad);
       // --- main roads
-      const roads = []; const nMain = want('roads') === false ? 0 : { village: 2, farming: 2, mining: 2, town: 3, city: 4, fortified: 4, castle: 3, port: 3, ruins: 2 }[type] || 2;
+      const roads = []; const nMain = want('roads') === false ? 0 : V.nMain || { village: 2, farming: 2, mining: 2, town: 3, city: 4, fortified: 4, castle: 3, port: 3, ruins: 2 }[type] || 2;
       const a0 = r() * Math.PI * 2; const seaAng = seaDir == null ? null : [Math.PI / 2, 0, -Math.PI / 2, Math.PI][seaDir];
       for (let k = 0; k < nMain; k++) { let ang = a0 + k * Math.PI * 2 / nMain + (r() - 0.5) * 0.5; if (k === 0 && seaAng != null) ang = seaAng;
         const pts = [[cx, cy]]; let x = cx, y = cy; const step = 70; let a = ang;
@@ -93,7 +95,7 @@
         const kind = (type === 'ruins' || V.paths) ? 'path' : (big || mid) && k < 2 ? 'road_main' : 'road';
         const l = { id: U.uid('ln'), kind, points: pts, width: MA.TOWN_LINES[kind].width, closed: false, name: '' }; town.lines.push(l); roads.push(l); }
       // --- secondary roads
-      const nSec = !roads.length ? 0 : Math.round(SZ * ({ town: 4, city: 10, fortified: 9, port: 5, castle: 2, village: 1, farming: 1, mining: 1, ruins: 1 }[type] || 1));
+      const nSec = !roads.length ? 0 : Math.round(SZ * (V.nSec || { town: 4, city: 10, fortified: 9, port: 5, castle: 2, village: 1, farming: 1, mining: 1, ruins: 1 }[type] || 1));
       for (let k = 0; k < nSec; k++) { const base = r.pick(roads); const L = G.polylineLength(base.points); const t = r.range(0.15, big ? 0.7 : 0.55) * Math.min(L, R * 1.4); let acc = 0, p = null, ang = 0;
         for (let i = 1; i < base.points.length; i++) { const a = base.points[i - 1], b = base.points[i]; const sl = Math.hypot(b[0] - a[0], b[1] - a[1]); if (acc + sl >= t) { const f = (t - acc) / sl; p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; ang = Math.atan2(b[1] - a[1], b[0] - a[0]); break; } acc += sl; }
         if (!p) continue; const dir = ang + (r() < 0.5 ? 1 : -1) * Math.PI / 2 + (r() - 0.5) * 0.4; const len = r.range(110, big ? 300 : 200); const pts = [p]; let x = p[0], y = p[1], a = dir; for (let s = 0; s < Math.ceil(len / 55); s++) { a += (r() - 0.5) * 0.3; x += Math.cos(a) * 55; y += Math.sin(a) * 55; if (inWater(x, y)) break; pts.push([x, y]); }
@@ -180,7 +182,7 @@
       // --- decorations
       const decorFree = (x, y, rad) => x > 6 && y > 6 && x < W - 6 && y < H - 6 && !inWater(x, y) && !nearRiver(x, y, rad + 2) && roadDist(x, y) > rad + 1 && !overlaps({ x, y, w: rad * 2, h: rad * 2, rot: 0 }, 1) && (!wall || G.distToPolyline(x, y, wall.points, true) > wall.width + rad);
       const nTrees = want('trees') === false ? 0 : Math.round(SZ * SZ * ({ village: 140, farming: 130, town: 110, city: 70, fortified: 70, castle: 120, port: 70, mining: 70, ruins: 160 }[type] || 90) * (V.trees || 1));
-      for (let i = 0; i < nTrees * 3 && i < 2000 * SZ * SZ; i++) { const x = r() * W, y = r() * H; const dC = Math.hypot(x - cx, y - cy); if (dC < R * 0.75 && r() < 0.85) continue; const n2 = nz(x / 120, y / 120); if (n2 < -0.05 && r() < 0.8) continue; const tt = V.treeMix ? r.weighted(V.treeMix) : type === 'mining' ? r.weighted({ pine_tree: 5, oak_tree: 1, rock: 2, boulder: 1 }) : r.weighted({ oak_tree: 5, pine_tree: 2, bush: 2, fruit_tree: type === 'farming' ? 2 : 0.3, rock: 0.4 }); const dd = MA.DECOR[tt]; const sc = 0.8 + r() * 0.5; const ww = dd.w * sc; if (!decorFree(x, y, ww / 2)) continue; const o = { id: U.uid('ob'), kind: 'decor', type: tt, x, y, w: ww, h: tt === 'rock' || tt === 'boulder' ? dd.h * sc : ww, rot: r() * Math.PI * 2, color: '' }; town.objects.push(o); addGrid(o); if (town.objects.filter((q) => q.kind === 'decor').length > nTrees) break; }
+      for (let i = 0; i < nTrees * 3 && i < 2000 * SZ * SZ; i++) { const x = r() * W, y = r() * H; const dC = Math.hypot(x - cx, y - cy); if (dC < R * 0.75 && r() < 0.85) continue; const n2 = nz(x / 120, y / 120); if (n2 < -0.05 && r() < 0.8) continue; const tt = V.treeMix ? r.weighted(V.treeMix) : groundTrees && type !== 'mining' ? r.weighted(groundTrees) : type === 'mining' ? r.weighted({ pine_tree: 5, oak_tree: 1, rock: 2, boulder: 1 }) : r.weighted({ oak_tree: 5, pine_tree: 2, bush: 2, fruit_tree: type === 'farming' ? 2 : 0.3, rock: 0.4 }); const dd = MA.DECOR[tt]; const sc = 0.8 + r() * 0.5; const ww = dd.w * sc; if (!decorFree(x, y, ww / 2)) continue; const o = { id: U.uid('ob'), kind: 'decor', type: tt, x, y, w: ww, h: tt === 'rock' || tt === 'boulder' ? dd.h * sc : ww, rot: r() * Math.PI * 2, color: '' }; town.objects.push(o); addGrid(o); if (town.objects.filter((q) => q.kind === 'decor').length > nTrees) break; }
       // props near specific buildings
       for (const b of placed.slice()) { const cs = Math.cos(b.rot), sn = Math.sin(b.rot); const side = (ox, oy) => [b.x + ox * cs - oy * sn, b.y + ox * sn + oy * cs];
         if (['trading_post', 'general_store', 'harbour', 'blacksmith'].includes(b.type) && r() < 0.8) { const [x, y] = side(b.w / 2 + 6, (r() - 0.5) * b.h * 0.5); if (decorFree(x, y, 4)) town.objects.push({ id: U.uid('ob'), kind: 'decor', type: r() < 0.5 ? 'crates' : 'barrels', x, y, w: 7, h: 7, rot: r() * 6, color: '' }); }
@@ -194,6 +196,11 @@
         if (mk) { const n = Math.round(6 + Math.max(mk.w, mk.h) / 14); const cols = ['#b84a3a', '#2f6f9a', '#c9a227', '#5b8a3a', '#8a4a9a', '#d0703a'];
           let made = 0; for (let i = 0; i < n * 3 && made < n; i++) { const a = i / (n * 3) * Math.PI * 2 + r() * 0.2; for (const extra of [8, 16, 26]) { const d = Math.hypot(mk.w, mk.h) / 2 * 0.8 + extra; const x = mk.x + Math.cos(a) * d, y = mk.y + Math.sin(a) * d; const st = { id: U.uid('ob'), kind: 'decor', type: 'market_stall', x, y, w: 12, h: 9, rot: a + Math.PI / 2, color: r.pick(cols) };
             if (x > 8 && y > 8 && x < W - 8 && y < H - 8 && !inWater(x, y) && !nearRiver(x, y, 6) && !overlaps(st, 0) && roadDist(x, y) > -6) { town.objects.push(st); addGrid(st); made++; break; } } } } }
+      if (V.canals && roads.length) { // Venetian: every street becomes a canal lined with stone quays, with footbridges and gondolas
+        for (const l of roads) { l.kind = 'canal'; l.width = Math.max(12, l.width - 2); l.name = ''; }
+        const main = roads[0]; if (main) main.name = 'The Grand Canal';
+        for (const l of roads) { const L = G.polylineLength(l.points); const nb = Math.max(1, Math.floor(L / 130)); for (let k = 1; k <= nb; k++) { const tt = k / (nb + 1) * L; let acc = 0; for (let i = 1; i < l.points.length; i++) { const a = l.points[i - 1], b = l.points[i]; const sl = Math.hypot(b[0] - a[0], b[1] - a[1]); if (acc + sl >= tt) { const f = (tt - acc) / sl; const x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f; if (x > 20 && y > 20 && x < W - 20 && y < H - 20 && !inWater(x, y)) { const br = MA.Town.newBuilding('bridge', x, y, r, Math.atan2(b[1] - a[1], b[0] - a[0])); br.w = l.width + 16; br.h = 12; br.style = 'stone'; br.name = ''; br.description = 'A humped stone footbridge over the canal.'; if (!overlaps(br, -4)) { town.objects.push(br); addGrid(br); } } break; } acc += sl; } } }
+        let gd = 0; for (let i = 0; i < 400 && gd < 10 * SZ; i++) { const l = r.pick(roads); const p = r.pick(l.points); if (p[0] < 10 || p[1] < 10 || p[0] > W - 10 || p[1] > H - 10) continue; const k = l.points.indexOf(p); const q = l.points[k + 1] || l.points[k - 1]; if (!q) continue; const a = Math.atan2(q[1] - p[1], q[0] - p[0]); const o = { id: U.uid('ob'), kind: 'decor', type: 'boat', x: p[0] + (q[0] - p[0]) * 0.4, y: p[1] + (q[1] - p[1]) * 0.4, w: 13, h: 4, rot: a, color: '#2a2420' }; if (!overlaps(o, -2)) { town.objects.push(o); gd++; } } }
       if (fill && V.extra) V.extra({ town, r, W, H, cx, cy, R, stl, placed, water, seaAng, decorFree, addGrid, inWater });
       // --- points of interest
       const tav = placed.find((b) => b.type === 'tavern'); if (tav) town.objects.push({ id: U.uid('ob'), kind: 'poi', type: 'quest', x: tav.x + tav.w * 0.3, y: tav.y - tav.h * 0.6, w: 8, h: 8, rot: 0, name: 'Notice Board', notes: tav.quests || 'Help wanted!', hidden: false, color: '' });
@@ -272,6 +279,9 @@
       extra: (c) => { const t = c.placed.find((b) => b.type === 'temple'); scatter(c, 'grave', 40, t ? { at: [t.x, t.y], min: 40, max: 110, rot: 0 } : { rot: 0 }); scatter(c, 'grave', 15, { rot: 0 }); scatter(c, 'lamppost', 4);
         poi(c, 'danger', 'Restless Spirits', 'The townsfolk never left. They walk the streets after dark.', false); poi(c, 'danger', 'Haunted Manor', 'A banshee wails here at midnight.', false); },
       secrets: ['Necromancer\'s Crypt', 'The Cursed Bell', 'Hidden Journal'] },
+    canal_city: { canals: true, nMain: 4, nSec: 12, R: 0.42, ground: 'paved', coast: true, water: ['The Lagoon', 'The Lagoon of Stars', 'Doge\'s Lagoon'], docks: ['long_pier', 'dock', 'dock', 'jetty'], boats: 8, farms: false, walls: null, trees: 0.25, maxB: 1.7, resMix: { stone_house: 6, mansion: 0.6, wooden_house: 1 },
+      specials: () => ['market', 'tavern', 'tavern', 'inn', 'temple', 'temple', 'trading_post', 'trading_post', 'mansion', 'mansion', 'noble_estate', 'wizard_tower', 'general_store', 'bakery', 'guard_tower'],
+      extra: (c) => { scatter(c, 'lamppost', 10, { min: 0, max: c.R }); scatter(c, 'crates', 6); scatter(c, 'barrels', 6); scatter(c, 'fountain', 1, { min: 0, max: 60 }); }, secrets: ['Masked Society\'s Hall', 'Flooded Undercroft', 'Smugglers\' Water Gate'] },
     nomad_camp: { paths: true, walls: null, farms: false, maxB: 0.25, trees: 0.6, resMix: { cottage: 1 }, specials: () => ['trading_post', 'stables'],
       extra: (c) => { scatter(c, 'tent', 18, { min: 20, max: c.R * 0.9, colors: TENTS, scale: 1.1 }); scatter(c, 'campfire', 5, { min: 10, max: c.R * 0.7 }); scatter(c, 'animal_pen', 4, { min: c.R * 0.6, max: c.R * 1.3 }); scatter(c, 'cart', 3); }, secrets: ['Ancestral Burial Mound', 'Hidden Spring', 'Shaman\'s Spirit Stone'] },
   };

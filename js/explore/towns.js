@@ -62,7 +62,7 @@
     constructor(E) {
       this.E = E; const THREE = E.THREE; this.THREE = THREE; this.G = E.G; this.col = E.colliders; this.infos = []; this.lamps = []; this.fires = []; this.fountains = [];
       this.group = new THREE.Group(); this.group.name = 'towns'; E.scene.add(this.group);
-      this.kit = E.kit; this.kitGeo = {};
+      this.kit = E.kit; this.kitGeo = {}; this.village = E.village || null;
       for (const T0 of this.G.towns) this.buildTown(T0);
       this.buildLandmarks(); this.buildCaveMouths();
     }
@@ -73,21 +73,47 @@
       root.traverse((m) => { if (!m.isMesh) return; const g0 = m.geometry; const g = new THREE.BufferGeometry(); for (const a of ['position', 'normal', 'uv']) { const s = g0.attributes[a]; if (!s) continue; const n = s.count, sz = s.itemSize; const arr = new Float32Array(n * sz); for (let i = 0; i < n; i++) { arr[i * sz] = s.getX(i); if (sz > 1) arr[i * sz + 1] = s.getY(i); if (sz > 2) arr[i * sz + 2] = s.getZ(i); } g.setAttribute(a, new THREE.BufferAttribute(arr, sz)); } if (g0.index) g.setIndex(Array.from(g0.index.array)); const mm = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld); g.applyMatrix4(mm); list.push(g.index ? g.toNonIndexed() : g); });
       const g = list.length > 1 ? THREE.BufferGeometryUtils.mergeGeometries(list) : list[0]; g.computeBoundingBox(); this.kitGeo[name] = g; return g;
     }
+    // canal quays: the footprint may touch the quay wall (flush, like Venice) but never stand over the water
+    canalFoot(x, z, w, d, ang) { const G = this.G; if (!G.canals || !G.canals.length) return false; const c = Math.cos(ang), s = Math.sin(ang); for (let fx = -0.5; fx <= 0.5; fx += 0.25) for (let fz = -0.5; fz <= 0.5; fz += 0.25) { if (Math.abs(fx) < 0.5 && Math.abs(fz) < 0.5 && (fx || fz)) continue; const lx = fx * w, lz = fz * d; if (G.canalAt(x + lx * c - lz * s, z + lx * s + lz * c, 3.0)) return true; } return false; }
+    // does the footprint block the landing at either end of a town bridge?
+    bridgeFoot(x, z, w, d, ang) { const B = this.G.townBridges; if (!B) return false; const c = Math.cos(ang), s = Math.sin(ang); for (const br of B) for (const e of [br.pts[0], br.pts[br.pts.length - 1]]) { const dx = e.x - x, dz = e.z - z; if (Math.abs(dx) > 40 || Math.abs(dz) > 40) continue; const lx = dx * c + dz * s, lz = -dx * s + dz * c; if (Math.abs(lx) < w / 2 + 3 && Math.abs(lz) < d / 2 + 3) return true; } return false; }
+    // how much of footprint A lies inside the buildings already placed (0..1)
+    crowd(x, z, w, d, ang, placed) { let hit = 0, n = 0; const c = Math.cos(ang), s = Math.sin(ang); for (let fx = -0.4; fx <= 0.41; fx += 0.2) for (let fz = -0.4; fz <= 0.41; fz += 0.2) { n++; const px = x + fx * w * c - fz * d * s, pz = z + fx * w * s + fz * d * c; for (const b of placed) { const dx = px - b.x, dz = pz - b.z; const lx = dx * b.c + dz * b.s, lz = -dx * b.s + dz * b.c; if (Math.abs(lx) < b.w / 2 + 0.4 && Math.abs(lz) < b.d / 2 + 0.4) { hit++; break; } } } return hit / n; }
+    wetFoot(x, z, w, d, ang) { const G = this.G, c = Math.cos(ang), s = Math.sin(ang); for (const [fx, fz] of [[0, 0], [-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5], [0, -0.5], [0, 0.5], [-0.5, 0], [0.5, 0]]) { const lx = fx * (w + 1.5), lz = fz * (d + 1.5); const px = x + lx * c - lz * s, pz = z + lx * s + lz * c; if (G.waterAt(px, pz) > G.heightAt(px, pz) - 0.3) return true; if (G.mask[G.sampleIndex(px, pz)] & G.M.RIVER) return true; } return false; }
+    // which building types the Medieval Village pack replaces (houses, shops, inns); castles, temples, towers etc. keep the classic look
+    villageType(t, x, z) {
+      const V = X.VILLAGE_TYPES; if (t === 'cottage' && U.hash2(Math.round(x), Math.round(z), 2) < 0.35) return null;
+      if (V[t]) return V[t];
+      const classic = ['noble_estate', 'stables', 'trading_post', 'barracks', 'guard_tower', 'wall_section', 'gate', 'fortress', 'training_ground', 'temple', 'shrine', 'wizard_tower', 'magic_academy', 'ancient_ruins', 'bridge', 'well', 'town_square', 'farm', 'windmill', 'dock', 'harbour', 'mine', 'market'];
+      return classic.includes(t) ? null : V._default;
+    }
     // KayKit building scaled to a footprint
     kitPlace(name, w, d, hMul, matrixBase, out) { const g0 = this.kitGeometry(name); if (!g0) return 0; const bb = g0.boundingBox; const sx = w / Math.max(0.01, bb.max.x - bb.min.x), sz = d / Math.max(0.01, bb.max.z - bb.min.z); const sy = Math.sqrt(sx * sz) * (hMul || 1); const g = g0.clone(); g.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); g.scale(sx, sy, sz); g.applyMatrix4(matrixBase); out.push(g); return (bb.max.y - bb.min.y) * sy; }
     variant(base, color) { const c = new this.THREE.Color(color || '#a33'); const hsl = {}; c.getHSL(hsl); const h = hsl.h * 360; const v = (h < 25 || h > 330) ? 'red' : h < 75 ? 'yellow' : h < 170 ? 'green' : 'blue'; const name = base + '_' + v; return this.kit[name] ? name : (['red', 'blue', 'green', 'yellow'].map((k) => base + '_' + k).find((n) => this.kit[n]) || base); }
     buildTown(T0) {
-      const THREE = this.THREE, G = this.G, town = T0.town; const sc = X.FT * T0.scale; const kitParts = [], parts = [], glow = []; const B = new Builder(THREE); const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-      const ruined = T0.stl.type === 'ruins';
+      const THREE = this.THREE, G = this.G, town = T0.town; const sc = X.FT * T0.scale; const kitParts = [], parts = [], glow = [], qOut = {}; const B = new Builder(THREE); const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+      const ruined = T0.stl.type === 'ruins'; const placed = [];
       const place = (x, y, z, ang) => { q.setFromAxisAngle(up, -ang); return m4.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)).clone(); };
       for (const o of town.objects || []) {
-        if (o.kind !== 'building') continue; const def = MA.BUILDINGS[o.type] || MA.BUILDINGS.cottage; const [x, z] = T0.toW(o.x, o.y); const w = Math.max(2, o.w * sc), d = Math.max(2, o.h * sc); const ang = (o.rot || 0) + T0.rot;
+        if (o.kind !== 'building') continue; const def = MA.BUILDINGS[o.type] || MA.BUILDINGS.cottage; let [x, z] = T0.toW(o.x, o.y); const w = Math.max(2, o.w * sc), d = Math.max(2, o.h * sc); const ang = (o.rot || 0) + T0.rot;
+        // keep buildings out of rivers: nudge one that stands in the water onto the nearest dry bank (docks and harbours belong in it)
+        // ...and off canal water and out of each other: nudge to the nearest free spot (flush against a quay is fine), drop it if there is none
+        const solidB = !['dock', 'harbour', 'bridge', 'farm', 'town_square', 'training_ground', 'well'].includes(o.type);
+        const lim = Math.max(w, d) + 40; const near = solidB ? placed.filter((b) => Math.abs(b.x - x) < lim + b.w + b.d && Math.abs(b.z - z) < lim + b.w + b.d) : [];
+        const bad = (px, pz) => (!['dock', 'harbour', 'bridge'].includes(o.type) && (this.wetFoot(px, pz, w, d, ang) || this.canalFoot(px, pz, w, d, ang) || (solidB && this.bridgeFoot(px, pz, w, d, ang)))) || (solidB && near.length && this.crowd(px, pz, w, d, ang, near) > 0.04);
+        if (bad(x, z)) { let best = null; for (let r = 1; r <= 36 && !best; r += r < 8 ? 1 : 2) for (let a = 0; a < 16; a++) { const nx = x + Math.cos(a / 16 * 6.283) * r, nz = z + Math.sin(a / 16 * 6.283) * r; if (!bad(nx, nz)) { best = [nx, nz]; break; } }
+          const wetHere = !['dock', 'harbour', 'bridge'].includes(o.type) && (this.wetFoot(x, z, w, d, ang) || this.canalFoot(x, z, w, d, ang));
+          if (best && (Math.hypot(best[0] - x, best[1] - z) <= 12 || wetHere)) [x, z] = best;
+          else if (wetHere || (near.length && this.crowd(x, z, w, d, ang, near) > 0.3)) continue; }
+        if (solidB) placed.push({ x, z, w, d, c: Math.cos(ang), s: Math.sin(ang) });
         // floor height: highest corner, foundation reaches the lowest
         const c = Math.cos(ang), s = Math.sin(ang); let mn = 1e9, mx = -1e9; for (const [lx, lz] of [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2], [0, 0]]) { const hh = G.heightAt(x + lx * c - lz * s, z + lx * s + lz * c); mn = Math.min(mn, hh); mx = Math.max(mx, hh); }
         const fy = Math.min(mx, mn + 2.5); const drop = fy - mn + 0.4; const M = place(x, fy, z, ang);
         const roof = o.color || def.roof; const style = ruined ? 'ruined' : (o.style || def.style); const wallC = o.wallColor || undefined; const t = o.type; let top = 6;
         const kit = (name, hm) => { top = this.kitPlace(name, w, d, hm, M, kitParts); B.box(w * 0.98, drop, d * 0.98, 0, -drop / 2 + 0.05, 0, '#7f786c'); };
+        const vt = this.village && style !== 'ruined' ? this.villageType(t, x, z) : null;
         if (style === 'ruined' && !['well', 'farm', 'bridge', 'dock', 'harbour', 'town_square'].includes(t)) { top = this.ruin(B, w, d, U.hashStr(o.id || t)); }
+        else if (vt) { const seed = U.hashStr(o.id || (t + x + z)); top = this.village.house(qOut, M, { w, d, seed, floors: vt.floors + (vt.f2 && (seed % 100) / 100 < vt.f2 ? 1 : 0), stone: vt.stone, shutters: vt.shutters, props: vt.props }); B.box(w * 0.98, drop, d * 0.98, 0, -drop / 2 + 0.05, 0, '#7f786c'); }
         else switch (t) {
           case 'cottage': top = U.hash2(Math.round(x), Math.round(z), 2) < 0.5 ? X.roundHut(B, { w, d, roof, wall: wallC }) : X.house(B, { w, d, style: 'thatch', roof, wall: wallC, drop }); break;
           case 'wooden_house': if (U.hash2(Math.round(x), Math.round(z), 3) < 0.45) kit(this.variant('building_home_A', roof)); else top = X.house(B, { w, d, style: 'wood', roof, wall: wallC, drop, floors: U.hash2(Math.round(x), 1, 4) < 0.3 ? 2 : 1 }); break;
@@ -113,7 +139,7 @@
           case 'wizard_tower': kit(this.variant('building_tower_B', roof === def.roof ? '#4b3c9a' : roof), 1.6); break;
           case 'magic_academy': top = this.academy(B, w, d, roof); break;
           case 'ancient_ruins': kit('building_destroyed'); break;
-          case 'bridge': top = this.townBridge(B, w, d); break;
+          case 'bridge': continue; // real spans are generated in gen.js (G.townBridges)
           case 'well': kit('building_well_blue', 1.1); break;
           case 'town_square': top = this.square(B, w, d, x, fy, z); break;
           case 'farm': top = this.farm(B, w, d); break;
@@ -126,7 +152,7 @@
         const out = B.take(M); parts.push(...out.parts); glow.push(...out.glow);
         const solid = !['farm', 'town_square', 'bridge', 'dock', 'harbour', 'training_ground'].includes(t);
         if (solid) this.col.box(x, z, w * 0.96, d * 0.96, ang, fy - 3, fy + top, { building: true }); else if (t === 'dock' || t === 'harbour' || t === 'bridge') this.col.box(x, z, w, d, ang, fy - 10, fy + 0.6, { platform: true, deck: fy + 0.55 });
-        this.infos.push({ kind: 'building', obj: o, T0, x, z, y: fy, r: Math.max(w, d) / 2 + 2.5, top, name: o.name || def.name, typeName: def.name });
+        this.infos.push({ kind: 'building', obj: o, T0, x, z, y: fy, r: Math.max(w, d) / 2 + 2.5, top, name: o.name || def.name, typeName: def.name, ang, w, d });
       }
       // walls, palisades, fences, hedges
       for (const l of town.lines || []) { const def = MA.TOWN_LINES[l.kind]; if (!def || def.group !== 'walls' || !l.points || l.points.length < 2) continue; this.wallLine(B, T0, l, def, ruined); const out = B.take(); parts.push(...out.parts); glow.push(...out.glow); }
@@ -138,6 +164,7 @@
       if (parts.length) { const g = THREE.BufferGeometryUtils.mergeGeometries(parts); parts.forEach((p) => p.dispose()); g.computeBoundingSphere(); const m = new THREE.Mesh(g, this.E.mats.vcol); m.castShadow = true; m.receiveShadow = true; grp.add(m); }
       if (glow.length) { const g = THREE.BufferGeometryUtils.mergeGeometries(glow); glow.forEach((p) => p.dispose()); const m = new THREE.Mesh(g, this.E.mats.glow); grp.add(m); }
       if (kitParts.length) { const g = THREE.BufferGeometryUtils.mergeGeometries(kitParts); kitParts.forEach((p) => p.dispose()); g.computeBoundingSphere(); const m = new THREE.Mesh(g, this.E.mats.kit); m.castShadow = true; m.receiveShadow = true; grp.add(m); }
+      if (this.village) this.village.finish(qOut, grp);
       grp.userData = { x: T0.cx, z: T0.cz, r: Math.max(T0.rx, T0.rz) }; this.group.add(grp); T0.group = grp;
     }
     ruin(B, w, d, seed) { const r = U.rng(seed); const hgt = 2 + r() * 3; for (const [sx, sz, ww, dd] of [[0, -1, w, 0.6], [0, 1, w, 0.6], [-1, 0, 0.6, d], [1, 0, 0.6, d]]) { const n = 3; for (let i = 0; i < n; i++) { if (r() < 0.3) continue; const hh = hgt * (0.3 + r() * 0.7); const px = sx ? sx * w / 2 : -w / 2 + (i + 0.5) * w / n, pz = sz ? sz * d / 2 : -d / 2 + (i + 0.5) * d / n; B.box(sx ? 0.6 : w / n, hh, sz ? 0.6 : d / n, px, hh / 2, pz, '#8f887a', 0, 0.15); } } for (let i = 0; i < 5; i++) B.box(0.6 + r(), 0.4 + r() * 0.4, 0.6 + r(), (r() - 0.5) * w, 0.2, (r() - 0.5) * d, '#857e70', r() * 3, 0.2); return hgt; }
@@ -186,6 +213,7 @@
     gateTowers(B, a, b, cut, L, thick, hgt) { const [t0, t1, hit] = cut; const G = this.G; const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L; for (const t of [t0, t1]) { const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t; const y = G.heightAt(x, z); const tb = new Builder(B.THREE); const top = X.tower(tb, { r: thick + 1.4, h: hgt + 4 }); const o = tb.take(new B.THREE.Matrix4().makeTranslation(x, y - 1, z)); B.parts.push(...o.parts); B.glow.push(...o.glow); this.col.circle(x, z, thick + 1.4, y - 5, y + top); } const gx = hit[0], gz = hit[1]; const gy = G.heightAt(gx, gz); const span = (t1 - t0) * L; const yaw = Math.atan2(ux, uz); B.box(thick * 1.2, 2.2, span, gx, gy + hgt + 0.6, gz, '#8a857a', yaw); B.box(thick * 1.3, 0.5, span, gx, gy + hgt - 0.6, gz, '#3a3430', yaw); }
     decor(B, T0, o, kitParts) {
       const G = this.G, THREE = this.THREE; const sc = X.FT * T0.scale; const [x, z] = T0.toW(o.x, o.y); const y = G.heightAt(x, z); const ang = (o.rot || 0) + T0.rot; const w = Math.max(0.4, o.w * sc), d = Math.max(0.4, o.h * sc); const V = this.E.veg; const t = o.type;
+      if (G.waterAt(x, z) > y - 0.2 || (G.mask[G.sampleIndex(x, z)] & G.M.RIVER) || (G.canalAt && G.canalAt(x, z, 0.8))) return; // nothing stands in rivers or ponds
       const kit = (name, size, yo) => { const g0 = this.kitGeometry(name); if (!g0) return; const bb = g0.boundingBox; const s = size / Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z); const g = g0.clone(); g.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); g.scale(s, s, s); g.rotateY(-ang); g.translate(x, y + (yo || 0), z); kitParts.push(g); };
       const loc = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -ang), new THREE.Vector3(1, 1, 1));
       const pb = new Builder(THREE); let solid = 0;

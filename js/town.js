@@ -65,9 +65,9 @@
     drawBackground(ctx, z, opts) {
       const s = this.town, pal = this.pal; if (!this.layerOn('ground')) { ctx.fillStyle = '#f3ecdc'; ctx.fillRect(0, 0, s.W, s.H); return; }
       // ground texture + vignette baked once into a bitmap (one image draw per frame instead of three full fills)
-      const key = [s.W, s.H, s.ground || pal.ground, !!pal.paper].join('|');
+      const gk = s.terrain && MA.TownGround ? s.terrain : null; const gcol = s.ground || (gk && MA.TownGround.color(gk, pal.paper)) || pal.ground; const key = [s.W, s.H, gcol, gk, !!pal.paper].join('|');
       if (!this._ground || this._ground.key !== key) { const k = U.clamp(2400 / Math.max(s.W, s.H), 0.5, 2.5); const c = document.createElement('canvas'); c.width = Math.ceil(s.W * k); c.height = Math.ceil(s.H * k); const g = c.getContext('2d'); g.scale(k, k);
-        g.fillStyle = s.ground || pal.ground; g.fillRect(0, 0, s.W, s.H); const pat = TD.groundPattern(g); if (pat.setTransform) pat.setTransform(new DOMMatrix().scale(0.8)); g.fillStyle = pat; g.fillRect(0, 0, s.W, s.H);
+        g.fillStyle = gcol; g.fillRect(0, 0, s.W, s.H); const pat = TD.groundPattern(g); if (pat.setTransform) pat.setTransform(new DOMMatrix().scale(0.8)); g.fillStyle = pat; g.fillRect(0, 0, s.W, s.H); if (gk) MA.TownGround.detail(g, s.W, s.H, gk, pal.paper);
         if (pal.paper) { const gr = g.createRadialGradient(s.W / 2, s.H / 2, Math.min(s.W, s.H) * 0.3, s.W / 2, s.H / 2, Math.max(s.W, s.H) * 0.75); gr.addColorStop(0, 'rgba(90,60,20,0)'); gr.addColorStop(1, 'rgba(90,60,20,0.25)'); g.fillStyle = gr; g.fillRect(0, 0, s.W, s.H); }
         this._ground = { key, c }; }
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(this._ground.c, 0, 0, s.W, s.H);

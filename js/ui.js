@@ -161,6 +161,7 @@
       wrap.appendChild(toolInfo(ed));
       wrap.appendChild(h('div', { class: 'form-h' }, 'This Settlement'));
       wrap.appendChild(UI.form(ed.stl, [{ k: 'name', label: 'Settlement name', noHistory: true }, { k: 'type', label: 'Settlement type', type: 'select', opts: Object.entries(MA.SETTLEMENTS).map(([k, v]) => [k, v.name]), noHistory: true }, { k: 'notes', label: 'Notes & lore', type: 'textarea', rows: 4, noHistory: true }], () => { UI.updateBreadcrumb(); rr(); }));
+      if (MA.TownGround) wrap.appendChild(UI.form(t, [{ k: 'terrain', label: 'Ground texture', type: 'select', opts: MA.TownGround.LIST }], () => { if (!t.terrain || t.terrain === 'world') t.terrain = MA.TownGround.fromWorld(app.world, ed.stl); ed._ground = null; rr(); UI.refreshPanel(); }));
       wrap.appendChild(h('div', { class: 'stats' }, h('div', {}, h('b', {}, t.W + ' × ' + t.H), ' ft'), h('div', {}, h('b', {}, String(t.objects.filter((b) => b.kind === 'building').length)), ' buildings'), h('div', {}, h('b', {}, String(t.lines.filter((l) => /road|path/.test(l.kind)).length)), ' roads')));
       wrap.appendChild(UI.buttons([{ label: 'Rebuild / generate town…', icon: 'perspective-dice-six-faces-random', action: () => ed.regenerate() }]));
       wrap.appendChild(UI.buttons([{ label: '◂ Back to world map', icon: 'treasure-map', action: () => app.exitToWorld() }]));

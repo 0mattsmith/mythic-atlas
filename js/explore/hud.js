@@ -14,10 +14,10 @@
           <div class="x-compass"><div class="x-compass-strip"></div><div class="x-compass-mark"></div></div>
           <div class="x-clock"></div>
           <div class="x-loc"><div class="x-loc-kind"></div><div class="x-loc-name"></div><div class="x-loc-rule"></div></div>
-          <div class="x-prompt hidden"><kbd>E</kbd><span></span></div>
+          <div class="x-prompt hidden"><kbd>E</kbd><span></span><em class="x-prompt-alt hidden"><kbd>R</kbd>Details</em></div>
           <svg class="x-stam" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="bg"/><circle cx="20" cy="20" r="16" class="fg"/></svg>
           <div class="x-mini"><canvas width="220" height="220"></canvas><div class="x-mini-n">N</div></div>
-          <div class="x-keys"><b>WASD</b> move · <b>Shift</b> sprint · <b>Space</b> jump / glide · <b>E</b> interact · <b>Click</b> attack · <b>Q</b> roll · <b>M</b> map · <b>V</b> view · <b>Esc</b> menu</div>
+          <div class="x-keys"><b>WASD</b> move · <b>Shift</b> sprint · <b>Space</b> jump / glide · <b>E</b> interact / knock · <b>R</b> details · <b>Click</b> attack · <b>Q</b> roll · <b>M</b> map · <b>V</b> view · <b>Esc</b> menu</div>
           <div class="x-fps hidden"></div>
           <div class="x-under"></div>
           <div class="x-click">Click to look around</div>
@@ -37,12 +37,19 @@
     bindInput() {
       const E = this.E; E.pressed = {};
       E.on(window, 'keydown', (e) => {
-        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
-        if (e.code === 'Escape') { e.preventDefault(); if (!this.mapEl.classList.contains('hidden')) this.toggleMap(false); else if (!this.panel.classList.contains('hidden')) this.closePanel(); else this.toggleMenu(); return; }
+        const inField = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA');
+        if (e.code === 'Escape') {
+          e.preventDefault(); if (inField && e.target.blur) e.target.blur();
+          // the same Esc that released the mouse already opened the menu: don't close it again straight away
+          if (this.menuOpen && performance.now() - (this.menuOpenedAt || 0) < 400) return;
+          if (this.heroOpen) return;
+          if (!this.mapEl.classList.contains('hidden')) this.toggleMap(false); else if (!this.panel.classList.contains('hidden')) this.closePanel(); else this.toggleMenu(undefined, true); return;
+        }
+        if (inField) return;
         if (e.code === 'Tab') e.preventDefault();
         if (this.menuOpen) return;
         if (!E.keys[e.code]) E.pressed[e.code] = true; E.keys[e.code] = true;
-        if (e.code === 'KeyM') { this.toggleMap(); } if (e.code === 'KeyE') this.interact(); if (e.code === 'KeyF') E.pressed.attack = true; if (e.code === 'KeyN') { E.tod = (E.tod + 3) % 24; this.toast('The hours pass…'); }
+        if (e.code === 'KeyM') { this.toggleMap(); } if (e.code === 'KeyE') { if (!this.panel.classList.contains('hidden')) this.closePanel(); else this.interact(); } if (e.code === 'KeyF') E.pressed.attack = true; if (e.code === 'KeyR' && this.near && this.near.kind === 'building' && !E.cave) { if (!this.panel.classList.contains('hidden')) this.closePanel(); else this.showBuilding(this.near); } if (e.code === 'KeyN') { E.tod = (E.tod + 3) % 24; this.toast('The hours pass…'); }
         if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); E.audio && E.audio.resume();
       });
       E.on(window, 'keyup', (e) => { E.keys[e.code] = false; });
@@ -50,7 +57,7 @@
       E.on(E.canvas, 'mousedown', (e) => { E.audio && E.audio.resume(); if (document.pointerLockElement !== E.canvas) { E.canvas.requestPointerLock && E.canvas.requestPointerLock(); this.wantLock = true; return; } if (e.button === 0) E.pressed.attack = true; });
       E.on(document, 'mousemove', (e) => { if (document.pointerLockElement === E.canvas) { E.mouse.dx += e.movementX || 0; E.mouse.dy += e.movementY || 0; } });
       E.on(E.canvas, 'wheel', (e) => { E.mouse.wheel += e.deltaY; e.preventDefault(); }, { passive: false });
-      E.on(document, 'pointerlockchange', () => { const locked = document.pointerLockElement === E.canvas; this.clickEl.classList.toggle('hidden', locked); if (!locked && this.wasLocked && !this.menuOpen && this.mapEl.classList.contains('hidden') && this.panel.classList.contains('hidden') && !E.cave_transition) this.toggleMenu(true); this.wasLocked = locked; });
+      E.on(document, 'pointerlockchange', () => { const locked = document.pointerLockElement === E.canvas; this.clickEl.classList.toggle('hidden', locked); if (!locked && this.wasLocked && !this.menuOpen && performance.now() - (this.menuClosedAt || 0) > 600 && this.mapEl.classList.contains('hidden') && this.panel.classList.contains('hidden') && !E.cave_transition) this.toggleMenu(true); this.wasLocked = locked; });
       E.on(E.canvas, 'contextmenu', (e) => e.preventDefault());
     }
     blocking() { return this.menuOpen || !this.mapEl.classList.contains('hidden'); }
@@ -75,6 +82,7 @@
     }
     drawMini() {
       const E = this.E, G = E.G, p = E.player.pos, c = this.mctx; const S = 220; c.save(); c.clearRect(0, 0, S, S); c.beginPath(); c.arc(S / 2, S / 2, S / 2 - 2, 0, 6.283); c.clip();
+      if (E.cave && E.cave.drawMini) { E.cave.drawMini(c, S, p); c.restore(); c.save(); c.translate(S / 2, S / 2); c.rotate(-E.player.yaw + Math.PI); this.arrow(c); c.restore(); return; }
       if (E.cave) { c.fillStyle = '#100c09'; c.fillRect(0, 0, S, S); const cv = E.cave; const sc = S / 70; c.translate(S / 2, S / 2); c.scale(sc, sc); c.translate(-p.x, -p.z); c.fillStyle = '#5a4a3a'; for (let j = 0; j < cv.N; j++) for (let i = 0; i < cv.N; i++) if (!cv.grid[j * cv.N + i]) c.fillRect(i * cv.S, j * cv.S, cv.S + 0.1, cv.S + 0.1); c.restore(); c.save(); c.translate(S / 2, S / 2); c.rotate(-E.player.yaw + Math.PI); this.arrow(c); c.restore(); return; }
       const span = 900; const img = this.mapImage; const kx = img.width / G.sizeX, kz = img.height / G.sizeZ; const sc = S / span;
       c.fillStyle = '#3c5a63'; c.fillRect(0, 0, S, S); c.translate(S / 2, S / 2); c.scale(sc, sc); c.translate(-p.x, -p.z); c.imageSmoothingEnabled = true; c.drawImage(img, 0, 0, img.width, img.height, 0, 0, G.sizeX, G.sizeZ);
@@ -87,7 +95,7 @@
     }
     arrow(c) { c.fillStyle = '#f4d36b'; c.strokeStyle = '#2a1d10'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, -10); c.lineTo(7, 8); c.lineTo(0, 4); c.lineTo(-7, 8); c.closePath(); c.fill(); c.stroke(); }
     toggleMap(show) {
-      const E = this.E; const on = show === undefined ? this.mapEl.classList.contains('hidden') : show; if (E.cave && on) { this.toast('No map works down here. Find the way out!'); return; }
+      const E = this.E; const on = show === undefined ? this.mapEl.classList.contains('hidden') : show; if (E.cave && on) { this.toast(E.cave.mapMsg || 'No map works down here. Find the way out!'); return; }
       this.mapEl.classList.toggle('hidden', !on); if (on) { this.unlock(); this.drawMap(); } else if (!this.menuOpen) this.relock();
     }
     relock() { const c = this.E.canvas; if (document.pointerLockElement !== c && c.requestPointerLock) { try { const r = c.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* needs a click */ } } }
@@ -110,7 +118,7 @@
     // ---------- notifications ----------
     toast(msg, ms = 3500) { const t = el('div', 'x-toast', esc(msg)); this.toasts.appendChild(t); setTimeout(() => t.classList.add('out'), ms); setTimeout(() => t.remove(), ms + 600); while (this.toasts.children.length > 4) this.toasts.firstChild.remove(); }
     reveal(name, kind) { this.loc.querySelector('.x-loc-name').textContent = name; this.loc.querySelector('.x-loc-kind').textContent = kind || ''; this.loc.classList.remove('show'); void this.loc.offsetWidth; this.loc.classList.add('show'); this.locT = 5; }
-    hint(k) { this._hints = this._hints || {}; if (this._hints[k]) return; this._hints[k] = 1; if (k === 'glide') this.toast('Gliding! Press Space again to fold your glider.'); }
+    hint(k) { this._hints = this._hints || {}; if (this._hints[k]) return; this._hints[k] = 1; if (k === 'glide') this.toast('Gliding! Press Space again to fold your glider.'); if (k === 'swim') this.toast('Swimming. Hold Ctrl (or C) to dive under, Space to come up.'); if (k === 'dive') this.toast('Diving! Watch your breath on the stamina wheel.'); }
     // ---------- discovery ----------
     checkPlaces() {
       const E = this.E, G = E.G, p = E.player.pos; if (E.cave) return; let inTown = null;
@@ -131,10 +139,14 @@
       for (const it of list) { const d = Math.hypot(it.x - p.x, it.z - p.z); if (d > it.r + 1.5) continue; if (!E.cave && Math.abs((it.y || p.y) - p.y) > 12) continue; if (!best || d - it.r < best.d) best = { it, d: d - it.r }; }
       return best && best.it;
     }
-    promptText(it) { if (!it) return null; switch (it.kind) { case 'building': return 'Visit ' + (it.obj.name || it.typeName); case 'poi': return 'Read: ' + it.name; case 'cave': return 'Enter ' + it.name; case 'chest': return E_open(this.E) ? 'Search the chest' : 'Open the chest'; case 'exit': return 'Leave the cave'; case 'landmark': return it.lm.type === 'treasure' ? (it.lm.opened ? 'Empty chest' : 'Open the chest') : it.lm.type === 'dungeon' ? 'Examine ' + it.name : it.lm.type === 'portal' ? 'Step through the portal' : 'Examine ' + it.name; } return it.name; }
+    promptText(it) { if (!it) return null; switch (it.kind) { case 'building': return X.canEnter && X.canEnter(it.obj) ? X.doorPrompt(this.E, it) : 'Visit ' + (it.obj.name || it.typeName); case 'npc': return 'Talk to ' + it.name; case 'item': return 'Look at ' + it.name; case 'stairs': return (it.dir > 0 ? 'Go up to ' : 'Go down to ') + it.name; case 'furn': return it.type === 'chest' ? 'Search the chest' : it.type === 'bookshelf' ? 'Browse the books' : 'Sleep until morning'; case 'poi': return 'Read: ' + it.name; case 'cave': return 'Enter ' + it.name; case 'chest': return E_open(this.E) ? 'Search the chest' : 'Open the chest'; case 'exit': return it.name || 'Leave the cave'; case 'landmark': return it.lm.type === 'treasure' ? (it.lm.opened ? 'Empty chest' : 'Open the chest') : it.lm.type === 'dungeon' ? 'Examine ' + it.name : it.lm.type === 'portal' ? 'Step through the portal' : 'Examine ' + it.name; } return it.name; }
     interact() {
       const E = this.E; const it = this.near; if (!it || this.menuOpen) return; E.player.shot('Interact');
-      if (it.kind === 'building') this.showBuilding(it);
+      if (it.kind === 'building') { if (X.canEnter && X.canEnter(it.obj)) X.knock(E, it); else this.showBuilding(it); }
+      else if (it.kind === 'npc') X.talkTo(E, it);
+      else if (it.kind === 'item') this.showNote(it.name, 'Item · ' + E.cave.info.name, (it.o.description || 'Nothing remarkable about it.') + (it.o.value ? '\n\nValue: ' + it.o.value : '') + (it.o.notes && E.dm ? '\n\nDM notes: ' + it.o.notes : ''), it.o.hidden);
+      else if (it.kind === 'stairs') E.cave.changeFloor(it);
+      else if (it.kind === 'furn') X.useFurniture(E, it);
       else if (it.kind === 'poi') this.showNote(it.name, (MA.POIS[it.obj.type] || {}).name || 'Point of interest', it.obj.notes || 'Nothing more is written here.', it.obj.hidden);
       else if (it.kind === 'cave') X.enterCave(E, it.cave);
       else if (it.kind === 'exit') X.exitCave(E);
@@ -153,27 +165,35 @@
     openPanel(html) { this.panel.innerHTML = `<button class="x-p-close" title="Close (Esc)">×</button>${html}<div class="x-p-foot">Press <kbd>E</kbd> or <kbd>Esc</kbd> to close</div>`; this.panel.classList.remove('hidden'); this.panel.querySelector('.x-p-close').onclick = () => this.closePanel(); this.panelAt = this.E.player.pos.clone(); }
     closePanel() { this.panel.classList.add('hidden'); }
     // ---------- menu ----------
-    toggleMenu(show) {
-      const E = this.E; const on = show === undefined ? !this.menuOpen : show; this.menuOpen = on; this.menu.classList.toggle('hidden', !on); E.paused = on; if (!on) { this.relock(); return; } this.unlock(); E.keys = {};
+    toggleMenu(show, byKey) {
+      const E = this.E; const on = show === undefined ? !this.menuOpen : show; this.menuOpen = on; this.menu.classList.toggle('hidden', !on); E.paused = on;
+      // closing with Esc: the browser would treat that same key as 'release the mouse' and bounce us back into the menu, so wait for a click instead
+      if (!on) { this.menuClosedAt = performance.now(); if (!byKey) this.relock(); return; } this.menuOpenedAt = performance.now(); this.unlock(); E.keys = {};
       const s = E.settings; const hh = Math.floor(E.tod), mm = Math.floor((E.tod % 1) * 60);
       this.menu.innerHTML = `<div class="x-menu-card"><h2>${icon('compass')} Paused</h2><p class="x-sub">${esc(E.world.name)} · ${esc(E.player.hero.name)}${this.heroName ? ' ' + esc(this.heroName) : ''}</p>
         <div class="x-menu-btns"><button class="x-btn gold" data-a="resume">Resume</button><button class="x-btn" data-a="map">World map</button><button class="x-btn" data-a="hero">Change hero</button><button class="x-btn" data-a="exit">Return to Map Builder</button></div>
         <div class="x-set"><h3>Settings</h3>
           <label>Graphics<select data-s="quality">${Object.entries(X.QUALITY).map(([k, v]) => `<option value="${k}" ${k === s.quality ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
+          <label>Building style<select data-s="buildPack"><option value="classic" ${s.buildPack !== 'village' ? 'selected' : ''}>Classic (KayKit + handmade)</option><option value="village" ${s.buildPack === 'village' ? 'selected' : ''}>Medieval Village (Quaternius)</option></select></label>
+          <button class="x-btn x-apply-pack hidden" data-a="reload">Rebuild the world with this style</button>
           <label><input type="checkbox" data-s="autoQuality" ${s.autoQuality ? 'checked' : ''}> Lower graphics automatically if it gets slow</label>
           <label>Time of day <span>${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}</span><input type="range" min="0" max="23.9" step="0.1" value="${E.tod}" data-s="tod"></label>
           <label>Day length <span>${s.dayLength} min</span><input type="range" min="4" max="120" step="2" value="${s.dayLength}" data-s="dayLength"></label>
+          <label>Move speed <span>${(s.moveSpeed || 1).toFixed(2).replace(/0$/, '')}×</span><input type="range" min="0.5" max="4" step="0.25" value="${s.moveSpeed || 1}" data-s="moveSpeed"></label>
+          <label><input type="checkbox" data-s="noclip" ${E.player && E.player.noclip ? 'checked' : ''}> Fly mode / no-clip (G)</label>
           <label>Mouse sensitivity<input type="range" min="0.3" max="3" step="0.1" value="${s.sens}" data-s="sens"></label>
           <label>Field of view <span>${s.fov}°</span><input type="range" min="45" max="90" step="1" value="${s.fov}" data-s="fov"></label>
           <label>Volume<input type="range" min="0" max="1" step="0.05" value="${s.volume}" data-s="volume"></label>
           <label><input type="checkbox" data-s="invertY" ${s.invertY ? 'checked' : ''}> Invert mouse Y</label>
           <label><input type="checkbox" data-s="showFps" ${s.showFps ? 'checked' : ''}> Show frame rate</label>
         </div>
-        <div class="x-controls"><h3>Controls</h3><div><b>W A S D</b> move</div><div><b>Shift</b> sprint (uses stamina)</div><div><b>Ctrl</b> walk</div><div><b>Space</b> jump · in the air: open glider</div><div><b>Mouse</b> look · <b>Wheel</b> zoom</div><div><b>Left click / F</b> attack or cast</div><div><b>Q</b> roll</div><div><b>E</b> talk, read, enter, open</div><div><b>M</b> map & fast travel</div><div><b>V</b> first / third person</div><div><b>N</b> skip 3 hours</div><div><b>1 2 3</b> cheer · sit · wave</div></div></div>`;
-      this.menu.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { const a = b.dataset.a; if (a === 'resume') this.toggleMenu(false); else if (a === 'map') { this.toggleMenu(false); this.toggleMap(true); } else if (a === 'exit') X.close(); else if (a === 'hero') this.heroPicker(true); }));
+        <div class="x-controls"><h3>Controls</h3><div><b>W A S D</b> move</div><div><b>Shift</b> sprint (uses stamina)</div><div><b>Ctrl</b> walk</div><div><b>Space</b> jump · in the air: open glider</div><div><b>Mouse</b> look · <b>Wheel</b> zoom</div><div><b>Left click / F</b> attack or cast</div><div><b>Q</b> roll</div><div><b>E</b> knock / enter / talk · <b>R</b> building details</div><div><b>Ctrl</b> / <b>C</b> in water: dive</div><div><b>G</b> fly mode (no-clip) · <b>Space</b>/<b>Ctrl</b> up/down</div><div><b>E</b> talk, read, enter, open</div><div><b>M</b> map & fast travel</div><div><b>V</b> first / third person</div><div><b>N</b> skip 3 hours</div><div><b>1 2 3</b> cheer · sit · wave</div></div></div>`;
+      this.menu.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { const a = b.dataset.a; if (a === 'resume') this.toggleMenu(false); else if (a === 'map') { this.toggleMenu(false); this.toggleMap(true); } else if (a === 'exit') X.close(); else if (a === 'hero') this.heroPicker(true); else if (a === 'reload') X.reload(); }));
       this.menu.querySelectorAll('[data-s]').forEach((inp) => inp.addEventListener('input', () => { const k = inp.dataset.s; const v = inp.type === 'checkbox' ? inp.checked : inp.tagName === 'SELECT' ? inp.value : parseFloat(inp.value);
         if (k === 'tod') { E.tod = v; E.updateSky(0); const lab = inp.parentNode.querySelector('span'); lab.textContent = String(Math.floor(v)).padStart(2, '0') + ':' + String(Math.floor((v % 1) * 60)).padStart(2, '0'); E.renderer.render(E.scene, E.camera); return; }
-        s[k] = v; E.saveSettings(); if (k === 'quality') E.setQuality(v); if (k === 'fov') { E.camera.fov = v; E.camera.updateProjectionMatrix(); } if (k === 'volume') E.audio && E.audio.setVolume(v); if (k === 'showFps') this.fpsEl.classList.toggle('hidden', !v); const lab = inp.parentNode.querySelector('span'); if (lab && k === 'dayLength') lab.textContent = v + ' min'; if (lab && k === 'fov') lab.textContent = v + '°'; }));
+        if (k === 'buildPack') { s[k] = v; E.saveSettings(); const b = this.menu.querySelector('.x-apply-pack'); if (b) b.classList.toggle('hidden', (v === 'village') === !!E.village); return; }
+        if (k === 'noclip') { if (E.player) { E.player.noclip = v; E.player.vel.set(0, 0, 0); } return; }
+        s[k] = v; E.saveSettings(); if (lab0(inp) && k === 'moveSpeed') lab0(inp).textContent = v + '×'; if (k === 'quality') E.setQuality(v); if (k === 'fov') { E.camera.fov = v; E.camera.updateProjectionMatrix(); } if (k === 'volume') E.audio && E.audio.setVolume(v); if (k === 'showFps') this.fpsEl.classList.toggle('hidden', !v); const lab = inp.parentNode.querySelector('span'); if (lab && k === 'dayLength') lab.textContent = v + ' min'; if (lab && k === 'fov') lab.textContent = v + '°'; }));
     }
     // ---------- hero picker (also used at the start) ----------
     heroPicker(fromMenu) {
@@ -215,7 +235,7 @@
       if (this.locT > 0) { this.locT -= dt; if (this.locT <= 0) this.loc.classList.remove('show'); }
       this._chk = (this._chk || 0) - dt; if (this._chk <= 0) { this._chk = 0.4; this.checkPlaces(); try { if (!E.cave) localStorage.setItem('ma:explore:pos:' + E.world.id, JSON.stringify({ x: p.x, z: p.z, yaw: E.player.yaw })); } catch (e) { /* ignore */ } }
       // interaction prompt
-      this.near = this.nearest(); const txt = this.promptText(this.near); this.prompt.classList.toggle('hidden', !txt || this.blocking()); if (txt) this.prompt.querySelector('span').textContent = txt;
+      this.near = this.nearest(); const txt = this.promptText(this.near); this.prompt.classList.toggle('hidden', !txt || this.blocking()); if (txt) this.prompt.querySelector('span').textContent = txt; this.prompt.querySelector('.x-prompt-alt').classList.toggle('hidden', !(this.near && this.near.kind === 'building' && X.canEnter && X.canEnter(this.near.obj)));
       if (!this.panel.classList.contains('hidden') && this.panelAt && this.panelAt.distanceTo(p) > 8) this.closePanel();
       if (E.settings.showFps) this.fpsEl.textContent = Math.round(E.fps) + ' fps · ' + E.quality.name;
       this.underEl.classList.toggle('on', !!E.underwater && !E.cave);
@@ -225,6 +245,7 @@
   X.HUD = HUD;
 
   // ---------- caves: enter / leave ----------
+  function lab0(inp) { return inp.parentNode.querySelector('span'); }
   X.enterCave = async function (E, c) {
     if (E.caveBusy) return; E.caveBusy = true; E.cave_transition = true; await E.hud.fade(true);
     E.returnFrom = { x: c.x + Math.sin(c.yaw) * 6, z: c.z + Math.cos(c.yaw) * 6, yaw: c.yaw };
@@ -237,6 +258,6 @@
     if (E.caveBusy || !E.cave) return; E.caveBusy = true; E.cave_transition = true; await E.hud.fade(true); const cave = E.cave; E.cave = null;
     E.scene.add(E.player.model); E.scene.add(E.player.glider); E.scene.add(E.fx.points); E.scene.add(E.fx.smoke); cave.dispose();
     const r = E.returnFrom; E.player.teleport(r.x, r.z, r.yaw); E.camera.far = E.quality.far; E.camera.updateProjectionMatrix(); E.terrain.update(E.camera.position, true); E.veg.update(E.player.pos, true);
-    await new Promise((res) => setTimeout(res, 120)); await E.hud.fade(false); E.cave_transition = false; E.caveBusy = false; E.hud.toast('You blink in the daylight.');
+    await new Promise((res) => setTimeout(res, 120)); await E.hud.fade(false); E.cave_transition = false; E.caveBusy = false; E.hud.toast(cave.exitMsg || 'You blink in the daylight.');
   };
 })(window.MA = window.MA || {});

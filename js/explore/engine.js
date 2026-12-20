@@ -23,7 +23,7 @@
     constructor(host, world, opts) {
       this.host = host; this.world = world; this.opts = opts || {}; this.THREE = window.THREE; this.dm = this.opts.dm !== false;
       const saved = (() => { try { return JSON.parse(localStorage.getItem('ma:explore:settings') || '{}'); } catch (e) { return {}; } })();
-      this.settings = Object.assign({ quality: 'medium', sens: 1, invertY: false, fov: 62, showFps: false, dayLength: 24, volume: 0.6, autoQuality: true }, saved);
+      this.settings = Object.assign({ quality: 'medium', sens: 1, invertY: false, fov: 62, showFps: false, dayLength: 24, volume: 0.6, autoQuality: true, moveSpeed: 1, buildPack: 'classic' }, saved);
       this.quality = Object.assign({}, X.QUALITY[this.settings.quality] || X.QUALITY.medium);
       this.uTime = { value: 0 }; this.time = 0; this.tod = 9.5; this.paused = false; this.disposed = false;
       this.keys = {}; this.mouse = { dx: 0, dy: 0, wheel: 0, buttons: 0 }; this.listeners = [];
@@ -46,6 +46,7 @@
       progress(0.03, 'Unpacking models');
       const [kit, anims] = await Promise.all([X.parseGLB(THREE, 'kit'), X.parseGLB(THREE, 'anims')]);
       this.kit = {}; for (const c of kit.scene.children) this.kit[c.name] = c; this.anims = anims.animations;
+      this.village = null; if (this.settings.buildPack === 'village' && X.ASSETS.village && X.Village) { try { this.village = new X.Village(this, await X.parseGLB(THREE, 'village')); } catch (e) { console.warn('Medieval Village pack failed to load', e); } }
       let atlas = null; kit.scene.traverse((m) => { if (m.isMesh && m.material && m.material.map && !atlas) atlas = m.material.map; });
       this.mats = {
         vcol: new THREE.MeshLambertMaterial({ vertexColors: true }),
@@ -64,7 +65,7 @@
       progress(0.78, 'Laying roads'); this.roads = X.buildRoads(this); await this.tick();
       progress(0.8, 'Planting forests'); this.veg = new X.Vegetation(this); await this.tick();
       progress(0.84, 'Raising towns and castles'); this.towns = new X.Towns(this); await this.tick();
-      progress(0.9, 'Growing grass'); this.grass = new X.Grass(this); this.fx = new X.Particles(this); await this.tick();
+      progress(0.9, 'Growing grass'); this.grass = new X.Grass(this); this.fx = new X.Particles(this); this.aqua = X.Aquatic ? new X.Aquatic(this) : null; await this.tick();
       this.setupLightPool(); this.setupClouds();
       progress(0.94, 'Summoning your hero');
       this.player = new X.Player(this); await this.player.load(this.opts.hero || 'Knight');
@@ -124,7 +125,7 @@
       this.stars.material.opacity = night * 0.95; this.sky.material.uniforms.uNight.value = night; this.stars.position.copy(this.camera.position);
       this.moon.position.set(this.camera.position.x - sunDir.x * 28000, this.camera.position.y - sunDir.y * 28000 + 2000, this.camera.position.z - sunDir.z * 28000); this.moon.visible = night > 0.2;
       this.sky.position.copy(this.camera.position);
-      this.mats.glow.emissiveIntensity = night * 1.6; if (this.cloudMat) { this.cloudMat.color.copy(new THREE.Color('#ffffff').lerp(new THREE.Color('#3a4060'), night)); this.cloudMat.emissive.copy(S.horizon); this.cloudMat.emissiveIntensity = 0.15 + 0.2 * (1 - night); }
+      this.mats.glow.emissiveIntensity = night * 1.6; if (this.village) this.village.setNight(night); if (this.cloudMat) { this.cloudMat.color.copy(new THREE.Color('#ffffff').lerp(new THREE.Color('#3a4060'), night)); this.cloudMat.emissive.copy(S.horizon); this.cloudMat.emissiveIntensity = 0.15 + 0.2 * (1 - night); }
       for (const m of this.waterMats || []) { const u = m.uniforms; u.sunDir.value.copy(lightDir); u.sunCol.value.copy(this.sun.color); u.skyCol.value.copy(S.horizon); u.zenCol.value.copy(S.zenith); u.night.value = night; u.fogColor.value.copy(this.scene.fog.color); u.fogNear.value = this.scene.fog.near; u.fogFar.value = this.scene.fog.far; }
       this.renderer.toneMappingExposure = 0.9 + S.light * 0.2 + night * 0.25;
     }
@@ -155,6 +156,8 @@
       this.terrain.update(cp, false); this.veg.update(p, false); this.grass.update(p); this.towns.update(p); this.fx.update(dt); this.updateLights();
       if (this.clouds) this.clouds.position.x = (this.time * 6) % 4000;
       this.underwater = cp.y < this.G.waterAt(cp.x, cp.z) - 0.1;
+      if (this.underwater !== this._uw) { this._uw = this.underwater; const f = this.scene.fog; if (this.underwater) { this._fogNF = [f.near, f.far]; f.near = 0.5; f.far = 42; } else if (this._fogNF) { f.near = this._fogNF[0]; f.far = this._fogNF[1]; } }
+      if (this.aqua) this.aqua.update(dt, p);
       this.hud.frame(dt); this.audio.update(dt);
       this.renderer.render(this.scene, this.camera);
       this.mouse.dx = this.mouse.dy = this.mouse.wheel = 0;
@@ -164,7 +167,7 @@
       this.disposed = true; cancelAnimationFrame(this.raf); for (const [t, e, f, o] of this.listeners) t.removeEventListener(e, f, o);
       try { this.audio && this.audio.dispose(); } catch (e) { /* ignore */ }
       try { if (this.cave) this.cave.dispose(); this.terrain.dispose(); this.veg.dispose(); this.grass.dispose(); } catch (e) { console.warn(e); }
-      this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); for (const k in this.mats) this.mats[k].dispose(); this.detailTex.dispose();
+      this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); for (const k in this.mats) this.mats[k].dispose(); if (this.village) for (const k in this.village.mats) this.village.mats[k].dispose(); this.detailTex.dispose();
       this.renderer.dispose(); this.renderer.forceContextLoss && this.renderer.forceContextLoss(); this.canvas.remove();
     }
   }
@@ -199,7 +202,9 @@
       if (q > 0) for (const fo of T.fountains) { if (Math.hypot(fo.x - p.x, fo.z - p.z) > 70) continue; if (Math.random() < dt * 30 * q) { const a = Math.random() * 6.28; this.emit(this.p, { x: fo.x, y: fo.y, z: fo.z, vx: Math.cos(a) * 1.2, vy: 2.5 + Math.random(), vz: Math.sin(a) * 1.2, life: 1.0, r: 0.45, g: 0.6, b: 0.75, s: 0.25, grav: 9 }); } }
       for (const pt of T.portals) { if (Math.hypot(pt.x - p.x, pt.z - p.z) > 150) continue; if (Math.random() < dt * 60 * q) { const a = Math.random() * 6.28, rr = Math.random() * 3; this.emit(this.p, { x: pt.x + Math.cos(a) * rr, y: pt.y + Math.sin(a) * rr, z: pt.z, vx: -Math.sin(a) * 1.5, vy: Math.cos(a) * 1.5, vz: (Math.random() - 0.5) * 0.4, life: 1.4, r: 0.55, g: 0.35, b: 1, s: 0.6, grav: 0 }); } }
       if (E.night > 0.6 && q > 0) { for (let i = 0; i < 2; i++) if (Math.random() < dt * 8 * q) { const a = Math.random() * 6.28, rr = 5 + Math.random() * 30; const x = p.x + Math.cos(a) * rr, z = p.z + Math.sin(a) * rr; const y = E.G.heightAt(x, z); if (y > E.G.waterAt(x, z)) this.emit(this.p, { x, y: y + 0.5 + Math.random() * 2, z, vx: (Math.random() - 0.5) * 0.6, vy: (Math.random() - 0.5) * 0.3, vz: (Math.random() - 0.5) * 0.6, life: 3 + Math.random() * 2, r: 0.75, g: 1, b: 0.35, s: 0.18, grav: 0, blink: true }); } }
-      for (const w of E.G.rivers) for (const fi of w.falls) { const pt = w.pts[fi]; if (Math.abs(pt.x - p.x) > 220 || Math.abs(pt.z - p.z) > 220) continue; if (Math.random() < dt * 25 * q) this.emit(this.sp, { x: pt.x + (Math.random() - 0.5) * pt.w, y: pt.y + 0.3, z: pt.z + (Math.random() - 0.5) * pt.w, vx: (Math.random() - 0.5), vy: 1.2 + Math.random(), vz: (Math.random() - 0.5), life: 2.2, r: 0.95, g: 0.97, b: 1, s: 3 + Math.random() * 2, grow: 2 }); }
+      for (const w of E.G.rivers) for (const f of w.fallInfo || []) { const pt = w.pts[f.i]; if (Math.abs(pt.x - p.x) > 260 || Math.abs(pt.z - p.z) > 260) continue; const H = f.top - f.bot;
+        if (Math.random() < dt * (18 + H * 2) * q) this.emit(this.sp, { x: pt.x + (Math.random() - 0.5) * pt.w, y: f.bot + 0.3, z: pt.z + (Math.random() - 0.5) * pt.w, vx: (Math.random() - 0.5) * 2, vy: 1.2 + Math.random() * (1 + H * 0.12), vz: (Math.random() - 0.5) * 2, life: 2.4, r: 0.95, g: 0.97, b: 1, s: 3 + Math.random() * 2 + H * 0.25, grow: 2 + H * 0.1 });
+        if (Math.random() < dt * 30 * q) this.emit(this.p, { x: pt.x + (Math.random() - 0.5) * pt.w * 0.9, y: f.top - Math.random() * H * 0.3, z: pt.z + (Math.random() - 0.5) * pt.w * 0.9, vx: (Math.random() - 0.5) * 1.5, vy: -1 - Math.random() * 2, vz: (Math.random() - 0.5) * 1.5, life: 0.6 + H * 0.03, r: 0.6, g: 0.7, b: 0.8, s: 0.5, grav: 9 }); }
       // spell bolts
       this.lights = [];
       for (let i = this.bolts.length - 1; i >= 0; i--) { const b = this.bolts[i]; b.life -= dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.vy -= 2 * dt; const c = new this.THREE.Color(b.color); for (let k = 0; k < 3; k++) this.emit(this.p, { x: b.x, y: b.y, z: b.z, vx: (Math.random() - 0.5), vy: (Math.random() - 0.5), vz: (Math.random() - 0.5), life: 0.35, r: c.r, g: c.g, b: c.b, s: 0.9, grav: 0 }); this.lights.push({ x: b.x, y: b.y, z: b.z, color: b.color, intensity: 2.5, range: 18 });
@@ -238,6 +243,7 @@
     step() { const c = this.ctx, t = c.currentTime; const s = c.createBufferSource(); s.buffer = this.wind.g.context.createBuffer(1, 2205, 44100); const d = s.buffer.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3); const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = this.E.player.onRoad ? 1400 : 700; const g = c.createGain(); g.gain.value = 0.08; s.connect(f); f.connect(g); g.connect(this.master); s.start(t); }
     boom() { if (!this.ok) return; const c = this.ctx, t = c.currentTime; const o = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.4); g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5); o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.5); }
     swish() { if (!this.ok) return; const c = this.ctx, t = c.currentTime; const s = c.createBufferSource(); s.buffer = c.createBuffer(1, 8820, 44100); const d = s.buffer.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / d.length); const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(600, t); f.frequency.linearRampToValueAtTime(2600, t + 0.2); const g = c.createGain(); g.gain.value = 0.12; s.connect(f); f.connect(g); g.connect(this.master); s.start(t); }
+    knock() { if (!this.ok) return; const c = this.ctx, t = c.currentTime; for (let i = 0; i < 3; i++) { const s = t + i * 0.22; const o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(180, s); o.frequency.exponentialRampToValueAtTime(70, s + 0.08); g.gain.setValueAtTime(0.25, s); g.gain.exponentialRampToValueAtTime(0.001, s + 0.12); o.connect(g); g.connect(this.master); o.start(s); o.stop(s + 0.14); } }
     chime() { if (!this.ok) return; const c = this.ctx, t = c.currentTime; [660, 880, 1320].forEach((fq, i) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = fq; g.gain.setValueAtTime(0, t + i * 0.12); g.gain.linearRampToValueAtTime(0.06, t + i * 0.12 + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.12 + 1.2); o.connect(g); g.connect(this.master); o.start(t + i * 0.12); o.stop(t + i * 0.12 + 1.3); }); }
     dispose() { if (this.ctx) this.ctx.close(); }
   }

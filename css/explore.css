@@ -133,3 +133,6 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
 .x-controls div { font-size: 14px; color: #e3d4b0; }
 .x-controls b { font-family: 'Cinzel', serif; color: #f4d36b; font-size: 12px; }
 @media (max-width: 900px) { .x-heroes { grid-template-columns: repeat(3, 1fr); } .x-select-row { grid-template-columns: 1fr; } .x-menu-card { grid-template-columns: 1fr; } .x-map-side { display: none; } }
+
+.x-prompt-alt { font-style: normal; display: flex; gap: 6px; align-items: center; margin-left: 8px; padding-left: 12px; border-left: 1px solid rgba(201, 162, 74, 0.4); font-size: 15px; opacity: 0.85; }
+.x-prompt-alt.hidden { display: none; }
