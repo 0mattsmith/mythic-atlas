@@ -143,6 +143,7 @@
     const hAt = G.heightAt = (x, z) => { let u = x / SP, v = z / SP; if (u < 0) u = 0; if (v < 0) v = 0; if (u > NX - 1.001) u = NX - 1.001; if (v > NZ - 1.001) v = NZ - 1.001; const i0 = u | 0, j0 = v | 0, fx = u - i0, fz = v - j0, k = j0 * NX + i0; const a = h[k] + (h[k + 1] - h[k]) * fx, b = h[k + NX] + (h[k + NX + 1] - h[k + NX]) * fx; return a + (b - a) * fz; };
     G.waterAt = (x, z) => { const i = Math.round(x / SP), j = Math.round(z / SP); if (i < 0 || j < 0 || i >= NX || j >= NZ) return 0; const k = j * NX + i; const w = wl[k]; return h[k] < 0 ? Math.max(w, 0) : w; };
     G.sampleIndex = (x, z) => { const i = U.clamp(Math.round(x / SP), 0, NX - 1), j = U.clamp(Math.round(z / SP), 0, NZ - 1); return j * NX + i; };
+    G.biomeAt = (x, z) => biome[G.sampleIndex(x, z)];
     G.slopeAt = (x, z) => { const d = SP; const gx = (hAt(x + d, z) - hAt(x - d, z)) / (2 * d), gz = (hAt(x, z + d) - hAt(x, z - d)) / (2 * d); return Math.sqrt(gx * gx + gz * gz); };
     for (const vo of G.volcanoes) vo.y = hAt(vo.x, vo.z);
     // visit samples within radius of a segment
@@ -170,11 +171,13 @@
       const scale = U.clamp(nearest * 0.48 / (Math.hypot(Wm, Hm) / 2), 0.45, 1);
       Wm *= scale; Hm *= scale;
       // rotation: ports turn their harbour toward the real sea; others keep north up
-      let rot = 0; const waterPolys = (town.polys || []).filter((p) => p.kind === 'water');
+      let rot = 0; const waterPolys = (town.polys || []).filter((p) => p.kind === 'water'); let link = null;
+      // a harbour or shore drawn in the town plan: turn it to face the nearest real sea or lake and remember that water's level
       if (waterPolys.length) {
         let sx = 0, sy = 0, n = 0; for (const p of waterPolys) for (const q of p.points) { sx += q[0]; sy += q[1]; n++; } const wa = Math.atan2(sy / n - town.H / 2, sx / n - town.W / 2);
-        let best = null; for (let a = 0; a < 16; a++) { const ang = a / 16 * Math.PI * 2; let depth = 0; for (let rr = 0.15; rr <= 0.7; rr += 0.05) depth += Math.min(0, hAt(cx + Math.cos(ang) * Math.max(Wm, Hm) * rr, cz + Math.sin(ang) * Math.max(Wm, Hm) * rr)); if (!best || depth < best.d) best = { d: depth, a: ang }; }
-        if (best && best.d < -2) rot = best.a - wa;
+        const R0 = Math.max(Wm, Hm) / 2; const wetAt = (x, z) => { const i = Math.round(x / SP), j = Math.round(z / SP); if (i < 0 || j < 0 || i >= NX || j >= NZ) return 0; const k = j * NX + i; if (h[k] < -0.3) return { level: 0 }; if (wl[k] > h[k] + 0.3) return { level: wl[k] }; return null; };
+        for (let a = 0; a < 32; a++) { const ang = a / 32 * Math.PI * 2; for (let rr = 0.2 * R0; rr <= 3 * R0; rr += SP) { const w0 = wetAt(cx + Math.cos(ang) * rr, cz + Math.sin(ang) * rr); if (w0) { if (!link || rr < link.d) link = { d: rr, a: ang, level: w0.level }; break; } } }
+        if (link) rot = link.a - wa;
       }
       const cr = Math.cos(rot), sr = Math.sin(rot);
       const toW = (fx, fy) => { const lx = (fx - town.W / 2) * X.FT * scale, lz = (fy - town.H / 2) * X.FT * scale; return [cx + lx * cr - lz * sr, cz + lx * sr + lz * cr]; };
@@ -182,25 +185,40 @@
       const rx = Wm / 2, rz = Hm / 2; const RR = Math.max(rx, rz) * 1.2;
       // platform height
       let sum = 0, cnt = 0; for (let a = 0; a < 40; a++) { const ang = a / 40 * Math.PI * 2; for (const f of [0, 0.3, 0.6]) { const v = hAt(cx + Math.cos(ang) * rx * f, cz + Math.sin(ang) * rz * f); if (v > 0.5) { sum += v; cnt++; } } }
-      const base = Math.max(waterPolys.length ? 2.2 : 1.4, cnt ? sum / cnt : 2);
-      const T0 = { stl, town, generated, cx, cz, Wm, Hm, rot, scale, base, toW, toL, rx, rz };
+      let base = Math.max(waterPolys.length ? 2.2 : 1.4, cnt ? sum / cnt : 2); if (link) base = Math.max(link.level + 1.6, Math.min(base, link.level + 3));
+      // the ground chosen for the town in the editor (grass, sand, snow, mud...) is the ground you walk on
+      const GMAP = { grass: T.grass, meadow: T.plains, snow: T.snow, mud: T.marsh, gravel: T.mountains, sand: T.desert, swamp: T.swamp, paved: 'paved' }; const gK = town.terrain && GMAP[town.terrain] != null ? GMAP[town.terrain] : null;
+      const T0 = { stl, town, generated, cx, cz, Wm, Hm, rot, scale, base, toW, toL, rx, rz, link };
       G.towns.push(T0);
       const i0 = Math.max(0, Math.floor((cx - RR * 1.3) / SP)), i1 = Math.min(NX - 1, Math.ceil((cx + RR * 1.3) / SP)), j0 = Math.max(0, Math.floor((cz - RR * 1.3) / SP)), j1 = Math.min(NZ - 1, Math.ceil((cz + RR * 1.3) / SP));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const k = j * NX + i; const dx = i * SP - cx, dz = j * SP - cz; const lx = dx * cr + dz * sr, lz = -dx * sr + dz * cr; const q = Math.hypot(lx / rx, lz / rz);
         const f = 1 - smooth(0.82, 1.22, q); if (f <= 0) continue; if (h[k] < -1 && q > 0.95) continue;
-        h[k] = h[k] + (base + (h[k] - base) * 0.12 - h[k]) * f; if (q < 1) { mask[k] |= M.TOWN; if (biome[k] === 255 || biome[k] === T.lake) biome[k] = T.grass; }
+        h[k] = h[k] + (base + (h[k] - base) * 0.12 - h[k]) * f; if (q < 1) { mask[k] |= M.TOWN; if (biome[k] === 255 || biome[k] === T.lake) biome[k] = T.grass; if (gK != null && q < 0.92 - U.hash2(i, j, 5) * 0.08) { if (gK === 'paved') mask[k] |= M.PLAZA; else biome[k] = gK; } }
       }
       // harbour / lakes drawn in the town
       for (const p of waterPolys) {
         const wp = p.points.map((q) => toW(q[0], q[1])); let minx = 1e9, minz = 1e9, maxx = -1e9, maxz = -1e9; for (const [x, z] of wp) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }
-        const nearSea = rot !== 0 || hAt((minx + maxx) / 2, (minz + maxz) / 2) < 0; const level = nearSea ? 0 : base - 1.2;
-        for (let j = Math.max(0, Math.floor(minz / SP) - 3); j <= Math.min(NZ - 1, Math.ceil(maxz / SP) + 3); j++) for (let i = Math.max(0, Math.floor(minx / SP) - 3); i <= Math.min(NX - 1, Math.ceil(maxx / SP) + 3); i++) {
-          const k = j * NX + i; const x = i * SP, z = j * SP; const inside = GEO.pointInPoly(x, z, wp); const d = GEO.distToPolyline(x, z, wp, true);
-          if (inside) { h[k] = Math.min(h[k], level - 1 - Math.min(6, d * 0.25)); wl[k] = level; mask[k] = (mask[k] | M.LAKE) & ~M.TOWN; biome[k] = nearSea ? 255 : T.lake; }
-          else if (d < 10) { const t = d / 10; h[k] = Math.min(h[k], level + 0.6 + t * (h[k] - level - 0.6)); }
+        const nearSea = !!link && link.level <= 0.01; const level = link ? link.level : base - 1.2;
+        // linked: sweep the shape out toward the real water so the two join; not linked: a pond that stays inside the town
+        const ux = link ? Math.cos(link.a) : 0, uz = link ? Math.sin(link.a) : 0; const ext = link ? Math.max(10, link.d - Math.max(rx, rz) * 0.5 + 15) : 0;
+        if (link) { minx = Math.min(minx, minx + ux * ext); maxx = Math.max(maxx, maxx + ux * ext); minz = Math.min(minz, minz + uz * ext); maxz = Math.max(maxz, maxz + uz * ext); }
+        const cells = []; const R0 = Math.max(rx, rz);
+        const qOf = (x, z) => { const dx = x - cx, dz = z - cz; return Math.hypot((dx * cr + dz * sr) / rx, (-dx * sr + dz * cr) / rz); };
+        // the harbour keeps to the town (no straight-edged sheet running off the plan); a linked harbour also opens a curving channel to the real water
+        const inShape = (x, z) => { const q = qOf(x, z); if (q <= 1.08 && GEO.pointInPoly(x, z, wp)) return true; if (!link) return false;
+          const dx = x - cx, dz = z - cz; const along = dx * ux + dz * uz, lat = Math.abs(-dx * uz + dz * ux); if (along < R0 * 0.4) return false; const halfW = R0 * (0.45 - 0.15 * U.clamp((along - R0) / Math.max(1, ext), 0, 1)) + nz(x / 40, z / 40) * R0 * 0.08; return lat < halfW && along < R0 * 0.5 + ext + 20; };
+        const B = 9, i0 = Math.max(0, Math.floor(minx / SP) - B), i1 = Math.min(NX - 1, Math.ceil(maxx / SP) + B), j0 = Math.max(0, Math.floor(minz / SP) - B), j1 = Math.min(NZ - 1, Math.ceil(maxz / SP) + B); const bw = i1 - i0 + 1, bh = j1 - j0 + 1;
+        const inF = new Uint8Array(bw * bh); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) inF[(j - j0) * bw + i - i0] = inShape(i * SP, j * SP) ? 1 : 0;
+        // distance (in samples) from the water, for a sloping bank all round
+        const dist = new Int16Array(bw * bh).fill(99); const qd = []; for (let k = 0; k < bw * bh; k++) if (inF[k]) { dist[k] = 0; qd.push(k); }
+        for (let hh = 0; hh < qd.length; hh++) { const c = qd[hh]; const ci = c % bw, cj = (c / bw) | 0; if (dist[c] >= B) continue; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= bw || nj >= bh) continue; const nk = nj * bw + ni; if (dist[nk] > dist[c] + 1) { dist[nk] = dist[c] + 1; qd.push(nk); } } }
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const k = j * NX + i, f = (j - j0) * bw + i - i0; const x = i * SP, z = j * SP;
+          if (inF[f]) { cells.push(k); const dn = Math.min(6, (() => { let m = 0; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ff = f + dj * bw + di; if (ff >= 0 && ff < inF.length && !inF[ff]) m = 1; } return m ? 0.5 : 3; })()); h[k] = Math.min(h[k], level - 0.6 - dn); wl[k] = level; mask[k] = (mask[k] | M.LAKE) & ~M.TOWN; biome[k] = nearSea ? 255 : T.lake; }
+          else if (dist[f] < 99 && !(mask[k] & M.LAKE)) { const dn = dist[f] * SP; h[k] = U.clamp(h[k], level + 0.4 + dn * 0.05, level + 0.8 + dn * 0.28); } // never ends in mid-air or against a cliff
         }
-        T0.water = T0.water || []; T0.water.push({ pts: wp, level, sea: nearSea });
+        T0.water = T0.water || []; T0.water.push({ pts: wp, level, sea: nearSea, cells });
       }
     }
 
@@ -244,13 +262,14 @@
       const wmul = U.clamp(ln.width || 1, 0.6, 2.2);
       for (let i = 0; i < n; i++) Wd[i] = (5 + 11 * Math.pow(i / (n - 1), 0.7)) * wmul;
       // waterfalls: on steep stretches (down a mountain, over a cliff) the river falls in steps between calm pools cut into the slope
+      // waterfalls only where the river really drops off: a cliff or a sudden step of several metres, with a long run before the next one.
+      // steep slopes otherwise keep a smooth, sloping surface that reads as fast rapids, not a staircase of little falls
       const falls = [], fallInfo = [];
-      { let lvl = S[0];
+      { const S0 = Float32Array.from(S); let lvl = S[0], last = -99;
         for (let i = 1; i < n; i++) {
-          const a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3); const sl = (S[a] - S[b]) / Math.max(SP, (b - a) * SP);
-          if (sl > 0.12 && S[i] < lvl - 0.05) { const H = U.clamp(sl * 45, 3, 22); const top = lvl; lvl = Math.max(S[i] - U.clamp(sl * 14, 1, 5), S[Math.min(n - 1, i + 10)]); if (top - lvl > 2.5) { falls.push(i); fallInfo.push({ i, top, bot: lvl }); } }
-          else if (sl <= 0.12) lvl = Math.min(lvl, S[i]);
-          S[i] = Math.min(S[i], lvl); lvl = S[i];
+          const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 2); const sharp = (S0[a] - S0[b]) / Math.max(SP, (b - a) * SP);
+          if (sharp > 0.42 && i - last > 14 && lvl - S0[b] > 5) { const top = lvl; const bot = Math.min(lvl - 3, S0[b]); S[i] = bot; lvl = bot; falls.push(i); fallInfo.push({ i, top, bot }); last = i; continue; }
+          S[i] = Math.min(S0[i], lvl); lvl = S[i];
         }
       }
       if (joinLevel > -100) for (let i = 0; i < n; i++) S[i] = Math.max(S[i], joinLevel);
@@ -275,9 +294,12 @@
       // a river from the world map runs through this town: it replaces the town plan's own stream
       { const rr = Math.max(T0.rx, T0.rz) * 0.85; T0.worldRiver = G.rivers.some((R) => !R.town && R.pts.some((q) => Math.hypot(q.x - T0.cx, q.z - T0.cz) < rr)); }
       for (const l of town.lines || []) {
+        if (l.fromWorld && T0.link) continue;
         const def = MA.TOWN_LINES[l.kind]; if (!def || !l.points || l.points.length < 2) continue; const wp = l.points.map((q) => T0.toW(q[0], q[1])); if (l.closed) wp.push(wp[0]);
         const w = (l.width || def.width) * sc;
-        if (def.group === 'roads') { for (let i = 0; i < wp.length - 1; i++) forSeg(wp[i][0], wp[i][1], wp[i + 1][0], wp[i + 1][1], w / 2 + 1, (k) => { mask[k] |= M.ROAD; }); }
+        if (def.group === 'roads') { // level the street along a smoothed grade so the road surface always sits on top of the ground
+          const pts = resample(smoothLine(wp, 3), SP * 0.5); const n = pts.length; const Y0 = pts.map(([x, z]) => hAt(x, z)); const Y = Y0.map((_, i) => { let a = 0, c = 0; for (let q = -4; q <= 4; q++) { const ii = U.clamp(i + q, 0, n - 1); a += Y0[ii]; c++; } return a / c; });
+          for (let i = 0; i < n - 1; i++) forSeg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], w / 2 + 3, (k, d, t) => { if (mask[k] & (M.RIVER | M.LAKE)) return; const y = Y[i] + (Y[i + 1] - Y[i]) * t - 0.05; const tt = smooth(w / 2 + 0.3, w / 2 + 3, d); h[k] = y + (h[k] - y) * tt; if (d < w / 2 + 1) mask[k] |= M.ROAD; }); }
         else if (def.group === 'walls') { for (let i = 0; i < wp.length - 1; i++) forSeg(wp[i][0], wp[i][1], wp[i + 1][0], wp[i + 1][1], w / 2 + 1.5, (k) => { mask[k] |= M.NOVEG; }); }
         else if (l.kind === 'canal') { // Venetian canals: a level stone-lined channel; water and quay walls are built in terrain.js
           const pts = resample(smoothLine(wp, 2), 2); const cw = U.clamp(w, 3, 9), hw = cw / 2, base = T0.base;
@@ -304,17 +326,31 @@
 
     // ---- world roads & trails ----
     progress(0.72, 'Building roads and bridges'); await tick();
+    const crossMarkers = (world.markers || []).filter((m) => m.type === 'bridge' || m.type === 'ford').map((m) => ({ ...m, used: false }));
     G.roads = [];
     for (const ln of (world.lines || [])) {
       if ((ln.kind !== 'road' && ln.kind !== 'trail') || !ln.points || ln.points.length < 2) continue;
-      const trail = ln.kind === 'trail'; const w = trail ? 3.2 : 6;
-      let pts = resample(smoothLine(ln.points.map(([x, y]) => [x * CELL, y * CELL]), 3), SP); const n = pts.length; if (n < 2) continue;
+      // a world road stops at the edge of a town: inside, only the streets of the town plan are built
+      const full = resample(smoothLine(ln.points.map(([x, y]) => [x * CELL, y * CELL]), 3), SP);
+      // a harbour town turned to face the water: its plan copy of this road would no longer line up, so the world road runs through instead
+      const keepThrough = (T0) => T0.link && (T0.town.lines || []).some((l) => l.fromWorld === ln.id);
+      const inTown = (x, z) => G.towns.some((T0) => { if (keepThrough(T0)) return false; const dx = x - T0.cx, dz = z - T0.cz; const c = Math.cos(T0.rot), s2 = Math.sin(T0.rot); return Math.hypot((dx * c + dz * s2) / T0.rx, (-dx * s2 + dz * c) / T0.rz) < 0.9; });
+      const runs = []; let cur = []; for (const q of full) { if (inTown(q[0], q[1])) { if (cur.length) cur.push(q); if (cur.length >= 2) runs.push(cur); cur = []; } else { if (!cur.length && runs.prevIn) cur.push(runs.prevIn); cur.push(q); } runs.prevIn = inTown(q[0], q[1]) ? q : null; }
+      if (cur.length >= 2) runs.push(cur);
+      for (const pts of runs) roadRun(ln, pts);
+    }
+    function roadRun(ln, pts) {
+      const trail = ln.kind === 'trail'; const w = trail ? 3.2 : 6; const n = pts.length; if (n < 2) return;
       const th = new Float32Array(n), wet = new Uint8Array(n), Y = new Float32Array(n);
       for (let i = 0; i < n; i++) { const [x, z] = pts[i]; th[i] = hAt(x, z); const k = G.sampleIndex(x, z); wet[i] = (mask[k] & (M.RIVER | M.LAKE)) || th[i] < 0.1 ? 1 : 0; }
       // smooth the grade (moving average), roads hug the land
       const win = trail ? 3 : 6; for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let q = -win; q <= win; q++) { const ii = U.clamp(i + q, 0, n - 1); if (wet[ii]) continue; s += th[ii]; c++; } Y[i] = c ? s / c : th[i]; }
       // bridges over water
       const bridges = []; for (let i = 0; i < n; i++) { if (!wet[i]) continue; let j = i; while (j < n - 1 && wet[j + 1]) j++; const a = Math.max(0, i - 2), b = Math.min(n - 1, j + 2); let water = -1e4; for (let q = i; q <= j; q++) water = Math.max(water, G.waterAt(pts[q][0], pts[q][1])); const len = (b - a) * SP; if (len < 220) { const ya = Y[a], yb = Y[b]; const deck = Math.max(water + 1.8, Math.min(ya, yb)); for (let q = a; q <= b; q++) { const t = (q - a) / Math.max(1, b - a); const arch = Math.sin(t * Math.PI) * Math.min(2.5, len * 0.03); Y[q] = Math.max(ya + (yb - ya) * t, deck) + arch; } bridges.push({ a, b, water, stone: !trail && len < 70 }); } i = j; }
+      // a bridge or ford marker placed on this crossing in the editor decides what is built there
+      for (const br of bridges) { const mq = pts[(br.a + br.b) >> 1]; const mk = crossMarkers.find((m) => !m.used && Math.hypot(m.x * CELL - mq[0], m.y * CELL - mq[1]) < Math.max(30, (m.length || 1.4) * CELL * 0.6)); if (!mk) continue; mk.used = true; br.marker = mk;
+        if (mk.type === 'ford') { br.ford = mk.style || 'stones'; for (let q = br.a; q <= br.b; q++) Y[q] = wet[q] ? br.water - 0.25 : Math.max(br.water - 0.25, Math.min(Y[q], th[q])); }
+        else { br.style = mk.style || (br.stone ? 'stone' : 'wood'); br.stone = br.style === 'stone'; } }
       const inBridge = new Uint8Array(n); for (const br of bridges) for (let q = br.a; q <= br.b; q++) inBridge[q] = 1;
       for (let i = 0; i < n - 1; i++) { if (inBridge[i] || inBridge[i + 1]) continue; const a = pts[i], b = pts[i + 1]; const R = w / 2 + 5;
         forSeg(a[0], a[1], b[0], b[1], R, (k, d, t) => { if (mask[k] & (M.RIVER | M.LAKE)) return; const y = Y[i] + (Y[i + 1] - Y[i]) * t - 0.08; const tt = smooth(w / 2 - 0.5, R, d); h[k] = y + (h[k] - y) * tt; if (d < w / 2 + 0.6) mask[k] |= M.ROAD; });
@@ -336,7 +372,7 @@
       const isWet = (x, z) => { if (G.canalAt(x, z)) return true; const k = G.sampleIndex(x, z); return !!(mask[k] & (M.RIVER | M.LAKE)) && G.waterAt(x, z) > G.heightAt(x, z) + 0.05; };
       const taken = []; for (const R of G.roads) for (const b of R.bridges) { const P = R.pts; const q = P[(b.a + b.b) >> 1]; if (q) taken.push([q.x, q.z]); }
       const near = (x, z, d) => taken.some(([tx, tz]) => Math.hypot(tx - x, tz - z) < d);
-      const span = (cx, cz, dx, dz, w, T0) => {
+      const span = (cx, cz, dx, dz, w, T0, kind) => {
         const L0 = Math.hypot(dx, dz) || 1; dx /= L0; dz /= L0; const ends = [];
         for (const sgn of [-1, 1]) { let t = 0, wetSeen = false; for (; t < 70; t += 0.5) { const x = cx + dx * t * sgn, z = cz + dz * t * sgn; if (isWet(x, z)) wetSeen = true; else if (t > 1.5 && !isWet(x + dx * sgn, z + dz * sgn) && !isWet(x + dx * 2 * sgn, z + dz * 2 * sgn)) break; } ends.push(t + 1.5); }
         if (ends[0] + ends[1] > 110) return null;
@@ -345,21 +381,28 @@
         const ya = G.heightAt(ax, az), yb = G.heightAt(bx, bz); const deck = Math.max(water + 1.4, Math.min(ya, yb)); const n = Math.max(3, Math.ceil(L / 2)); const pts = [];
         for (let i = 0; i <= n; i++) { const t = i / n; const arch = Math.sin(t * Math.PI) * Math.min(1.6, L * 0.05); const e = Math.min(1, Math.min(t, 1 - t) * L / 3); const y = ya + (yb - ya) * t; pts.push({ x: ax + dx * L * t, z: az + dz * L * t, y: y + (Math.max(y, deck) + arch - y) * e }); }
         pts[0].y = ya + 0.05; pts[n].y = yb + 0.05;
-        taken.push([cx, cz]); return { pts, w, water, stone: !!(T0 && (T0.stl.type === 'city' || T0.stl.type === 'fortified' || T0.stl.type === 'castle')) && L < 40, town: true };
+        taken.push([cx, cz]); const stone = kind === 'stone' || (!kind && !!(T0 && (T0.stl.type === 'city' || T0.stl.type === 'fortified' || T0.stl.type === 'castle')) && L < 40);
+        if (kind === 'ford' || kind === 'shallows') { for (const q of pts) if (isWet(q.x, q.z)) q.y = water - 0.25; else q.y = Math.max(water - 0.25, Math.min(q.y, G.heightAt(q.x, q.z) + 0.05)); return { pts, w: Math.max(w, 3), water, ford: kind === 'shallows' ? 'shallows' : 'stones', town: true }; }
+        if (kind === 'rope') { const ya2 = pts[0].y, yb2 = pts[n].y; for (let i = 0; i <= n; i++) { const t = i / n; pts[i].y = Math.max(water + 0.9, ya2 + (yb2 - ya2) * t - Math.sin(t * Math.PI) * Math.min(1.4, L * 0.04)); } }
+        return { pts, w, water, stone, style: kind === 'rope' ? 'rope' : stone ? 'stone' : 'wood', town: true };
       };
+      // bridges and fords placed on the world map away from any road
+      for (const mk of crossMarkers) { if (mk.used) continue; const cx = mk.x * CELL, cz = mk.y * CELL; const a = mk.angle || 0; const wd = U.clamp(3.6 * (mk.width || 0.42) / 0.42, 2.5, 8);
+        const br = span(cx, cz, Math.cos(a), Math.sin(a), mk.type === 'ford' ? Math.max(4, wd) : wd, null, mk.type === 'ford' ? (mk.style === 'shallows' ? 'shallows' : 'ford') : (mk.style || 'stone')); if (br) { br.marker = mk; br.town = false; G.townBridges.push(br); } }
       for (const T0 of G.towns) {
         const town = T0.town; const sc = X.FT * T0.scale;
+        const fordObjs = [], bridgeObjs = []; for (const o of town.objects || []) { if (o.type !== 'ford' && o.type !== 'bridge') continue; const [x, z] = T0.toW(o.x, o.y); (o.type === 'ford' ? fordObjs : bridgeObjs).push([x, z, o.style === 'stone' ? 'stone' : o.style === 'rope' ? 'rope' : null, o]); }
         for (const l of town.lines || []) {
           const def = MA.TOWN_LINES[l.kind]; if (!def || def.group !== 'roads' || !l.points || l.points.length < 2) continue;
           const pts = resample(l.points.map((q) => T0.toW(q[0], q[1])), 1); const w = Math.max(2.4, Math.min(7, (l.width || def.width) * sc));
-          for (let i = 0; i < pts.length; i++) { if (!isWet(pts[i][0], pts[i][1])) continue; let j = i; while (j < pts.length - 1 && isWet(pts[j + 1][0], pts[j + 1][1])) j++; const m = (i + j) >> 1; const a = pts[Math.max(0, m - 2)], b = pts[Math.min(pts.length - 1, m + 2)]; const cx = pts[m][0], cz = pts[m][1]; if (!near(cx, cz, 16)) { const br = span(cx, cz, b[0] - a[0], b[1] - a[1], w + 0.8, T0); if (br) G.townBridges.push(br); } i = j + 3; }
+          for (let i = 0; i < pts.length; i++) { if (!isWet(pts[i][0], pts[i][1])) continue; let j = i; while (j < pts.length - 1 && isWet(pts[j + 1][0], pts[j + 1][1])) j++; const m = (i + j) >> 1; const a = pts[Math.max(0, m - 2)], b = pts[Math.min(pts.length - 1, m + 2)]; const cx = pts[m][0], cz = pts[m][1]; if (!near(cx, cz, 16)) { const fo = fordObjs.find((f) => Math.hypot(f[0] - cx, f[1] - cz) < 18); const bo = bridgeObjs.find((f) => Math.hypot(f[0] - cx, f[1] - cz) < 18); const br = span(cx, cz, b[0] - a[0], b[1] - a[1], U.clamp(w + 0.6, 2.6, 5.5), T0, fo ? 'ford' : bo && bo[2]); if (br) G.townBridges.push(br); if (fo) fo.used = true; if (bo) bo.used = true; } i = j + 3; }
         }
         // bridges drawn in the town plan where no street crosses: lay them across the stream
-        for (const o of town.objects || []) {
-          if (o.type !== 'bridge') continue; const [cx, cz] = T0.toW(o.x, o.y); if (near(cx, cz, 18)) continue;
+        for (const fb of fordObjs.concat(bridgeObjs)) {
+          if (fb.used) continue; const o = fb[3]; const [cx, cz] = fb; if (near(cx, cz, 18)) continue;
           let best = null, bd = 30; for (const R of G.rivers.concat(G.canals)) for (let i = 0; i < R.pts.length - 1; i++) { const a = R.pts[i], b = R.pts[i + 1]; const d = Math.hypot((a.x + b.x) / 2 - cx, (a.z + b.z) / 2 - cz); if (d < bd) { bd = d; best = [a, b]; } }
           if (!best) continue; const [a, b] = best; const tx = b.x - a.x, tz = b.z - a.z; const w = Math.max(2.4, Math.min(6, Math.min(o.w, o.h) * sc));
-          const br = span(cx, cz, -tz, tx, w, T0); if (br) G.townBridges.push(br);
+          const br = span(cx, cz, -tz, tx, Math.min(w, 5.5), T0, o.type === 'ford' ? 'ford' : fb[2]); if (br) G.townBridges.push(br);
         }
       }
     }

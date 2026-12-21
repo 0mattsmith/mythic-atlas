@@ -84,6 +84,8 @@
     villageType(t, x, z) {
       const V = X.VILLAGE_TYPES; if (t === 'cottage' && U.hash2(Math.round(x), Math.round(z), 2) < 0.35) return null;
       if (V[t]) return V[t];
+      // only homes, shops and inns become village houses: anything else (bridges, fords, piers, farms...) keeps its own shape, whatever new types the editor adds
+      const cat = ((MA.BUILDINGS || {})[t] || {}).cat; if (cat && cat !== 'residential' && cat !== 'commercial') return null;
       const classic = ['noble_estate', 'stables', 'trading_post', 'barracks', 'guard_tower', 'wall_section', 'gate', 'fortress', 'training_ground', 'temple', 'shrine', 'wizard_tower', 'magic_academy', 'ancient_ruins', 'bridge', 'well', 'town_square', 'farm', 'windmill', 'dock', 'harbour', 'mine', 'market'];
       return classic.includes(t) ? null : V._default;
     }
@@ -95,14 +97,14 @@
       const ruined = T0.stl.type === 'ruins'; const placed = [];
       const place = (x, y, z, ang) => { q.setFromAxisAngle(up, -ang); return m4.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)).clone(); };
       for (const o of town.objects || []) {
-        if (o.kind !== 'building') continue; const def = MA.BUILDINGS[o.type] || MA.BUILDINGS.cottage; let [x, z] = T0.toW(o.x, o.y); const w = Math.max(2, o.w * sc), d = Math.max(2, o.h * sc); const ang = (o.rot || 0) + T0.rot;
+        if (o.kind !== 'building' || (o.hidden && !this.E.dm)) continue; const def = MA.BUILDINGS[o.type] || MA.BUILDINGS.cottage; let [x, z] = T0.toW(o.x, o.y); const w = Math.max(2, o.w * sc), d = Math.max(2, o.h * sc); const ang = (o.rot || 0) + T0.rot;
         // keep buildings out of rivers: nudge one that stands in the water onto the nearest dry bank (docks and harbours belong in it)
         // ...and off canal water and out of each other: nudge to the nearest free spot (flush against a quay is fine), drop it if there is none
-        const solidB = !['dock', 'harbour', 'bridge', 'farm', 'town_square', 'training_ground', 'well'].includes(o.type);
+        const solidB = !['dock', 'jetty', 'long_pier', 'harbour', 'bridge', 'ford', 'farm', 'town_square', 'training_ground', 'well'].includes(o.type);
         const lim = Math.max(w, d) + 40; const near = solidB ? placed.filter((b) => Math.abs(b.x - x) < lim + b.w + b.d && Math.abs(b.z - z) < lim + b.w + b.d) : [];
-        const bad = (px, pz) => (!['dock', 'harbour', 'bridge'].includes(o.type) && (this.wetFoot(px, pz, w, d, ang) || this.canalFoot(px, pz, w, d, ang) || (solidB && this.bridgeFoot(px, pz, w, d, ang)))) || (solidB && near.length && this.crowd(px, pz, w, d, ang, near) > 0.04);
+        const bad = (px, pz) => (!['dock', 'jetty', 'long_pier', 'harbour', 'bridge', 'ford'].includes(o.type) && (this.wetFoot(px, pz, w, d, ang) || this.canalFoot(px, pz, w, d, ang) || (solidB && this.bridgeFoot(px, pz, w, d, ang)))) || (solidB && near.length && this.crowd(px, pz, w, d, ang, near) > 0.04);
         if (bad(x, z)) { let best = null; for (let r = 1; r <= 36 && !best; r += r < 8 ? 1 : 2) for (let a = 0; a < 16; a++) { const nx = x + Math.cos(a / 16 * 6.283) * r, nz = z + Math.sin(a / 16 * 6.283) * r; if (!bad(nx, nz)) { best = [nx, nz]; break; } }
-          const wetHere = !['dock', 'harbour', 'bridge'].includes(o.type) && (this.wetFoot(x, z, w, d, ang) || this.canalFoot(x, z, w, d, ang));
+          const wetHere = !['dock', 'jetty', 'long_pier', 'harbour', 'bridge', 'ford'].includes(o.type) && (this.wetFoot(x, z, w, d, ang) || this.canalFoot(x, z, w, d, ang));
           if (best && (Math.hypot(best[0] - x, best[1] - z) <= 12 || wetHere)) [x, z] = best;
           else if (wetHere || (near.length && this.crowd(x, z, w, d, ang, near) > 0.3)) continue; }
         if (solidB) placed.push({ x, z, w, d, c: Math.cos(ang), s: Math.sin(ang) });
@@ -139,25 +141,26 @@
           case 'wizard_tower': kit(this.variant('building_tower_B', roof === def.roof ? '#4b3c9a' : roof), 1.6); break;
           case 'magic_academy': top = this.academy(B, w, d, roof); break;
           case 'ancient_ruins': kit('building_destroyed'); break;
-          case 'bridge': continue; // real spans are generated in gen.js (G.townBridges)
+          case 'bridge': case 'ford': continue; // real spans and fords are generated in gen.js (G.townBridges)
           case 'well': kit('building_well_blue', 1.1); break;
           case 'town_square': top = this.square(B, w, d, x, fy, z); break;
           case 'farm': top = this.farm(B, w, d); break;
           case 'windmill': kit(this.variant('building_windmill', roof), 1.2); this.windmills = this.windmills || []; break;
-          case 'dock': top = this.dock(B, w, d, fy); break;
+          case 'dock': case 'jetty': case 'long_pier': top = this.dock(B, w, d, fy); break;
           case 'harbour': top = this.harbour(B, w, d, fy); break;
           case 'mine': kit('building_mine_yellow'); break;
-          default: top = X.house(B, { w, d, style, roof, wall: wallC, drop });
+          default: if (def.cat === 'infrastructure') { B.box(Math.min(w, 2), 1.2, Math.min(d, 2), 0, 0.6, 0, '#7f786c'); top = 1.2; break; } // an unknown structure is never dressed up as a house
+            top = X.house(B, { w, d, style, roof, wall: wallC, drop });
         }
         const out = B.take(M); parts.push(...out.parts); glow.push(...out.glow);
-        const solid = !['farm', 'town_square', 'bridge', 'dock', 'harbour', 'training_ground'].includes(t);
-        if (solid) this.col.box(x, z, w * 0.96, d * 0.96, ang, fy - 3, fy + top, { building: true }); else if (t === 'dock' || t === 'harbour' || t === 'bridge') this.col.box(x, z, w, d, ang, fy - 10, fy + 0.6, { platform: true, deck: fy + 0.55 });
+        const solid = !['farm', 'town_square', 'bridge', 'ford', 'dock', 'jetty', 'long_pier', 'harbour', 'training_ground'].includes(t);
+        if (solid) this.col.box(x, z, w * 0.96, d * 0.96, ang, fy - 3, fy + top, { building: true }); else if (t === 'dock' || t === 'jetty' || t === 'long_pier' || t === 'harbour' || t === 'bridge') this.col.box(x, z, w, d, ang, fy - 10, fy + 0.6, { platform: true, deck: fy + 0.55 });
         this.infos.push({ kind: 'building', obj: o, T0, x, z, y: fy, r: Math.max(w, d) / 2 + 2.5, top, name: o.name || def.name, typeName: def.name, ang, w, d });
       }
       // walls, palisades, fences, hedges
       for (const l of town.lines || []) { const def = MA.TOWN_LINES[l.kind]; if (!def || def.group !== 'walls' || !l.points || l.points.length < 2) continue; this.wallLine(B, T0, l, def, ruined); const out = B.take(); parts.push(...out.parts); glow.push(...out.glow); }
       // decor
-      for (const o of town.objects || []) { if (o.kind !== 'decor') continue; this.decor(B, T0, o, kitParts); const out = B.take(); parts.push(...out.parts); glow.push(...out.glow); }
+      for (const o of town.objects || []) { if (o.kind !== 'decor' || (o.hidden && !this.E.dm)) continue; this.decor(B, T0, o, kitParts); const out = B.take(); parts.push(...out.parts); glow.push(...out.glow); }
       for (const o of town.objects || []) if (o.kind === 'poi' && (!o.hidden || this.E.dm)) { const [x, z] = T0.toW(o.x, o.y); this.infos.push({ kind: 'poi', obj: o, T0, x, z, y: G.heightAt(x, z), r: 4, name: o.name || (MA.POIS[o.type] || {}).name || 'Point of interest', poi: true }); }
       // merge
       const grp = new THREE.Group(); grp.name = 'town:' + T0.stl.name;
@@ -178,7 +181,8 @@
     academy(B, w, d, roof) { const sub = new Builder(B.THREE); X.house(sub, { w: w * 0.6, d: d * 0.5, style: 'slate', roof: roof || '#3f4f7d', wall: '#cfc6b4', floors: 3, hip: true }); const o = sub.take(); B.parts.push(...o.parts); B.glow.push(...o.glow); const m = new B.THREE.Matrix4(); for (const [sx, sz, h] of [[-1, -1, 16], [1, -1, 14], [-1, 1, 13], [1, 1, 18]]) { const tb = new Builder(B.THREE); X.tower(tb, { r: 2.4, h, cone: true, roof: roof || '#3f4f7d', wall: '#c4bba8' }); const o2 = tb.take(m.makeTranslation(sx * w * 0.38, 0, sz * d * 0.36)); B.parts.push(...o2.parts); B.glow.push(...o2.glow); } const g = new B.THREE.SphereGeometry(2.6, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2); g.translate(0, 13.5, 0); B.add(g, '#8a7fb8', 0.05); return 18; }
     townBridge(B, w, d) { B.box(w, 0.5, d, 0, 0.6, 0, '#7a5634'); for (const s of [-1, 1]) { B.box(0.15, 0.15, d, s * (w / 2 - 0.1), 1.6, 0, '#5a3e25'); for (let i = 0; i <= 4; i++) B.box(0.2, 1.2, 0.2, s * (w / 2 - 0.1), 1.1, -d / 2 + i * d / 4, '#5a3e25'); } return 2; }
     square(B, w, d, x, y, z) { const r = Math.min(w, d) * 0.12; B.cyl(r + 0.6, r + 0.6, 0.7, 14, 0, 0, 0, '#a49d90'); B.cyl(r, r, 0.2, 14, 0, 0.55, 0, '#3d7fb0', 0); B.cyl(0.4, 0.5, 2.6, 8, 0, 0.6, 0, '#b3ada2'); B.cyl(1.0, 1.0, 0.25, 10, 0, 3.0, 0, '#b3ada2'); this.fountains.push({ x, y: y + 3.3, z }); return 3.5; }
-    farm(B, w, d) { const rows = Math.max(3, Math.floor(d / 1.6)); for (let i = 0; i < rows; i++) B.box(w * 0.94, 0.35, 0.7, 0, 0.1, -d / 2 + (i + 0.5) * d / rows, i % 2 ? '#a7922f' : '#8a8a2c', 0, 0.2); B.box(w, 0.9, 0.12, 0, 0.45, d / 2, '#7a5634'); B.box(w, 0.9, 0.12, 0, 0.45, -d / 2, '#7a5634'); B.box(0.12, 0.9, d, w / 2, 0.45, 0, '#7a5634'); B.box(0.12, 0.9, d, -w / 2, 0.45, 0, '#7a5634'); return 1; }
+    farm(B, w, d) { // three strips of different crops, like the town plan draws them
+      const rows = Math.max(3, Math.floor(d / 1.6)); const CROPS = [['#c8a63a', '#a88a2c'], ['#7f9a3a', '#647d2c'], ['#b39a52', '#8f7b40']]; for (let s3 = 0; s3 < 3; s3++) { const bw = w * 0.94 / 3; const bx = -w * 0.47 + (s3 + 0.5) * bw; for (let i = 0; i < rows; i++) B.box(bw * 0.96, 0.35, 0.7, bx, 0.1, -d / 2 + (i + 0.5) * d / rows, CROPS[s3][i % 2], 0, 0.2); } B.box(w, 0.9, 0.12, 0, 0.45, d / 2, '#7a5634'); B.box(w, 0.9, 0.12, 0, 0.45, -d / 2, '#7a5634'); B.box(0.12, 0.9, d, w / 2, 0.45, 0, '#7a5634'); B.box(0.12, 0.9, d, -w / 2, 0.45, 0, '#7a5634'); return 1; }
     dock(B, w, d, fy) { const deck = 0.55; const len = Math.max(w, d), wid = Math.min(w, d); const along = d >= w; for (let i = 0; i < Math.ceil(len / 0.5); i++) { const t = -len / 2 + (i + 0.5) * 0.5; B.box(along ? wid : 0.46, 0.18, along ? 0.46 : wid, along ? 0 : t, deck, along ? t : 0, i % 3 ? '#7f5d3c' : '#6f5034', 0, 0.12); } for (let i = 0; i <= Math.floor(len / 3); i++) { const t = -len / 2 + i * 3; for (const s of [-1, 1]) B.box(0.3, 6, 0.3, along ? s * wid / 2 : t, deck - 3, along ? t : s * wid / 2, '#4a3424'); } return 1; }
     harbour(B, w, d, fy) { this.dock(B, w, Math.min(d, 5), fy); const sub = new Builder(B.THREE); this.dock(sub, Math.min(w, 5), d, fy); const o = sub.take(); B.parts.push(...o.parts); B.box(4, 2.5, 3, w * 0.3, 1.8, -d * 0.2, '#8a6440'); return 3; }
     wallLine(B, T0, l, def, ruined) {
@@ -247,7 +251,8 @@
     buildLandmarks() {
       const THREE = this.THREE, G = this.G; const parts = [], glow = [], kitParts = []; this.portals = []; this.chests = [];
       for (const lm of G.landmarks) {
-        if (lm.hidden && !this.E.dm) continue; if (lm.type === 'dungeon') { this.infos.push({ kind: 'landmark', lm, x: lm.x, z: lm.z, y: lm.y, r: 8, name: lm.name }); continue; }
+        if (lm.hidden && !this.E.dm) continue; if (lm.type === 'dungeon' || lm.type === 'bridge' || lm.type === 'ford') { // bridges and fords are built as real crossings in gen.js
+ this.infos.push({ kind: 'landmark', lm, x: lm.x, z: lm.z, y: lm.y, r: 8, name: lm.name }); continue; }
         const B = new Builder(THREE); const y = lm.type === 'wreck' ? Math.max(lm.y, -1.5) : lm.y; const r = U.rng(U.hashStr(lm.marker.id || lm.name)); const M = new THREE.Matrix4().makeTranslation(lm.x, y, lm.z); let rad = 4;
         const kit = (name, size, dx, dz) => { const g0 = this.kitGeometry(name); if (!g0) return; const bb = g0.boundingBox; const s = size / Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z); const g = g0.clone(); g.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); g.scale(s, s, s); g.rotateY(r() * 6.28); g.translate(lm.x + (dx || 0), G.heightAt(lm.x + (dx || 0), lm.z + (dz || 0)), lm.z + (dz || 0)); kitParts.push(g); };
         switch (lm.type) {

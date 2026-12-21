@@ -108,10 +108,18 @@
       if (this.waypoint) { c.fillStyle = '#e8c040'; c.font = '18px serif'; c.fillText('◆', this.waypoint.x * k, this.waypoint.z * k + 6); }
       c.save(); c.translate(p.x * k, p.z * k); c.rotate(-E.player.yaw + Math.PI); c.scale(1.3, 1.3); this.arrow(c); c.restore();
       const towns = G.towns.slice().sort((a, b) => Math.hypot(a.cx - p.x, a.cz - p.z) - Math.hypot(b.cx - p.x, b.cz - p.z));
-      side.innerHTML = `<h3>${esc(E.world.name)}</h3><p class="x-sub">Click a known place to fast travel. Click anywhere else on the map to set a waypoint.</p><div class="x-places">${towns.map((T0) => { const known = this.disc.has(T0.stl.id) || E.dm; const d = Math.hypot(T0.cx - p.x, T0.cz - p.z); return `<button data-id="${T0.stl.id}" ${known ? '' : 'disabled'} class="${this.disc.has(T0.stl.id) ? 'known' : ''}">${icon((MA.SETTLEMENTS[T0.stl.type] || {}).icon || 'castle')}<span>${esc(T0.stl.name)}<small>${esc((MA.SETTLEMENTS[T0.stl.type] || {}).name || '')} · ${(d / 1000).toFixed(1)} km</small></span></button>`; }).join('')}</div><p class="x-sub">${E.dm ? 'DM view: every place can be reached.' : 'Discover places by walking to them.'}</p><button class="x-btn" data-close>Close map (M)</button>`;
+      side.innerHTML = `<h3>${esc(E.world.name)}</h3><p class="x-sub">Click a known place to fast travel. Click anywhere else on the map to set a waypoint.</p><div class="x-places">${towns.map((T0) => { const known = this.disc.has(T0.stl.id) || E.dm; const d = Math.hypot(T0.cx - p.x, T0.cz - p.z); return `<button data-id="${T0.stl.id}" ${known ? '' : 'disabled'} class="${this.disc.has(T0.stl.id) ? 'known' : ''}">${icon((MA.SETTLEMENTS[T0.stl.type] || {}).icon || 'castle')}<span>${esc(T0.stl.name)}<small>${esc((MA.SETTLEMENTS[T0.stl.type] || {}).name || '')} · ${(d / 1000).toFixed(1)} km</small></span></button>`; }).join('')}</div><p class="x-sub">${E.dm ? 'DM view: every place can be reached.' : 'Discover places by walking to them.'}</p>${this.waypoint ? `<div class="x-wp"><b>◆ Your marker</b> · ${(Math.hypot(this.waypoint.x - p.x, this.waypoint.z - p.z) / 1000).toFixed(1)} km<div><button class="x-btn gold" data-wp="go">Travel to marker</button><button class="x-btn" data-wp="clear">Clear</button></div></div>` : ''}<button class="x-btn" data-close>Close map (M)</button>`;
       side.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => { const T0 = G.towns.find((t) => t.stl.id === b.dataset.id); if (T0) this.fastTravel(T0); }));
       side.querySelector('[data-close]').addEventListener('click', () => this.toggleMap(false));
+      side.querySelectorAll('[data-wp]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.wp === 'clear') { this.waypoint = null; this.drawMap(); return; } this.travelTo(this.waypoint.x, this.waypoint.z, 'Your marker'); }));
       cv.onclick = (e) => { const r = cv.getBoundingClientRect(); const x = (e.clientX - r.left) / k, z = (e.clientY - r.top) / k; const hit = G.towns.find((T0) => Math.hypot(T0.cx - x, T0.cz - z) < 14 / k); if (hit && (this.disc.has(hit.stl.id) || E.dm)) { this.fastTravel(hit); return; } this.waypoint = { x, z }; this.drawMap(); this.toast('Waypoint set. Follow the ◆ on your compass.'); };
+    }
+    // fast travel to any point: lands on the nearest dry, walkable ground
+    async travelTo(x, z, name) {
+      const E = this.E, G = E.G; const dry = (px, pz) => px > 4 && pz > 4 && px < G.sizeX - 4 && pz < G.sizeZ - 4 && G.waterAt(px, pz) < G.heightAt(px, pz) - 0.05 && (!G.canalAt || !G.canalAt(px, pz, 0.5));
+      let best = dry(x, z) ? [x, z] : null; for (let r = 6; r <= 600 && !best; r += 6) for (let a = 0; a < 24; a++) { const px = x + Math.cos(a / 24 * 6.283) * r, pz = z + Math.sin(a / 24 * 6.283) * r; if (dry(px, pz)) { best = [px, pz]; break; } }
+      if (!best) { this.toast('There is no dry land near that marker.'); return; }
+      this.toggleMap(false); await this.fade(true); E.player.teleport(best[0], best[1], E.player.yaw); E.terrain.update(E.camera.position, true); E.veg.update(E.player.pos, true); await new Promise((r) => setTimeout(r, 150)); await this.fade(false); if (name) this.reveal(name, 'Fast travel');
     }
     async fastTravel(T0) { const E = this.E; const sp = E.G.spawnFor(T0.stl) || { x: T0.cx, z: T0.cz, yaw: 0 }; this.toggleMap(false); await this.fade(true); E.player.teleport(sp.x, sp.z, sp.yaw); E.terrain.update(E.camera.position, true); E.veg.update(E.player.pos, true); await new Promise((r) => setTimeout(r, 150)); await this.fade(false); this.reveal(T0.stl.name, (MA.SETTLEMENTS[T0.stl.type] || {}).name || 'Settlement'); }
     fade(on) { let f = this.root.querySelector('.x-fade'); if (!f) { f = el('div', 'x-fade'); this.root.appendChild(f); } return new Promise((r) => { requestAnimationFrame(() => f.classList.toggle('on', on)); setTimeout(r, 420); }); }
@@ -172,6 +180,7 @@
       const s = E.settings; const hh = Math.floor(E.tod), mm = Math.floor((E.tod % 1) * 60);
       this.menu.innerHTML = `<div class="x-menu-card"><h2>${icon('compass')} Paused</h2><p class="x-sub">${esc(E.world.name)} · ${esc(E.player.hero.name)}${this.heroName ? ' ' + esc(this.heroName) : ''}</p>
         <div class="x-menu-btns"><button class="x-btn gold" data-a="resume">Resume</button><button class="x-btn" data-a="map">World map</button><button class="x-btn" data-a="hero">Change hero</button><button class="x-btn" data-a="exit">Return to Map Builder</button></div>
+        <div class="x-build-here"><h3>Build here</h3><p class="x-sub">Found a new settlement where you are standing, then carry on in the editor.</p><div><select data-build>${Object.entries(MA.SETTLEMENTS || {}).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select><button class="x-btn gold" data-a="build">Build here</button></div></div>
         <div class="x-set"><h3>Settings</h3>
           <label>Graphics<select data-s="quality">${Object.entries(X.QUALITY).map(([k, v]) => `<option value="${k}" ${k === s.quality ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
           <label>Building style<select data-s="buildPack"><option value="classic" ${s.buildPack !== 'village' ? 'selected' : ''}>Classic (KayKit + handmade)</option><option value="village" ${s.buildPack === 'village' ? 'selected' : ''}>Medieval Village (Quaternius)</option></select></label>
@@ -189,7 +198,7 @@
           <label><input type="checkbox" data-s="showFps" ${s.showFps ? 'checked' : ''}> Show frame rate</label>
         </div>
         <div class="x-controls"><h3>Controls</h3><div><b>W A S D</b> move</div><div><b>Shift</b> sprint (uses stamina)</div><div><b>Ctrl</b> walk</div><div><b>Space</b> jump · in the air: open glider</div><div><b>Mouse</b> look · <b>Wheel</b> zoom</div><div><b>Left click / F</b> attack or cast</div><div><b>Q</b> roll</div><div><b>E</b> knock / enter / talk · <b>R</b> building details</div><div><b>Ctrl</b> / <b>C</b> in water: dive</div><div><b>G</b> fly mode (no-clip) · <b>Space</b>/<b>Ctrl</b> up/down</div><div><b>E</b> talk, read, enter, open</div><div><b>M</b> map & fast travel</div><div><b>V</b> first / third person</div><div><b>N</b> skip 3 hours</div><div><b>1 2 3</b> cheer · sit · wave</div></div></div>`;
-      this.menu.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { const a = b.dataset.a; if (a === 'resume') this.toggleMenu(false); else if (a === 'map') { this.toggleMenu(false); this.toggleMap(true); } else if (a === 'exit') X.close(); else if (a === 'hero') this.heroPicker(true); else if (a === 'reload') X.reload(); }));
+      this.menu.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { const a = b.dataset.a; if (a === 'resume') this.toggleMenu(false); else if (a === 'map') { this.toggleMenu(false); this.toggleMap(true); } else if (a === 'exit') X.close(); else if (a === 'hero') this.heroPicker(true); else if (a === 'reload') X.reload(); else if (a === 'build') X.buildHere(E, this.menu.querySelector('[data-build]').value); }));
       this.menu.querySelectorAll('[data-s]').forEach((inp) => inp.addEventListener('input', () => { const k = inp.dataset.s; const v = inp.type === 'checkbox' ? inp.checked : inp.tagName === 'SELECT' ? inp.value : parseFloat(inp.value);
         if (k === 'tod') { E.tod = v; E.updateSky(0); const lab = inp.parentNode.querySelector('span'); lab.textContent = String(Math.floor(v)).padStart(2, '0') + ':' + String(Math.floor((v % 1) * 60)).padStart(2, '0'); E.renderer.render(E.scene, E.camera); return; }
         if (k === 'buildPack') { s[k] = v; E.saveSettings(); const b = this.menu.querySelector('.x-apply-pack'); if (b) b.classList.toggle('hidden', (v === 'village') === !!E.village); return; }
@@ -246,6 +255,13 @@
   }
   const E_open = (E) => E.cave && E.cave.chest && E.cave.chest.opened;
   X.HUD = HUD;
+  // "Build here": leave Explore and found a settlement of the chosen type at the hero's spot on the world map
+  X.buildHere = function (E, type) {
+    const C = E.G.CELL, x = E.player.pos.x / C, y = E.player.pos.z / C; const w = E.world; X.close();
+    setTimeout(() => { const app = MA.app; if (!app || !app.worldEd) return;
+      const ed = app.worldEd; if (app.mode !== 'world' || !ed.placeSettlement || ed.world !== w) { MA.dom && MA.dom.toast && MA.dom.toast('Open the world map to place a settlement here.'); return; }
+      const v = ed.view; v.cam.x = x; v.cam.y = y; v.cam.z = Math.max(v.cam.z, 6); ed.placeSettlement(type, x, y); app.requestRender && app.requestRender(); app.syncZoomBar && app.syncZoomBar(); }, 80);
+  };
 
   // ---------- caves: enter / leave ----------
   function lab0(inp) { return inp.parentNode.querySelector('span'); }

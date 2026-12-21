@@ -136,3 +136,9 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px sol
 
 .x-prompt-alt { font-style: normal; display: flex; gap: 6px; align-items: center; margin-left: 8px; padding-left: 12px; border-left: 1px solid rgba(201, 162, 74, 0.4); font-size: 15px; opacity: 0.85; }
 .x-prompt-alt.hidden { display: none; }
+.x-build-here { grid-column: 1 / -1; border-top: 1px solid rgba(201,162,39,0.25); padding-top: 8px; margin-bottom: 8px; }
+.x-build-here h3 { margin: 0 0 2px; }
+.x-build-here > div { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.x-build-here select { min-width: 200px; }
+.x-wp { margin: 8px 0; padding: 8px; border: 1px solid rgba(232,192,64,0.4); border-radius: 6px; }
+.x-wp > div { display: flex; gap: 6px; margin-top: 6px; }
