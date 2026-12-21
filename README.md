@@ -95,6 +95,18 @@ Besides village, town, city, castle, port, mining and ruins, you can pick a haml
 - **Map furniture** (Settings → Map furniture): border style (double, single, ornate with corners, chart bars), scale bar, title cartouche with a subtitle, and a legend that lists what is on your map. Each can be placed in any corner and is included in PNG and PDF exports.
 - **Map styles**: Traditional Parchment, Colourful Fantasy, Ink & Wash, Monochrome Sketch, Sea Chart (with rhumb lines) and Old Vellum. Switch with the style button in the top bar or under Settings.
 
+## Editing
+
+- **Select several things**: Shift+click to add or remove, Shift+drag on empty ground for a box, `Ctrl+A` for everything. Drag any of them to move them together; `Del` deletes them; right-click for group, lock, hide and delete.
+- **Groups**: `Ctrl+G` groups the selection, `Ctrl+Shift+G` ungroups. Clicking any member picks up the whole group; Alt+click picks just one.
+- **Copy and paste**: `Ctrl+C`, `Ctrl+X`, `Ctrl+V` (pastes at the cursor, or right-click → Paste here) and `Ctrl+D`, for one object or a whole selection. Settlements bring their towns with them.
+- **Move gizmo**: a selected object shows a red arrow (moves only left-right), a green arrow (only up-down) and a blue square (free). It shows the distance as you drag.
+- **Handles always work**: the rotate, resize and point handles of the selected object work whatever tool is active, with their own cursors.
+- **Finer control**: rotating is in 1° steps (hold Shift for 15°), hold Alt while dragging to ignore grid snapping, and Alt+arrow keys nudge by a quarter step.
+- **Points on lines and shapes**: right-click a point to delete it or split the line there; right-click a selected line to add a point.
+- **Fill bucket**: with a terrain brush, press `F` (or use the Brush / Fill bucket buttons) and click a region to fill every touching cell of that terrain. Right-click → "Fill this area" works too.
+- **Cursors** are drawn in the app's own ink-and-gold style.
+
 ## Keyboard shortcuts
 
 `Ctrl+Z` undo · `Ctrl+Y` redo · `Ctrl+S` save · `Ctrl+K` quick search · `V` select · `H` pan · `M` measure · `L` label · `E` erase · `G` grid · `N` day/night · `R` rotate · `Ctrl+D` duplicate · `Del` delete · `[` `]` brush size · `0` fit · `Esc` back up a level. Press `?` in the app for the full list.
