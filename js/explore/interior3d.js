@@ -219,6 +219,7 @@
         if (!X._glb[key]) X._glb[key] = X.parseGLB(THREE, key); const g = await X._glb[key]; if (this.disposed) return;
         const m = THREE.SkeletonUtils.clone(g.scene); m.scale.setScalar(X.HERO_SCALE); m.position.set(n.x, 0, n.z); m.rotation.y = n.yaw;
         m.traverse((q) => { if (q.isMesh) { q.frustumCulled = false; const old = q.material; q.material = new THREE.MeshLambertMaterial({ map: old.map, color: old.color }); } });
+        if (MA.Species && MA.Species.dress3D) { try { MA.Species.dress3D(THREE, m, MA.Species.lookFor(n.o)); } catch (e) { console.warn('species', e); } }
         group.add(m); n.model = m; n.mixer = new THREE.AnimationMixer(m); const clip = E.anims.find((c) => c.name === 'Idle'); if (clip) { const a = n.mixer.clipAction(clip); a.play(); a.time = Math.random() * clip.duration; }
       } catch (e) { console.warn('npc', e); }
     }
@@ -276,7 +277,7 @@
   X.talkTo = function (E, info) {
     const o = info.o; const hud = E.hud; const greet = U.rng(U.hashStr(o.id || o.name || 'x') + Math.floor(E.time / 30)).pick(GREET);
     const rows = [['Says', '"' + greet + '"']]; if (o.description) rows.push(['Looks', o.description]); if (o.notes && E.dm) rows.push(['Secret (DM)', o.notes]);
-    hud.showNote(o.name || 'Someone', (o.role || 'Resident') + ' · ' + hud.E.cave.info.name, rows.map((r) => r[0] + ': ' + r[1]).join('\n\n'), o.hidden);
+    hud.showNote(o.name || 'Someone', (o.role || 'Resident') + (MA.Species && MA.Species.labelFor(o) ? ' · ' + MA.Species.labelFor(o) : '') + ' · ' + hud.E.cave.info.name, rows.map((r) => r[0] + ': ' + r[1]).join('\n\n'), o.hidden);
   };
   X.useFurniture = function (E, info) {
     const hud = E.hud; const r = U.rng((Math.random() * 1e9) | 0);

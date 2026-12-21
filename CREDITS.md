@@ -9,3 +9,5 @@
 - **Medieval Village building style:** Medieval Village MegaKit (free version) by Quaternius (https://quaternius.com) — CC0 1.0 (`assets/3d/LICENSE-Quaternius-Medieval-Village.txt`). Packed by `tools/prep-village.mjs` into `js/explore/assets-village.js`.
 - 3D terrain, trees, grass, houses, castles, caves, water, sky effects and sounds in Explore mode are generated procedurally by the app.
 - All map artwork (terrain, mountains, forests, buildings, furniture) is drawn procedurally by the app.
+- **Real-world maps (js/real/, assets/real/):** coastlines, countries, states, counties, lakes, rivers, seas and place names from [Natural Earth](https://www.naturalearthdata.com) (public domain). Height and sea depth from the Terrain Tiles open dataset on AWS (Mapzen/Tilezen terrarium tiles, built from SRTM, GMTED, ETOPO1 and other public sources).
+- **Historic counties of Great Britain and Northern Ireland:** this project made use of data provided by the [Historic County Borders Project](https://www.county-borders.co.uk) (Historic Counties Trust, UK Definition A). Early medieval kingdoms (c. 800) are approximate groupings of those counties.

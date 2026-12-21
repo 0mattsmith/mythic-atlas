@@ -230,6 +230,7 @@
       if (baked) { const pick = R.sheetFor(z * (v.dpr || 1) / R.S); ctx.imageSmoothingQuality = pick.q; ctx.drawImage(pick.img, 0, 0, w.W, w.H); if (this.drawDetail) this.drawDetail(ctx, exporting); }
       else { ctx.imageSmoothingQuality = 'medium'; if (L.terrain) ctx.drawImage(R.base, 0, 0, w.W, w.H); else { ctx.fillStyle = th.paper; ctx.fillRect(0, 0, w.W, w.H); }
         if (L.symbols) ctx.drawImage(R.sym, 0, 0, w.W, w.H); }
+      if (w.sketch && !exporting && MA.SketchLayer) MA.SketchLayer.draw(ctx, w); // the hand drawing this world was built from (sketch-import.js)
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w.W, w.H); ctx.clip();
       if (th.rhumb && MA.Carto) MA.Carto.rhumb(ctx, w, th);
       // lines

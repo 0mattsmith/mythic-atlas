@@ -50,7 +50,7 @@
       this.st = { name: preset.name || 'The Realm of ' + MA.names.place(r0), size: preset.size || '320x220', theme: preset.theme || 'parchment', seed: (Math.random() * 1e9) >>> 0,
         rough: 0.55, climate: 0, autoBiomes: true, autoRelief: true, rivers: 4, extraStl: 0, roads: true, autoNames: true, compass: true, frame: true };
       this.step = 0; this.maxStep = 0; this.places = []; this.lines = []; this.sel = null; this.prev = null; this.prevKey = '';
-      this.tool = 'land'; this.brush = 28; this.mirror = false; this.guide = null; this.guideAlpha = 0.45; this.hist = []; this.redoSt = []; this.placeTool = 'select';
+      this.tool = 'land'; this.brush = 28; this.mirror = false; this.guide = null; this.sketchLayer = null; this.guideAlpha = 0.45; this.hist = []; this.redoSt = []; this.placeTool = 'select';
       this.view = new MA.View(); this.makeSketch(); this.buildDom(); this.go(0);
     }
     close() { if (!this.el) return; this.el.remove(); this.el = null; this.ro && this.ro.disconnect(); document.removeEventListener('keydown', this._key, true); cancelAnimationFrame(this._raf); this.prev = null; }
@@ -125,6 +125,7 @@
       const dice = h('button', { class: 'btn', type: 'button', title: 'Suggest a name', html: MA.icon.svg('dice-twenty-faces-twenty') }); dice.onclick = () => { const r = U.rng((Math.random() * 1e9) | 0); let k = MA.names.kingdom(r); if (!/^The /.test(k)) k = 'The ' + k; name.value = this.st.name = k; };
       card.appendChild(h('div', { class: 'wz-hero' }, h('div', { class: 'wz-hero-ico', html: MA.icon.svg('treasure-map') }), h('div', {}, h('h2', {}, 'Every legend begins with a map'), h('p', {}, 'Sketch your coastline by hand, paint mountains and forests, trace rivers and roads, then name your kingdoms, cities and secret places. D&D Map Builder turns your sketch into a fully illustrated, editable world.'))));
       card.appendChild(h('div', { class: 'wz-row' }, h('label', { class: 'fld grow' }, h('span', {}, 'Name of your world'), name), dice));
+      if (MA.SketchImport) card.appendChild(h('button', { type: 'button', class: 'wz-drawing-offer', html: MA.icon.svg('scroll-quill') + '<div><b>Already drawn your map on paper?</b><br><span>Load a photo or scan of it and I\'ll build the world from your drawing: coastline, islands, forests, mountains, rivers, roads and towns. Pick the size and style below first.</span></div>', onclick: async () => { const img = await MA.SketchImport.pickImage(); if (img) MA.SketchImport.open(img, this); } }));
       const sizes = h('div', { class: 'wz-choices' }); for (const [v, t, d] of SIZES) sizes.appendChild(h('button', { type: 'button', class: 'wz-choice' + (this.st.size === v ? ' active' : ''), onclick: (e) => { this.st.size = v; this.resizeSketch(); sizes.querySelectorAll('.wz-choice').forEach((b) => b.classList.remove('active')); e.currentTarget.classList.add('active'); this.prevKey = ''; } }, h('b', {}, t), h('span', {}, d)));
       card.appendChild(h('div', { class: 'fld' }, h('span', {}, 'Map size'), sizes));
       const themes = h('div', { class: 'wz-choices two' }); for (const [v, t, d] of [['parchment', 'Traditional parchment', 'Aged paper, ink and sepia, like an explorer\'s chart'], ['colour', 'Colourful fantasy', 'Rich greens and blues, like a storybook atlas']]) themes.appendChild(h('button', { type: 'button', class: 'wz-choice theme-' + v + (this.st.theme === v ? ' active' : ''), onclick: (e) => { this.st.theme = v; themes.querySelectorAll('.wz-choice').forEach((b) => b.classList.remove('active')); e.currentTarget.classList.add('active'); this.prevKey = ''; } }, h('b', {}, t), h('span', {}, d)));
@@ -148,9 +149,11 @@
       const shape = h('select', {}, ...SHAPES.map(([v, l]) => h('option', { value: v }, l))); const withT = h('input', { type: 'checkbox' }); const pct = h('input', { type: 'range', min: 15, max: 70, value: 40 }); const pctV = h('b', {}, '40%'); pct.oninput = () => (pctV.textContent = pct.value + '%');
       R.appendChild(this.sec('Start from a random shape', this.fld('Landmass', shape), this.fld('Land coverage', pct, pctV), h('label', { class: 'fld chk' }, withT, h('span', {}, 'Also paint mountains, forests and other terrain')),
         h('div', { class: 'btn-row' }, h('button', { class: 'btn', html: MA.icon.svg('perspective-dice-six-faces-random') + ' Generate shape', onclick: () => this.randomShape(shape.value, +pct.value / 100, withT.checked) })), h('p', { class: 'hint' }, 'Replaces the land (and terrain, if ticked). Then reshape it with the brushes.')));
-      const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden' }); file.onchange = () => { const f = file.files[0]; if (!f) return; const img = new Image(); img.onload = () => { this.guide = img; this.redraw(); URL.revokeObjectURL(img.src); MA.dom.toast('Guide image loaded. Trace over it with the Land Brush or Land Shape tool.'); }; img.src = URL.createObjectURL(f); };
-      R.appendChild(this.sec('Trace an image', h('p', { class: 'hint' }, 'Load a scanned sketch, a photo of a hand-drawn map or any picture, and trace its coastline. The image is only a guide: it is not saved into the world.'), file,
-        h('div', { class: 'btn-row' }, h('button', { class: 'btn', html: MA.icon.svg('scroll-unfurled') + ' Load image…', onclick: () => file.click() }), h('button', { class: 'btn', html: 'Remove', onclick: () => { this.guide = null; this.redraw(); } })),
+      const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden' }); file.onchange = async () => { const f = file.files[0]; file.value = ''; if (!f) return; const img = new Image(); img.onload = async () => {
+        const how = MA.SketchImport ? await MA.SketchImport.choose(img) : 'trace'; if (how === 'build') { MA.SketchImport.open(img, this); return; } if (how !== 'trace') return;
+        this.guide = img; this.redraw(); MA.dom.toast('Guide image loaded. Trace over it with the Land Brush or Land Shape tool.'); }; img.src = URL.createObjectURL(f); };
+      R.appendChild(this.sec('Use a drawing', h('p', { class: 'hint' }, 'Load a scan or photo of a hand-drawn map. Trace it yourself, or let me build the map from it: I find the coastline, terrain, rivers, roads and towns, and you check them before anything is built.'), file,
+        h('div', { class: 'btn-row' }, h('button', { class: 'btn', html: MA.icon.svg('scroll-unfurled') + ' Load drawing…', onclick: () => file.click() }), h('button', { class: 'btn', html: 'Remove', onclick: () => { this.guide = null; this.sketchLayer = null; this.redraw(); } })),
         this.range('Guide opacity', 0.05, 1, 0.05, this.guideAlpha, (v) => Math.round(v * 100) + '%', (v) => { this.guideAlpha = v; this.redraw(); })));
       R.appendChild(this.sec('Legend', h('p', { class: 'hint' }, 'Blue is sea, parchment is land. Coloured patches are painted terrain (only shown on land). Blue lines are rivers, brown dashes are roads and trails, red dashes are borders. Draw rivers from the source (mountains) to the mouth (sea): they widen as they flow.')));
       this.updateUndo();
@@ -319,6 +322,7 @@
       try {
         const st = this.st; const { world, dOcean, rng } = MA.WorldGen.fromSketch(this.sketchOpts());
         Object.assign(world.settings, { theme: st.theme, compass: st.compass, frame: st.frame });
+        if (this.sketchLayer) world.sketch = Object.assign({}, this.sketchLayer); // the drawing it was built from, as a faint layer
         for (const p of this.places) {
           const nm = (p.name || '').trim() || this.autoName(p);
           if (p.kind === 'settlement') { const s = { id: U.uid('stl'), name: nm, type: p.type, x: p.x, y: p.y, townId: null, notes: p.notes || '', hidden: !!p.hidden }; if (p.icon) s.icon = p.icon; if (p.color) s.color = p.color; if (p.labelColor) s.labelColor = p.labelColor; if (p.scale && p.scale !== 1) s.scale = p.scale; world.settlements.push(s); }
@@ -455,7 +459,7 @@
       if (d.kind === 'move') { d.p.x = U.clamp(x - d.off[0], 0, W); d.p.y = U.clamp(y - d.off[1], 0, H); }
       else if (d.kind === 'resize') { const f = Math.hypot(x - d.p.x, y - d.p.y) / d.d0; if (d.p.kind === 'label') d.p.size = U.clamp(Math.round(d.s0 * f * 10) / 10, 1, 60); else d.p.scale = U.clamp(Math.round(d.s0 * f * 100) / 100, 0.4, 4); if (!this._rsT) this._rsT = setTimeout(() => { this._rsT = null; if (this.step === 3) this.placesPanel(); }, 250); } }
     keyDown(e) {
-      if (!this.el || $('.modal-back')) return; const tag = (e.target.tagName || '').toLowerCase(); const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+      if (!this.el || $('.modal-back') || (MA.SketchImport && MA.SketchImport.inst)) return; const tag = (e.target.tagName || '').toLowerCase(); const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
       const mod = e.ctrlKey || e.metaKey; let handled = false;
       if (e.key === 'Escape' && !typing) { if (this.step === 3 && this.placeTool !== 'select') { this.placeTool = 'select'; this.markTools(); } else if (this.sel) { this.sel = null; this.placesPanel(); this.redraw(); } else this.cancel(); handled = true; }
       else if (mod && (e.key === 'z' || e.key === 'Z') && !typing && this.step === 1) { e.shiftKey ? this.redo() : this.undo(); handled = true; }

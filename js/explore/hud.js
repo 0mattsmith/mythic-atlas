@@ -205,18 +205,20 @@
         const icons = { Knight: 'black-knight-helm', Barbarian: 'battle-axe', Mage: 'wizard-face', Rogue: 'crossed-swords', Rogue_Hooded: 'hooded-figure' };
         wrap.innerHTML = `<div class="x-select-card"><div class="x-select-head">${icon('treasure-map')}<div><h1>${esc(E.world.name)}</h1><p>${fromMenu ? 'Choose a new hero.' : 'Choose your hero and where your journey begins.'}</p></div></div>
           <div class="x-heroes">${X.HEROES.map((h) => `<button class="x-hero ${h.key === pick ? 'on' : ''}" data-k="${h.key}" style="--hc:${h.color}"><span class="x-hero-ico">${icon(icons[h.key])}</span><b>${esc(h.name)}</b><small>${esc(h.desc)}</small></button>`).join('')}</div>
+          ${MA.Species ? MA.Species.pickerHtml() : ''}
           ${fromMenu ? '' : `<div class="x-select-row"><label>Hero name<input type="text" maxlength="28" placeholder="Name your adventurer" value="${esc(localStorage.getItem('ma:explore:name') || '')}"></label>
           <label>Begin at<select>${saved ? '<option value="__saved">Where I left off</option>' : ''}${towns.map((T0) => `<option value="${T0.stl.id}">${esc(T0.stl.name)} (${esc((MA.SETTLEMENTS[T0.stl.type] || {}).name || '')})</option>`).join('')}${E.G.caves.length ? '<option value="__cave">Outside a mysterious cave</option>' : ''}</select></label>
           <label>Graphics<select data-q>${Object.entries(X.QUALITY).map(([k, v]) => `<option value="${k}" ${k === E.settings.quality ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label></div>`}
           <div class="x-select-go"><button class="x-btn gold big">${fromMenu ? 'Become this hero' : 'Begin the adventure'}</button>${fromMenu ? '<button class="x-btn" data-cancel>Cancel</button>' : '<button class="x-btn" data-back>Back to the map</button>'}</div>
           <p class="x-select-tip">Tip: everything you drew becomes the world. Rivers flow, mountains rise, every town and building is here, and Dungeon / Cave markers become caves you can walk into.</p></div>`;
-        this.root.appendChild(wrap);
+        this.root.appendChild(wrap); if (MA.Species) MA.Species.wirePicker(wrap);
         wrap.querySelectorAll('.x-hero').forEach((b) => b.addEventListener('click', () => { pick = b.dataset.k; wrap.querySelectorAll('.x-hero').forEach((x) => x.classList.toggle('on', x === b)); }));
         const go = async () => {
           localStorage.setItem('ma:explore:hero', pick); const nameI = wrap.querySelector('input[type=text]'); if (nameI) { this.heroName = nameI.value.trim(); localStorage.setItem('ma:explore:name', this.heroName); }
           const qs = wrap.querySelector('[data-q]'); if (qs && qs.value !== E.settings.quality) { E.settings.quality = qs.value; E.saveSettings(); E.setQuality(qs.value); }
           const sel = wrap.querySelector('select:not([data-q])'); wrap.remove();
-          if (pick !== (E.player.hero && E.player.hero.key)) await E.player.load(pick);
+          const spChanged = MA.Species ? MA.Species.readPicker(wrap) : false;
+          if (spChanged || pick !== (E.player.hero && E.player.hero.key)) await E.player.load(pick);
           if (sel) { const v = sel.value; if (v === '__saved' && saved) E.player.teleport(saved.x, saved.z, saved.yaw); else if (v === '__cave') { const c = E.G.caves[0]; E.player.teleport(c.x + Math.sin(c.yaw) * 12, c.z + Math.cos(c.yaw) * 12, c.yaw + Math.PI); } else { const T0 = E.G.towns.find((t) => t.stl.id === v); if (T0) { const sp = E.G.spawnFor(T0.stl); if (sp) E.player.teleport(sp.x, sp.z, sp.yaw); } } }
           if (fromMenu) this.toggleMenu(false); resolve(true);
         };

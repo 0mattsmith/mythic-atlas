@@ -154,6 +154,7 @@
     // ---------- gallery ----------
     gallery() {
       const body = h('div', { class: 'pg' }); body.appendChild(h('p', { class: 'pg-intro' }, 'Start from a ready-made world. Open it as it is, or customise it in the Map Wizard: reshape the coast, repaint terrain and move or rename every place.'));
+      if (MA.RealWorlds) body.appendChild(h('p', { class: 'pg-intro' }, 'Or base your world on a real country: ', h('button', { class: 'btn', html: MA.icon.svg('world') + ' Real-world maps…', onclick: () => { closeFn && closeFn(null); MA.RealWorlds.gallery(); } })));
       const grid = h('div', { class: 'pg-grid' }); body.appendChild(grid); let closeFn = null;
       for (const p of MA.PRESETS) {
         const img = h('img', { class: 'pg-img', alt: p.name }); img.onerror = () => { img.onerror = null; setTimeout(() => { img.src = this.liveThumb(p); }, 30); }; img.src = this.thumb(p);

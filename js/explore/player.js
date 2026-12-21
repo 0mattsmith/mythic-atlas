@@ -24,6 +24,7 @@
       if (this.model) { E.scene.remove(this.model); }
       const g = await X.parseGLB(THREE, hero.model); const m = g.scene; m.scale.setScalar(X.HERO_SCALE);
       m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; if (o.material) { const old = o.material; o.material = new THREE.MeshLambertMaterial({ map: old.map, color: old.color }); old.dispose(); } } });
+      if (MA.Species && MA.Species.dress3D) { try { MA.Species.dress3D(THREE, m, MA.Species.heroLook()); } catch (e) { console.warn('species', e); } }
       this.model = m; (this.E.cave ? this.E.cave.scene : E.scene).add(m);
       this.mixer = new THREE.AnimationMixer(m); this.actions = {}; for (const clip of E.anims) this.actions[clip.name] = this.mixer.clipAction(clip);
       for (const k of ['Jump_Start', 'Jump_Land', hero.attack, hero.attack2, 'Dodge_Forward', 'Interact', 'Cheer', 'PickUp', 'Hit_A', 'Spellcast_Raise', 'Throw'].filter(Boolean)) { const a = this.actions[k]; if (a) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } }
