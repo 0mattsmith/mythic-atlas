@@ -92,9 +92,9 @@
           const k = y0 * W + x0; const e00 = E[k], e10 = E[k + 1], e01 = E[k + W], e11 = E[k + W + 1];
           const t = e00 + (e10 - e00) * fx, b = e01 + (e11 - e01) * fx; let e = t + (b - t) * fy;
           const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1);
-          e += this.lat(nA, cu, cv) * 4.5;
+          e += this.lat(nA, cu, cv) * 4.5; if (this.fine && e > -14 && e < 14) e += this.fineN(cu, cv);
           const idx = j * rw + i; V[idx] = e;
-          let tx = Math.round(cu + this.lat(nB, cu, cv) * 0.7), ty = Math.round(cv + this.lat(nC, cu, cv) * 0.7);
+          let tx = cu + this.lat(nB, cu, cv) * 0.7, ty = cv + this.lat(nC, cu, cv) * 0.7; if (this.fine) { tx += this.fineN(cu + 31.7, cv) * 0.11; ty += this.fineN(cu, cv + 17.3) * 0.11; } tx = Math.round(tx); ty = Math.round(ty);
           tx = tx < 0 ? 0 : tx >= W ? W - 1 : tx; ty = ty < 0 ? 0 : ty >= H ? H - 1 : ty;
           const tt = T[ty * W + tx]; TT[idx] = tt; WAT[idx] = (e <= 0 || tt === LAKE) ? 1 : 0;
         }
@@ -124,11 +124,12 @@
             if (tt === FARM) { const fxk = Math.floor(u / 2.3 + 0.37 * Math.floor(wv / 1.7)), fyk = Math.floor(wv / 1.7); const hv = U.hash2(fxk, fyk, 7); const m = 0.88 + hv * 0.2; r *= m; g *= m * (hv > 0.7 ? 1.04 : 1); b *= m * (hv < 0.3 ? 0.9 : 1); const ex = (u / 2.3 + 0.37 * fyk) % 1, ey = (wv / 1.7) % 1; if (ex < 0.05 || ey < 0.06) { r *= 0.78; g *= 0.82; b *= 0.72; } }
             // hillshade
             const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1); const x0 = Math.min(Math.floor(cu), W - 2), y0 = Math.min(Math.floor(cv), H - 2); const fx = cu - x0, fy = cv - y0; const k = y0 * W + x0;
-            const gx = (E[k + 1] - E[k]) * (1 - fy) + (E[k + W + 1] - E[k + W]) * fy; const gy = (E[k + W] - E[k]) * (1 - fx) + (E[k + W + 1] - E[k + 1]) * fx;
+            let gx, gy; if (this.fine) { const g = this.smoothGrad(x0, y0, fx, fy); gx = g[0]; gy = g[1]; } else { gx = (E[k + 1] - E[k]) * (1 - fy) + (E[k + W + 1] - E[k + W]) * fy; gy = (E[k + W] - E[k]) * (1 - fx) + (E[k + W + 1] - E[k + 1]) * fx; }
             const shd = U.clamp(-(gx + gy) * 0.006, -0.12, 0.12); r *= 1 + shd; g *= 1 + shd; b *= 1 + shd;
             if (tt === BEACH || tt === MA.T.desert) { if (U.hash2(px, py, 3) > 0.93) { r *= 0.82; g *= 0.8; b *= 0.75; } }
             // coast ink line
             let nearW = WAT[idx - 1] | WAT[idx + 1] | WAT[idx - rw] | WAT[idx + rw];
+            if (!nearW && this.fine && S >= 40) nearW = WAT[idx - 2] | WAT[idx + 2] | WAT[idx - rw * 2] | WAT[idx + rw * 2];
             if (!nearW && (WAT[idx - rw - 1] | WAT[idx - rw + 1] | WAT[idx + rw - 1] | WAT[idx + rw + 1])) nearW = 2;
             if (nearW) { const a = nearW === 1 ? 0.92 : 0.5; r += (ink[0] - r) * a; g += (ink[1] - g) * a; b += (ink[2] - b) * a; }
             else if (tt === CL) { const n2 = WAT[idx - 2] | WAT[idx + 2] | WAT[idx - rw * 2] | WAT[idx + rw * 2]; if (n2) { r = ink[0]; g = ink[1]; b = ink[2]; } }

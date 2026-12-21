@@ -116,7 +116,8 @@
     stlAt(wx, wy, mode) { const w = this.world, z = this.view.cam.z, dm = this.app.dmMode; let best = null, bd = 1e9; const ctx = this.app.octx;
       for (const s of w.settlements) { if (s.hidden && !dm) continue; if (!this.hitOk('settlement', s, mode)) continue; const def = MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village; const size = this.stlSize(s) / z; const d = Math.hypot(wx - s.x, wy - s.y);
         let hit = d < size / 2 + 5 / z;
-        if (!hit) { const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * (s.scale || 1) / z; const ty = s.y + size * 0.55 + fs * 0.7; if (Math.abs(wy - ty) < fs * 0.65) { ctx.save(); ctx.font = (fs * z) + 'px MedievalSharp'; const tw = ctx.measureText(s.name || '').width / z; ctx.restore(); hit = Math.abs(wx - s.x) < tw / 2 + 3 / z; } }
+        const lp = this._lblPos && this._lblPos.get(s.id); if (!hit && lp && lp.b) hit = wx >= lp.b.x0 - 3 / z && wx <= lp.b.x1 + 3 / z && wy >= lp.b.y0 && wy <= lp.b.y1;
+        else if (!hit && lp !== null) { const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * (s.scale || 1) / z; const ty = s.y + size * 0.55 + fs * 0.7; if (Math.abs(wy - ty) < fs * 0.65) { ctx.save(); ctx.font = (fs * z) + 'px MedievalSharp'; const tw = ctx.measureText(s.name || '').width / z; ctx.restore(); hit = Math.abs(wx - s.x) < tw / 2 + 3 / z; } }
         if (hit && d < bd) { bd = d; best = s; } }
       return best; }
     hitTest(wx, wy, mode) {
@@ -226,22 +227,23 @@
       // drop shadow under the sheet
       if (!exporting) D.sheetShadow(ctx, w.W, w.H, z);
       ctx.imageSmoothingEnabled = true; const R = this.renderer; const baked = L.terrain && L.symbols && R.sheet;
-      if (baked) { const pick = R.sheetFor(z * (v.dpr || 1) / R.S); ctx.imageSmoothingQuality = pick.q; ctx.drawImage(pick.img, 0, 0, w.W, w.H); }
+      if (baked) { const pick = R.sheetFor(z * (v.dpr || 1) / R.S); ctx.imageSmoothingQuality = pick.q; ctx.drawImage(pick.img, 0, 0, w.W, w.H); if (this.drawDetail) this.drawDetail(ctx, exporting); }
       else { ctx.imageSmoothingQuality = 'medium'; if (L.terrain) ctx.drawImage(R.base, 0, 0, w.W, w.H); else { ctx.fillStyle = th.paper; ctx.fillRect(0, 0, w.W, w.H); }
         if (L.symbols) ctx.drawImage(R.sym, 0, 0, w.W, w.H); }
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w.W, w.H); ctx.clip();
+      if (th.rhumb && MA.Carto) MA.Carto.rhumb(ctx, w, th);
       // lines
       for (const ln of w.lines) if (this.lineVisible(ln) && this.layerShown('line', ln)) this.withAlpha(ctx, 'line', ln, () => this.drawLine(ctx, ln, th, z));
       // labels
       if (L.labels) for (const l of w.labels) { if (!this.layerShown('label', l)) continue; const isSel = this.sel && this.sel.id === l.id; const col = l.color || (l.style === 'water' ? th.water : th.label); const la = this.layerAlpha('label', l); ctx.save(); ctx.globalAlpha *= la;
-        D.text(ctx, l.text, l.x, l.y, { size: l.size, font: l.style === 'region' ? 'Cinzel' : l.style === 'water' ? 'IM Fell English' : 'MedievalSharp', weight: l.style === 'region' ? 700 : '', italic: l.style === 'water', spacing: l.style === 'region' ? 0.25 : 0.05, color: col, halo: l.style === 'region' ? null : th.labelHalo, angle: l.angle || 0, alpha: l.style === 'region' ? 0.72 * U.clamp((220 - l.size * z) / 110, 0.12, 1) : 1 });
+        D.text(ctx, l.text, l.x, l.y, { size: l.size, font: l.style === 'region' ? 'Cinzel' : l.style === 'water' ? 'IM Fell English' : 'MedievalSharp', weight: l.style === 'region' ? 700 : '', italic: l.style === 'water', spacing: l.style === 'region' ? 0.25 : 0.05, color: col, halo: l.style === 'region' ? null : th.labelHalo, angle: l.angle || 0, curve: l.curve || 0, alpha: l.style === 'region' ? 0.72 * U.clamp((220 - l.size * z) / 110, 0.12, 1) : 1 });
         if (isSel && !exporting) { ctx.save(); ctx.font = this.labelFont(l, l.size); const tw = ctx.measureText(l.text).width * (l.style === 'region' ? 1.25 : 1.05); ctx.translate(l.x, l.y); ctx.rotate(l.angle || 0); ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2 / z; ctx.setLineDash([5 / z, 4 / z]); ctx.strokeRect(-tw / 2 - 4 / z, -l.size * 0.65, tw + 8 / z, l.size * 1.3); ctx.restore(); } ctx.restore(); }
       // compass + frame
       if (w.settings.compass) D.compass(ctx, w.W * 0.075 + w.H * 0.03, w.H * 0.83, Math.min(w.W, w.H) * 0.075, th.ink, th.border);
       // vignette
-      if (!baked && w.settings.theme === 'parchment') { const g = ctx.createRadialGradient(w.W / 2, w.H / 2, Math.min(w.W, w.H) * 0.35, w.W / 2, w.H / 2, Math.max(w.W, w.H) * 0.75); g.addColorStop(0, 'rgba(90,60,20,0)'); g.addColorStop(1, 'rgba(90,60,20,0.28)'); ctx.fillStyle = g; ctx.fillRect(0, 0, w.W, w.H); }
+      if (!baked && (th.vignette !== undefined ? th.vignette : w.settings.theme === 'parchment')) { const g = ctx.createRadialGradient(w.W / 2, w.H / 2, Math.min(w.W, w.H) * 0.35, w.W / 2, w.H / 2, Math.max(w.W, w.H) * 0.75); g.addColorStop(0, 'rgba(90,60,20,0)'); g.addColorStop(1, th.vignette || 'rgba(90,60,20,0.28)'); ctx.fillStyle = g; ctx.fillRect(0, 0, w.W, w.H); }
       ctx.restore();
-      if (w.settings.frame) { const f = Math.min(w.W, w.H) * 0.012; ctx.strokeStyle = th.ink; ctx.lineWidth = f * 0.5; ctx.strokeRect(f * 0.25, f * 0.25, w.W - f * 0.5, w.H - f * 0.5); ctx.lineWidth = f * 0.12; ctx.strokeRect(f * 1.0, f * 1.0, w.W - f * 2, w.H - f * 2); }
+      if (w.settings.frame) { if (MA.Carto) MA.Carto.frame(ctx, w, th); else { const f = Math.min(w.W, w.H) * 0.012; ctx.strokeStyle = th.ink; ctx.lineWidth = f * 0.5; ctx.strokeRect(f * 0.25, f * 0.25, w.W - f * 0.5, w.H - f * 0.5); ctx.lineWidth = f * 0.12; ctx.strokeRect(f * 1.0, f * 1.0, w.W - f * 2, w.H - f * 2); } }
       // grid
       if (L.grid && w.settings.grid.type !== 'none') D.grid(ctx, v, w.settings.grid, 0, 0, w.W, w.H);
       // night overlay (before icons so settlements glow)
@@ -251,7 +253,9 @@
       // markers
       if (L.markers) for (const m of w.markers) { if (m.hidden && !dm) continue; if (!this.layerShown('marker', m)) continue; ctx.save(); ctx.globalAlpha *= this.layerAlpha('marker', m); this._drawMarker(ctx, m, th, z, exporting); ctx.restore(); }
       // settlements
+      this._lblPos = L.settlements && MA.Carto ? MA.Carto.placeLabels(this, z, dm) : null;
       if (L.settlements) { const sorted = w.settlements.slice().sort((a, b) => a.y - b.y); for (const s of sorted) { if (s.hidden && !dm) continue; if (!this.layerShown('settlement', s)) continue; this.withAlpha(ctx, 'settlement', s, () => this.drawSettlement(ctx, s, th, z, night, exporting)); } }
+      if (this.drawFurniture) this.drawFurniture(ctx, th, exporting, dm);
     }
     _drawMarker(ctx, m, th, z, exporting) { { if (MA.WorldExtras && MA.WorldExtras.drawMarker(ctx, m, th, z, this, exporting)) return; const s = 24 * (m.scale || 1) / z; const ga0 = ctx.globalAlpha; ctx.globalAlpha = ga0 * (m.hidden ? 0.55 : 1); D.badge(ctx, m.icon || (MA.MARKERS[m.type] || MA.MARKERS.pin).icon, m.x, m.y, s, '#f6ecd2', m.color || '#8b1a1a', m.color || '#8b1a1a', 'pin'); ctx.globalAlpha = ga0;
         if (this.sel && this.sel.id === m.id && !exporting) { ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.arc(m.x, m.y - s * 0.95, s * 0.75, 0, 7); ctx.stroke(); }
@@ -265,13 +269,16 @@
       const def = MA.WORLD_LINES[ln.kind] || MA.WORLD_LINES.road; const wd = def.width * (ln.width || 1); const pts = D.smoothPts(ln.points); const sel = this.sel && this.sel.id === ln.id;
       ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       if (sel) { ctx.strokeStyle = 'rgba(212,160,23,0.55)'; ctx.lineWidth = wd + 8 / z; ctx.beginPath(); G.smoothPath(ctx, ln.points); ctx.stroke(); }
-      if (ln.kind === 'river') { const n = pts.length; const col = ln.color || th.river; const minW = 1.1 / z;
+      let namePts = pts;
+      if (ln.kind === 'river' && MA.Carto) { namePts = MA.Carto.river(ctx, pts, wd, ln.color || th.river, th.ink, z, U.hash2(ln.points.length, Math.round(ln.points[0][0] * 7), 5) * 6.28) || pts; }
+      else if (ln.kind === 'river') { const n = pts.length; const col = ln.color || th.river; const minW = 1.1 / z;
         for (let pass = 0; pass < 2; pass++) { ctx.strokeStyle = pass ? col : th.ink; for (let i = 0; i < n - 1; i++) { const t = (i / (n - 1)); const lw = Math.max(minW, wd * (0.25 + 0.75 * t)); ctx.lineWidth = pass ? lw : lw + Math.max(0.6 / z, wd * 0.25); ctx.beginPath(); ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo(pts[i + 1][0], pts[i + 1][1]); ctx.stroke(); } } }
       else if (ln.kind === 'border') { ctx.strokeStyle = U.rgba(ln.color || th.border, 0.25); ctx.lineWidth = Math.max(wd * 2.4, 4 / z); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const p of pts) ctx.lineTo(p[0], p[1]); ctx.stroke(); ctx.strokeStyle = ln.color || th.border; ctx.lineWidth = Math.max(wd * 0.5, 1.2 / z); ctx.setLineDash([wd * 3, wd * 1.2, wd * 0.5, wd * 1.2]); ctx.stroke(); }
       else { const trail = ln.kind === 'trail'; ctx.strokeStyle = U.rgba(th.paper, 0.6); ctx.lineWidth = Math.max(wd * 1.8, 2.5 / z); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const p of pts) ctx.lineTo(p[0], p[1]); ctx.stroke(); ctx.strokeStyle = ln.color || th.road; ctx.lineWidth = Math.max(wd * 0.7, 1.1 / z); ctx.setLineDash(trail ? [wd * 0.3, wd * 1.4] : [wd * 2.2, wd * 1.1]); ctx.stroke(); }
       ctx.setLineDash([]);
       if (sel) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#a07000'; ctx.lineWidth = 1.5 / z; for (const p of ln.points) { ctx.beginPath(); ctx.arc(p[0], p[1], 4.5 / z, 0, 7); ctx.fill(); ctx.stroke(); } }
-      if (ln.name && this.view.cam.z > 3) { const m = pts[Math.floor(pts.length / 2)], m2 = pts[Math.min(pts.length - 1, Math.floor(pts.length / 2) + 2)]; let a = Math.atan2(m2[1] - m[1], m2[0] - m[0]); if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI; D.text(ctx, ln.name, m[0], m[1] - wd - 6 / z, { size: 12 / z, font: 'IM Fell English', italic: true, color: ln.kind === 'river' ? th.water : th.ink, halo: th.labelHalo, angle: a }); }
+      if (ln.name && this.view.cam.z > 3 && D.textPath && D.textPath(ctx, ln.name, namePts, { size: 12 / z, font: 'IM Fell English', italic: true, color: ln.kind === 'river' ? th.water : th.ink, halo: th.labelHalo, offset: wd * 0.5 + 7 / z, spacing: 0.04 })) {}
+      else if (ln.name && this.view.cam.z > 3) { const m = pts[Math.floor(pts.length / 2)], m2 = pts[Math.min(pts.length - 1, Math.floor(pts.length / 2) + 2)]; let a = Math.atan2(m2[1] - m[1], m2[0] - m[0]); if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI; D.text(ctx, ln.name, m[0], m[1] - wd - 6 / z, { size: 12 / z, font: 'IM Fell English', italic: true, color: ln.kind === 'river' ? th.water : th.ink, halo: th.labelHalo, angle: a }); }
       ctx.restore();
     }
     drawSettlement(ctx, s, th, z, night, exporting) {
@@ -281,7 +288,8 @@
       const fill = night ? '#f3d9a0' : (s.type === 'ruins' ? '#ddd5c4' : '#f6ecd2'); const ink = s.type === 'ruins' ? '#6b6155' : th.ink;
       D.badge(ctx, s.icon || def.icon, s.x, s.y, size, fill, s.color || ink, s.color || (s.type === 'castle' || s.type === 'fortified' || s.type === 'city' ? '#7a1f1f' : ink));
       const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * (s.scale || 1) / z;
-      D.text(ctx, s.name, s.x, s.y + size * 0.55 + fs * 0.7, { size: fs, font: 'MedievalSharp', color: night ? '#fff1cf' : (s.labelColor || th.ink), halo: night ? 'rgba(20,20,40,0.8)' : th.labelHalo, haloW: 0.3 });
+      const lp = this._lblPos && this._lblPos.has(s.id) ? this._lblPos.get(s.id) : undefined;
+      if (lp !== null) D.text(ctx, s.name, s.x + (lp ? lp.dx : 0), s.y + (lp ? lp.dy : size * 0.55 + fs * 0.7), { align: lp ? lp.al : 'center', size: fs, font: 'MedievalSharp', color: night ? '#fff1cf' : (s.labelColor || th.ink), halo: night ? 'rgba(20,20,40,0.8)' : th.labelHalo, haloW: 0.3 });
       ctx.restore();
     }
     drawTransient(ctx, th, z) {

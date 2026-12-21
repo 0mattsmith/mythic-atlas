@@ -273,7 +273,7 @@
     updateTopbar() {
       if (!this.world) return; const g = this.gridObj(); $('#btn-grid').classList.toggle('on', g.type !== 'none'); $('#btn-grid').title = 'Grid: ' + g.type + ' (G)';
       $('#btn-night').classList.toggle('on', this.night); $('#btn-night').innerHTML = MA.icon.svg(this.night ? 'moon' : 'sun') + '<span>' + (this.night ? 'Night' : 'Day') + '</span>';
-      $('#btn-theme').innerHTML = MA.icon.svg('paint-bucket') + '<span>' + (this.world.settings.theme === 'parchment' ? 'Parchment' : 'Colour') + '</span>';
+      $('#btn-theme').innerHTML = MA.icon.svg('paint-bucket') + '<span>' + ({ parchment: 'Parchment', colour: 'Colour', inkwash: 'Ink & Wash', mono: 'Sketch', seachart: 'Sea Chart', vellum: 'Vellum' }[this.world.settings.theme] || 'Style') + '</span>';
       $('#btn-dm').classList.toggle('on', this.dmMode); $('#btn-dm').innerHTML = MA.icon.svg(this.dmMode ? 'eye-target' : 'hidden') + '<span>' + (this.dmMode ? 'DM view' : 'Player view') + '</span>';
       $('#mode-pill').textContent = { world: 'World Map Editor', town: 'Town Editor', interior: 'Building View', cave: 'Cave View' }[this.mode];
       document.body.dataset.mode = this.mode; UI.updateBreadcrumb(); this._miniVersion = (this._miniVersion || 0) + 1;
@@ -289,7 +289,7 @@
       $('#btn-undo').onclick = () => this.undo(); $('#btn-redo').onclick = () => this.redo();
       $('#btn-zin').onclick = () => this.zoomBy(1.3); $('#btn-zout').onclick = () => this.zoomBy(1 / 1.3); $('#btn-fit').onclick = () => this.ed.fit(true); this.bindZoomBar();
       $('#btn-grid').onclick = () => this.cycleGrid();
-      $('#btn-theme').onclick = () => { const s = this.world.settings; s.theme = s.theme === 'parchment' ? 'colour' : 'parchment'; this.worldEd.renderer.applyTheme(); this.worldEd.renderer.renderAll(); this.changed(); this.updateTopbar(); UI.buildToolbar(); UI.refreshPanel(); };
+      $('#btn-theme').onclick = () => { const s = this.world.settings; const ks = Object.keys(MA.THEMES); s.theme = ks[(ks.indexOf(s.theme) + 1) % ks.length]; this.worldEd.renderer.applyTheme(); this.worldEd.renderer.renderAll(); this.changed(); this.updateTopbar(); UI.buildToolbar(); UI.refreshPanel(); };
       $('#btn-night').onclick = () => this.toggleNight();
       $('#btn-dm').onclick = () => { this.dmMode = !this.dmMode; this.updateTopbar(); this.requestRender(); MA.dom.toast(this.dmMode ? 'DM view: hidden locations are shown.' : 'Player view: hidden locations are concealed.'); };
       $('#btn-settings').onclick = () => UI.setTab('map');

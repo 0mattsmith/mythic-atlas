@@ -86,6 +86,15 @@ Besides village, town, city, castle, port, mining and ruins, you can pick a haml
 - **`.dndmap` project files**: the app's own file type (JSON inside). Older `.atlas.json` files still load. Drop a project file onto the map to open it.
 - **First-run tour**: shows where everything is; replay it from Help or Settings.
 
+## Cartography
+
+- **Sharp at any zoom**: zoom in past the resolution of the world map and the part you are looking at is re-drawn at that zoom (coasts gain fine detail, mountains, forests and ripples stay crisp). Tiles appear a moment after you stop zooming.
+- **Curved labels**: select a label and use **Curve** to arch or bow it along a smooth arc.
+- **Names follow their line**: river and road names are written along the river or road. Settlement names move beside, above or below their icon to stay out of each other's way; when it is crowded, the smallest places drop their names until you zoom in.
+- **Rivers** are drawn as smooth, tapered ribbons with a gentle meander.
+- **Map furniture** (Settings → Map furniture): border style (double, single, ornate with corners, chart bars), scale bar, title cartouche with a subtitle, and a legend that lists what is on your map. Each can be placed in any corner and is included in PNG and PDF exports.
+- **Map styles**: Traditional Parchment, Colourful Fantasy, Ink & Wash, Monochrome Sketch, Sea Chart (with rhumb lines) and Old Vellum. Switch with the style button in the top bar or under Settings.
+
 ## Keyboard shortcuts
 
 `Ctrl+Z` undo · `Ctrl+Y` redo · `Ctrl+S` save · `Ctrl+K` quick search · `V` select · `H` pan · `M` measure · `L` label · `E` erase · `G` grid · `N` day/night · `R` rotate · `Ctrl+D` duplicate · `Del` delete · `[` `]` brush size · `0` fit · `Esc` back up a level. Press `?` in the app for the full list.
