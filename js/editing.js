@@ -62,6 +62,7 @@
   // the move gizmo: arrows from the selection's centre, in screen pixels
   const GZ = { len: 64, head: 12, box: 9 };
   M.gizmoTarget = function () {
+    if (!MA.Gizmo.on()) return null;
     if (this.tool !== 'select' || this.drag && this.drag.kind === 'pan') return null; const ml = this.multiList(); if (ml) { const pts = ml.filter((m) => !this.posLocked(m.type, m.o)).map((m) => this.centerOf(m.type, m.o)); if (!pts.length) return null; let x = 0, y = 0; for (const p of pts) { x += p[0]; y += p[1]; } return { multi: ml, c: [x / pts.length, y / pts.length] }; }
     const o = this.getSel(); if (!o || this.posLocked(this.sel.type, o) || this.lockOf(this.sel.type, o)) return null; if (MA.WorldExtras && isWorld(this) && this.sel.type === 'marker' && MA.WorldExtras.isSpecial(o) && o.points) return null;
     return { type: this.sel.type, o, c: this.centerOf(this.sel.type, o) };
@@ -217,6 +218,7 @@
     };
     P.keyDown = function (e) {
       const mod = e.ctrlKey || e.metaKey, k = e.key;
+      if (!mod && !e.altKey && (k === 't' || k === 'T')) { MA.Gizmo.toggle(); return true; }
       if (mod && (k === 'g' || k === 'G')) { e.preventDefault(); if (e.shiftKey) this.ungroupSel(); else this.groupSel(); return true; }
       if (mod && (k === 'a' || k === 'A')) { e.preventDefault(); if (this.tool !== 'select' && this.app.setTool) this.app.setTool('select'); this.selectAll(); return true; }
       if ((k === 'Delete' || k === 'Backspace') && this.multiList()) { this.deleteMulti(); return true; }
@@ -313,3 +315,28 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
   setTimeout(boot, 500);
 })(window.MA);
+
+// ------------------------------------------------------------------ move arrows (gizmo) on/off, remembered for this browser
+(function () {
+  'use strict';
+  const MA = window.MA; const P = () => MA.Prefs;
+  const G = MA.Gizmo = {
+    on() { const v = P() ? P().get('gizmo') : undefined; return v !== false; },
+    set(v) { if (P()) P().set('gizmo', !!v); G.sync(); const a = MA.app; if (a && a.requestOverlay) { a._gzHover = null; if (a.ed) a.ed._gzHover = null; a.requestOverlay(); if (a.requestRender) a.requestRender(); if (a.positionPopup) a.positionPopup(); } },
+    toggle() { G.set(!G.on()); MA.dom.toast(G.on() ? 'Move arrows on. Drag the red or green arrow to move along one direction (T to hide them).' : 'Move arrows off. You can still drag things to move them (T brings the arrows back).'); },
+    sync() { const b = document.getElementById('zb-gizmo'); if (b) { b.classList.toggle('on', G.on()); b.setAttribute('aria-pressed', G.on() ? 'true' : 'false'); } },
+  };
+  function install() {
+    const bar = document.getElementById('zoombar'); if (bar && !document.getElementById('zb-gizmo')) {
+      const b = document.createElement('button'); b.id = 'zb-gizmo'; b.type = 'button'; b.title = 'Move arrows on the selected object: on / off (T)';
+      b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 19 L5 5" stroke="#3f8a3a" stroke-width="2.4"/><path d="M5 2.5 L8.2 7 L1.8 7 Z" fill="#3f8a3a"/><path d="M5 19 L19 19" stroke="#b23a2a" stroke-width="2.4"/><path d="M21.5 19 L17 15.8 L17 22.2 Z" fill="#b23a2a"/><rect x="7.5" y="11.5" width="5" height="5" fill="#3a6fb2" opacity=".85"/></svg>';
+      b.addEventListener('click', () => G.toggle()); bar.insertBefore(b, bar.firstChild);
+      const sep = document.createElement('span'); sep.className = 'zb-sep'; bar.insertBefore(sep, b.nextSibling);
+    }
+    const st = document.createElement('style'); st.textContent = '#zoombar #zb-gizmo{opacity:.55;filter:grayscale(.8)}#zoombar #zb-gizmo.on{opacity:1;filter:none;box-shadow:0 0 0 2px rgba(212,160,23,.75)}#zoombar .zb-sep{width:1px;height:18px;background:#6b4a2a}'; document.head.appendChild(st);
+    G.sync();
+    // app preferences checkbox
+    const Pal = MA.Palette; if (Pal && Pal.prefsSection && !Pal._gz) { Pal._gz = true; const base = Pal.prefsSection; Pal.prefsSection = function () { const box = base.call(this); try { const h = MA.dom.h; const cb = h('input', { type: 'checkbox', checked: G.on() }); cb.addEventListener('change', () => G.set(cb.checked)); const lab = h('label', { class: 'fld chk' }, cb, h('span', {}, 'Show move arrows on the selected object (T)')); const hint = box.querySelector('.hint'); if (hint && hint.nextSibling) box.insertBefore(lab, hint.nextSibling); else box.appendChild(lab); } catch (e) { console.error(e); } return box; }; }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
+})();

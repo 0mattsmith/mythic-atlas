@@ -7,7 +7,7 @@
 
   // ---------- app preferences (per browser) ----------
   const Prefs = MA.Prefs = {
-    defaults: { quickCommands: false },
+    defaults: { quickCommands: false, gizmo: true },
     all() { try { return Object.assign({}, this.defaults, JSON.parse(localStorage.getItem('ma:prefs') || '{}')); } catch (e) { return Object.assign({}, this.defaults); } },
     get(k) { return this.all()[k]; },
     set(k, v) { const a = this.all(); a[k] = v; try { localStorage.setItem('ma:prefs', JSON.stringify(a)); } catch (e) { /* ignore */ } },
@@ -59,7 +59,7 @@
       c('Export PNG image', 'treasure-map', () => a.exportAs('png')), c('Export PDF document', 'treasure-map', () => a.exportAs('pdf')), c('Load a project file', 'tied-scroll', () => a.importProject(), '', 'open import'),
       c('New world', 'scroll-quill', () => a.newWorldDialog()), c('Map Wizard', 'treasure-map', () => MA.wizard.open()), c('Prebuilt maps', 'scroll-unfurled', () => MA.Presets.gallery()), MA.RealWorlds ? c('Real-world maps (countries and counties)', 'world', () => MA.RealWorlds.gallery(), '', 'uk britain ireland europe usa australia country counties') : null, c('Your worlds', 'open-book', () => MA.ui.worldsDialog(), '', 'open manage'),
       c('Rename world', 'quill', () => MA.ui.renameWorld()), c('Undo', 'anticlockwise-rotation', () => a.undo(), 'Ctrl+Z'), c('Redo', '', () => a.redo(), 'Ctrl+Y'),
-      c('Toggle grid', 'hexes', () => a.cycleGrid(), 'G'), c('Day / night', 'moon', () => a.toggleNight(), 'N'), c('DM view / Player view', 'eye-target', () => $('#btn-dm').click()), c('Parchment / colourful style', 'paint-bucket', () => $('#btn-theme').click(), '', 'theme'),
+      c('Toggle grid', 'hexes', () => a.cycleGrid(), 'G'), c('Move arrows on / off', 'arrow-cursor', () => MA.Gizmo && MA.Gizmo.toggle(), 'T'), c('Day / night', 'moon', () => a.toggleNight(), 'N'), c('DM view / Player view', 'eye-target', () => $('#btn-dm').click()), c('Parchment / colourful style', 'paint-bucket', () => $('#btn-theme').click(), '', 'theme'),
       c('Fit to screen', 'compass', () => a.ed.fit(true), '0'), c('Zoom in', 'magnifying-glass', () => a.zoomBy(1.3), '+'), c('Zoom out', '', () => a.zoomBy(1 / 1.3), '-'), c('Show / hide minimap', '', () => $('#btn-minimap').click()),
       c('Layers', 'stack', () => MA.ui.setTab('layers')), c('Settings', 'cog', () => MA.ui.setTab('map')), c('Help & shortcuts', 'info', () => a.help(), '?'), c('Take the tour', 'direction-sign', () => MA.Tour && MA.Tour.start()),
       MA.Explore ? c('Explore in 3D', 'mountain-road', () => $('#btn-explore').click()) : null,
