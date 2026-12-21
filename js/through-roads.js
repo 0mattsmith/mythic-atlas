@@ -47,6 +47,31 @@
     },
     noteRemoved(town, lineObj) { if (!town || !lineObj || !lineObj.fromWorld) return; const still = (town.lines || []).some((l) => l !== lineObj && l.fromWorld === lineObj.fromWorld); if (still) return; town.removedWorldRoads = town.removedWorldRoads || []; if (!town.removedWorldRoads.includes(lineObj.fromWorld)) town.removedWorldRoads.push(lineObj.fromWorld); },
     restore(world, stl, town, id) { town.removedWorldRoads = (town.removedWorldRoads || []).filter((x) => x !== id); return TR.sync(world, stl, town); },
+    // bend a world road around the settlement: the part inside the town becomes a curve outside its ring
+    reroute(world, stl, lineId) {
+      const ln = (world.lines || []).find((l) => l.id === lineId); if (!ln) return false; const town = stl.townId && world.towns ? world.towns[stl.townId] : null; const F = TR.frame(world, stl, town);
+      const RX = F.rx * CUT * 1.3, RY = F.ry * CUT * 1.3; const q = (p) => Math.hypot((p[0] - stl.x) / RX, (p[1] - stl.y) / RY); const ang = (p) => Math.atan2((p[1] - stl.y) / RY, (p[0] - stl.x) / RX);
+      let changed = false;
+      for (let pass = 0; pass < 4; pass++) {
+        // densify so the crossing is found even when the road has few points
+        const step = Math.min(RX, RY) / 4; const P = []; for (let i = 0; i < ln.points.length - 1; i++) { const a = ln.points[i], b = ln.points[i + 1]; const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let k = 0; k < n; k++) P.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } P.push(ln.points[ln.points.length - 1].slice());
+        const i0 = P.findIndex((p) => q(p) < 1); if (i0 < 0) break; let i1 = i0; while (i1 < P.length - 1 && q(P[i1 + 1]) < 1) i1++;
+        if (i0 === 0 || i1 === P.length - 1) { // the road starts or ends inside the town: just stop it at the ring
+          if (i0 === 0) P.splice(0, i1 + 1); else P.splice(i0); ln.points = P.length >= 2 ? (MA.geom.simplify ? MA.geom.simplify(P, step / 3) : P) : ln.points; changed = true; break; }
+        const A = P[i0 - 1], B = P[i1 + 1]; let ta = ang(A), tb = ang(B);
+        // go round on the side the road passed closest to
+        let best = P[i0], bq = 9; for (let k = i0; k <= i1; k++) { const qq = q(P[k]); if (qq < bq) { bq = qq; best = P[k]; } } const tc = bq < 0.08 ? null : ang(best);
+        let d = tb - ta; while (d <= -Math.PI) d += Math.PI * 2; while (d > Math.PI) d -= Math.PI * 2; // the short way
+        if (tc !== null) { let dc = tc - ta; while (dc <= -Math.PI) dc += Math.PI * 2; while (dc > Math.PI) dc -= Math.PI * 2; const inShort = d > 0 ? (dc >= 0 && dc <= d) : (dc <= 0 && dc >= d); if (!inShort) d = d > 0 ? d - Math.PI * 2 : d + Math.PI * 2; }
+        const n = Math.max(3, Math.ceil(Math.abs(d) / (Math.PI / 12))); const arc = []; for (let k = 1; k < n; k++) { const t = ta + d * k / n; const bulge = 1 + 0.06 * Math.sin(Math.PI * k / n); arc.push([stl.x + Math.cos(t) * RX * bulge, stl.y + Math.sin(t) * RY * bulge]); }
+        P.splice(i0, i1 - i0 + 1, ...arc); ln.points = MA.geom.simplify ? MA.geom.simplify(P, step / 4) : P; changed = true;
+      }
+      if (changed && town) { town.lines = (town.lines || []).filter((l) => l.fromWorld !== lineId); town.removedWorldRoads = (town.removedWorldRoads || []).filter((x) => x !== lineId); }
+      return changed;
+    },
+    // run a reroute with world undo, from either editor
+    doReroute(stl, lineId) { const app = MA.app, w = app.world; const we = app.worldEd; if (we && we.checkpoint) we.checkpoint(); const ok = TR.reroute(w, stl, lineId); if (!ok) { MA.dom.toast('That road no longer crosses ' + stl.name + '.'); return; }
+      if (app.ed && app.ed.kind === 'town' && app.ed.select) app.ed.select(null); app.changed(); MA.ui.refreshPanel(); MA.dom.toast(TR.nameOf(w, lineId) + ' now curves around ' + stl.name + ' on the world map' + (app.mode === 'world' ? '. Ctrl+Z undoes it.' : '. Undo it from the world map with Ctrl+Z.')); },
     nameOf(world, id) { const l = (world.lines || []).find((x) => x.id === id); return l ? (l.name || (l.kind === 'trail' ? 'A trail' : 'A road')) : 'A road that is no longer on the world map'; },
   };
   function segNear(a, b, x, y, r) { return MA.geom.distToSeg(x, y, a[0], a[1], b[0], b[1]) < r; }
@@ -56,7 +81,7 @@
   const WE = MA.WorldEditor.prototype;
   WE.warnRoads = function (s) {
     const ls = TR.roadsThrough(this.world, s); if (!ls.length) return;
-    const nm = names(ls); MA.dom.toast(`Heads up: ${nm.charAt(0).toUpperCase() + nm.slice(1)} ${ls.length > 1 ? 'run' : 'runs'} through ${s.name}. ${ls.length > 1 ? 'They' : 'It'} will appear as ${ls.length > 1 ? 'streets' : 'a street'} on the town plan, where you can remove ${ls.length > 1 ? 'them' : 'it'}.`, 'warn');
+    const nm = names(ls); MA.dom.toast(`Heads up: ${nm.charAt(0).toUpperCase() + nm.slice(1)} ${ls.length > 1 ? 'run' : 'runs'} through ${s.name}. ${ls.length > 1 ? 'They' : 'It'} will appear as ${ls.length > 1 ? 'streets' : 'a street'} on the town plan, where you can remove ${ls.length > 1 ? 'them' : 'it'}, or select the settlement and choose Reroute to curve ${ls.length > 1 ? 'them' : 'it'} around.`, 'warn');
   };
   const oPlace = WE.placeSettlement; WE.placeSettlement = function (type, wx, wy) { const n0 = this.world.settlements.length; const r = oPlace.call(this, type, wx, wy); if (this.world.settlements.length > n0) this.warnRoads(this.world.settlements[this.world.settlements.length - 1]); return r; };
   const oUp = WE.pointerUp; WE.pointerUp = function (e, wx, wy) { const d = this.drag; const r = oUp.call(this, e, wx, wy); if (d && d.kind === 'move' && d.type === 'settlement' && d.cp && d.obj) this.warnRoads(d.obj); return r; };
@@ -88,16 +113,16 @@
         const app = MA.app;
         if (ed && ed.kind === 'world' && ed.sel && ed.sel.type === 'settlement' && !(ed.multiList && ed.multiList())) { const s = ed.getSel(); if (s) { const ls = TR.roadsThrough(ed.world, s); if (ls.length) { const town = s.townId && ed.world.towns ? ed.world.towns[s.townId] : null; const rem = new Set(town && town.removedWorldRoads || []);
           const box = h('div', { class: 'tr-box' }, h('div', { class: 'form-h' }, 'Roads through here'));
-          for (const l of ls) box.appendChild(h('div', { class: 'tr-row' + (rem.has(l.id) ? ' off' : '') }, h('span', { html: MA.icon.svg(l.kind === 'trail' ? 'stone-path' : 'road') }), h('span', {}, (l.name || (l.kind === 'trail' ? 'Trail' : 'Road')) + (rem.has(l.id) ? ' (removed from the town)' : ''))));
-          box.appendChild(h('p', { class: 'hint' }, 'World roads stop at the edge of the town (the dashed ring). Inside, they become streets on the town plan, where you can keep, reshape or remove them.'));
+          for (const l of ls) box.appendChild(h('div', { class: 'tr-row' + (rem.has(l.id) ? ' off' : '') }, h('span', { html: MA.icon.svg(l.kind === 'trail' ? 'stone-path' : 'road') }), h('span', {}, (l.name || (l.kind === 'trail' ? 'Trail' : 'Road')) + (rem.has(l.id) ? ' (removed from the town)' : '')), h('button', { class: 'btn mini', title: 'Bend this road around the settlement on the world map', onclick: () => TR.doReroute(s, l.id) }, 'Reroute')));
+          box.appendChild(h('p', { class: 'hint' }, 'World roads stop at the edge of the town (the dashed ring). Inside, they become streets on the town plan, where you can keep, reshape or remove them. Reroute bends the road around the settlement instead.'));
           box.appendChild(UI.buttons([{ label: 'Open the town plan', icon: 'medieval-village-01', action: () => app.enterTown(s) }])); el.appendChild(box); } } }
         if (ed && ed.kind === 'town' && ed.town) {
           const o = ed.sel && ed.sel.type === 'line' ? ed.getSel() : null;
-          if (o && o.fromWorld) el.insertBefore(h('div', { class: 'tr-box' }, h('p', { class: 'hint' }, `This street is part of ${TR.nameOf(ed.world, o.fromWorld)} from the world map. You can reshape it freely. Deleting it removes it from this town only: the road stays on the world map and stops at the town's edge.`), UI.buttons([{ label: 'Remove from this town', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }])), el.children[1] || null);
+          if (o && o.fromWorld) el.insertBefore(h('div', { class: 'tr-box' }, h('p', { class: 'hint' }, `This street is part of ${TR.nameOf(ed.world, o.fromWorld)} from the world map. You can reshape it freely. Deleting it removes it from this town only: the road stays on the world map and stops at the town's edge.`), UI.buttons([{ label: 'Reroute around the town', icon: 'road', action: () => TR.doReroute(ed.stl, o.fromWorld) }, { label: 'Remove from this town', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }])), el.children[1] || null);
           if (!ed.sel) { const fw = (ed.town.lines || []).filter((l) => l.fromWorld); const rem = ed.town.removedWorldRoads || []; if (fw.length || rem.length) { const box = h('div', { class: 'tr-box' }, h('div', { class: 'form-h' }, 'Roads from the world map'));
-            const seen = new Set(); for (const l of fw) { if (seen.has(l.fromWorld)) continue; seen.add(l.fromWorld); box.appendChild(h('div', { class: 'tr-row' }, h('span', { html: MA.icon.svg('road') }), h('span', {}, TR.nameOf(ed.world, l.fromWorld)), h('button', { class: 'btn mini', onclick: () => ed.select({ type: 'line', id: l.id }) }, 'Select'), h('button', { class: 'btn mini danger', onclick: () => { ed.checkpoint(); const ids = new Set(ed.town.lines.filter((x) => x.fromWorld === l.fromWorld).map((x) => x.id)); ed.town.lines = ed.town.lines.filter((x) => !ids.has(x.id)); TR.noteRemoved(ed.town, l); ed.select(null); app.changed(); } }, 'Remove'))); }
-            for (const id of rem) box.appendChild(h('div', { class: 'tr-row off' }, h('span', { html: MA.icon.svg('road') }), h('span', {}, TR.nameOf(ed.world, id) + ' (removed)'), h('button', { class: 'btn mini', onclick: () => { ed.checkpoint(); TR.restore(ed.world, ed.stl, ed.town, id); app.changed(); MA.ui.refreshPanel(); } }, 'Put back')));
-            box.appendChild(h('p', { class: 'hint' }, 'These world roads cross this town. They are ordinary streets here: reshape them, or remove them from this town only.')); el.appendChild(box); } }
+            const seen = new Set(); for (const l of fw) { if (seen.has(l.fromWorld)) continue; seen.add(l.fromWorld); box.appendChild(h('div', { class: 'tr-row' }, h('span', { html: MA.icon.svg('road') }), h('span', {}, TR.nameOf(ed.world, l.fromWorld)), h('button', { class: 'btn mini', onclick: () => ed.select({ type: 'line', id: l.id }) }, 'Select'), h('button', { class: 'btn mini', title: 'Bend this road around the town on the world map', onclick: () => TR.doReroute(ed.stl, l.fromWorld) }, 'Reroute'), h('button', { class: 'btn mini danger', onclick: () => { ed.checkpoint(); const ids = new Set(ed.town.lines.filter((x) => x.fromWorld === l.fromWorld).map((x) => x.id)); ed.town.lines = ed.town.lines.filter((x) => !ids.has(x.id)); TR.noteRemoved(ed.town, l); ed.select(null); app.changed(); } }, 'Remove'))); }
+            for (const id of rem) box.appendChild(h('div', { class: 'tr-row off' }, h('span', { html: MA.icon.svg('road') }), h('span', {}, TR.nameOf(ed.world, id) + ' (removed)'), h('button', { class: 'btn mini', onclick: () => { ed.checkpoint(); TR.restore(ed.world, ed.stl, ed.town, id); app.changed(); MA.ui.refreshPanel(); } }, 'Put back'), h('button', { class: 'btn mini', onclick: () => TR.doReroute(ed.stl, id) }, 'Reroute')));
+            box.appendChild(h('p', { class: 'hint' }, 'These world roads cross this town. They are ordinary streets here: reshape them, remove them from this town only, or reroute them so the world road curves around the town.')); el.appendChild(box); } }
         }
       } catch (e) { console.error(e); }
       return el;
