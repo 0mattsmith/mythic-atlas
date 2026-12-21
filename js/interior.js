@@ -81,8 +81,8 @@
     snap() { return JSON.stringify(this.it); }
     restore(s) { const v = JSON.parse(s); Object.assign(this.it, v); if (this.sel && !this.getSel()) this.sel = null; this.app.changed(); this.app.ui.refreshPanel(); this.app.ui.buildToolbar(); }
     lineDef(kind) { return MA.INTERIOR_LINES[kind] || { width: 1 }; }
-    layerList() { return []; }
-    layerOn() { return true; }
+    layerList() { return [['lines', 'Walls'], ['furniture', 'Furniture'], ['npc', 'Characters'], ['item', 'Important objects'], ['label', 'Labels'], ['grid', 'Grid']]; }
+    layerOn(k) { const L = this.it.settings.layers; return !L || L[k] !== false; }
     objDefFor(kind, type) { if (kind === 'furniture') return MA.FURNITURE[type]; if (kind === 'npc') return { w: 3.4, h: 3.4 }; return { w: 3, h: 3 }; }
     defaultLabelSize() { return 2; }
     newObject(kind, type, x, y) {
@@ -122,8 +122,8 @@
     drawObject(ctx, o, z) {
       if (o.kind === 'furniture') drawFurniture(ctx, o, z);
       else if (o.kind === 'npc' && MA.NPCS) MA.NPCS.drawToken(ctx, o, z);
-      else if (o.kind === 'npc') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.arc(o.x, o.y, r, 0, 7); ctx.fillStyle = '#f6ecd2'; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 6; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.16; ctx.strokeStyle = o.color || '#2f5f8a'; ctx.stroke(); MA.icon.draw(ctx, o.type, o.x, o.y, r * 1.45, '#2a1f16'); if (z > 6) D.text(ctx, o.name, o.x, o.y + r + 0.9, { size: Math.max(0.9, 11 / z), font: 'MedievalSharp', color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); ctx.restore(); }
-      else if (o.kind === 'item') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha = 0.55; ctx.translate(o.x, o.y); ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath(); ctx.fillStyle = '#fff3c4'; ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.12; ctx.strokeStyle = o.color || '#b8860b'; ctx.stroke(); MA.icon.draw(ctx, o.type, 0, 0, r * 1.2, '#5a3a0a'); ctx.restore(); if (z > 8) D.text(ctx, o.name, o.x, o.y + r + 0.9, { size: Math.max(0.8, 10 / z), font: 'IM Fell English', italic: true, color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); }
+      else if (o.kind === 'npc') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.55; ctx.beginPath(); ctx.arc(o.x, o.y, r, 0, 7); ctx.fillStyle = '#f6ecd2'; ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 6; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.16; ctx.strokeStyle = o.color || '#2f5f8a'; ctx.stroke(); MA.icon.draw(ctx, o.type, o.x, o.y, r * 1.45, '#2a1f16'); if (z > 6) D.text(ctx, o.name, o.x, o.y + r + 0.9, { size: Math.max(0.9, 11 / z), font: 'MedievalSharp', color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); ctx.restore(); }
+      else if (o.kind === 'item') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.55; ctx.translate(o.x, o.y); ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath(); ctx.fillStyle = '#fff3c4'; ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.12; ctx.strokeStyle = o.color || '#b8860b'; ctx.stroke(); MA.icon.draw(ctx, o.type, 0, 0, r * 1.2, '#5a3a0a'); ctx.restore(); if (z > 8) D.text(ctx, o.name, o.x, o.y + r + 0.9, { size: Math.max(0.8, 10 / z), font: 'IM Fell English', italic: true, color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); }
       else if (o.kind === 'label') D.text(ctx, o.text, o.x, o.y, { size: o.size, font: 'MedievalSharp', color: o.color || '#fff6e0', halo: 'rgba(20,14,8,0.75)', angle: o.rot || 0 });
     }
     drawOverlay(ctx, z) {

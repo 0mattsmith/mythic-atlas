@@ -9,7 +9,7 @@ No installation, no internet and no build step needed.
 1. Double-click **`Start Map Builder.bat`**, or just double-click **`index.html`**.
 2. It opens in your default browser. Chrome or Edge is recommended (Firefox works too).
 
-Your work autosaves inside that browser (IndexedDB). To move a world between computers or browsers, or to keep a backup, use **Export → Project file** and later **Load**.
+Your work autosaves inside that browser (IndexedDB). To move a world between computers or browsers, or to keep a backup, use **Save → Download a backup** (a `.dndmap` file) and later **Load**, or **Save → Save to a file on this computer** to keep a file updated automatically.
 
 Optional: if you prefer to serve it over http, run `npx serve .` in this folder and open the address it prints.
 
@@ -75,9 +75,20 @@ Press **Explore 3D** in the top bar (or **Explore in 3D** on any settlement) to 
 ### Settlement types
 Besides village, town, city, castle, port, mining and ruins, you can pick a hamlet, fishing village, lake town, pirate cove, harbour city, market town, caravanserai, monastery, wizard enclave, frontier fort, logging camp, elven glade, dwarven hold, halfling shire, nomad camp, flooded village, abandoned village or ghost town. Coastal types start with a shoreline, jetties and boats when auto-fill is on.
 
+## Working faster and safer
+
+- **Right-click anything** on the map for its menu: open it, rename, duplicate, hide it from players, lock it, move it to a layer or delete it. Right-click empty ground to found a settlement, add a marker or label, or measure from there. Right-drag still pans. Text boxes get a Cut / Copy / Paste menu; the browser's own menu is switched off.
+- **Quick search (`Ctrl+K`)** finds every place, building, owner, character, object, street and district in the whole world (inside every town and building) plus the tools of the current editor, and jumps straight there. **Quick commands** (typed actions such as "export png" or "snapshots", or type `>` to list them) can be switched on under **Settings → App preferences**; they are off by default.
+- **Locking**: any object can be *position locked* (it can be selected and edited, but not moved, rotated, resized or deleted) or *selection locked* (it cannot be selected; hovering it shows a dashed outline with an unlock button and a pencil to edit it without unlocking). Lock from the right-click menu, the object's properties, or the Layers tab.
+- **Layers tab**: every layer group can be shown or hidden (Alt+click shows only that one), locked and faded, and expanded to list everything on it. Make your own layers (for example "Session 4 events"), move things onto them, and hide or lock them together. Interiors have layers too.
+- **Lore & secrets** on every object: lore is what players may learn; secrets only appear in DM view.
+- **Safer saving** (the **Save ▾** menu): snapshots are kept automatically every 10 minutes while you work and before big changes, and can be restored or opened as a copy; **Save to a file on this computer** (Chrome / Edge) keeps a `.dndmap` file updated on every save; **Download a backup**; and **Recover a deleted world** (deleted worlds are kept as snapshots). The app also asks the browser not to clear its storage, and reminds you to keep a backup.
+- **`.dndmap` project files**: the app's own file type (JSON inside). Older `.atlas.json` files still load. Drop a project file onto the map to open it.
+- **First-run tour**: shows where everything is; replay it from Help or Settings.
+
 ## Keyboard shortcuts
 
-`Ctrl+Z` undo · `Ctrl+Y` redo · `Ctrl+S` save · `V` select · `H` pan · `M` measure · `L` label · `E` erase · `G` grid · `N` day/night · `R` rotate · `Ctrl+D` duplicate · `Del` delete · `[` `]` brush size · `0` fit · `Esc` back up a level. Press `?` in the app for the full list.
+`Ctrl+Z` undo · `Ctrl+Y` redo · `Ctrl+S` save · `Ctrl+K` quick search · `V` select · `H` pan · `M` measure · `L` label · `E` erase · `G` grid · `N` day/night · `R` rotate · `Ctrl+D` duplicate · `Del` delete · `[` `]` brush size · `0` fit · `Esc` back up a level. Press `?` in the app for the full list.
 
 ## Project layout
 

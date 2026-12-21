@@ -113,25 +113,25 @@
     // ---------- hit testing ----------
     stlSize(s) { const z = this.view.cam.z; return U.clamp(12 + z * 2.4, 18, 46) * (MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village).r * (s.scale || 1); }
     // the settlement under the cursor: its icon (with a little slack) or its name, nearest first
-    stlAt(wx, wy) { const w = this.world, z = this.view.cam.z, dm = this.app.dmMode; let best = null, bd = 1e9; const ctx = this.app.octx;
-      for (const s of w.settlements) { if (s.hidden && !dm) continue; const def = MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village; const size = this.stlSize(s) / z; const d = Math.hypot(wx - s.x, wy - s.y);
+    stlAt(wx, wy, mode) { const w = this.world, z = this.view.cam.z, dm = this.app.dmMode; let best = null, bd = 1e9; const ctx = this.app.octx;
+      for (const s of w.settlements) { if (s.hidden && !dm) continue; if (!this.hitOk('settlement', s, mode)) continue; const def = MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village; const size = this.stlSize(s) / z; const d = Math.hypot(wx - s.x, wy - s.y);
         let hit = d < size / 2 + 5 / z;
         if (!hit) { const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * (s.scale || 1) / z; const ty = s.y + size * 0.55 + fs * 0.7; if (Math.abs(wy - ty) < fs * 0.65) { ctx.save(); ctx.font = (fs * z) + 'px MedievalSharp'; const tw = ctx.measureText(s.name || '').width / z; ctx.restore(); hit = Math.abs(wx - s.x) < tw / 2 + 3 / z; } }
         if (hit && d < bd) { bd = d; best = s; } }
       return best; }
-    hitTest(wx, wy) {
+    hitTest(wx, wy, mode) {
       const w = this.world, z = this.view.cam.z; const L = this.layers; const dm = this.app.dmMode;
-      const st = L.settlements ? this.stlAt(wx, wy) : null; if (st) return { type: 'settlement', id: st.id };
-      if (L.markers) for (let i = w.markers.length - 1; i >= 0; i--) { const m = w.markers[i]; if (m.hidden && !dm) continue; if (MA.WorldExtras && MA.WorldExtras.isSpecial(m)) { if (MA.WorldExtras.hit(m, wx, wy, z)) return { type: 'marker', id: m.id }; continue; } const s = 24 * (m.scale || 1) / z; if (Math.abs(wx - m.x) < s * 0.55 && wy < m.y + 2 / z && wy > m.y - s * 1.5) return { type: 'marker', id: m.id }; }
-      if (L.labels) for (let i = w.labels.length - 1; i >= 0; i--) { const l = w.labels[i]; const ctx = this.app.ctx; ctx.save(); ctx.font = this.labelFont(l, l.size); const tw = ctx.measureText(l.text).width * (1 + (l.style === 'region' ? 0.25 : 0.05)); ctx.restore(); const [lx, ly] = G.toLocal(wx, wy, { x: l.x, y: l.y, rot: l.angle || 0 }); if (Math.abs(lx) < tw / 2 && Math.abs(ly) < l.size * 0.6) return { type: 'label', id: l.id }; }
-      for (let i = w.lines.length - 1; i >= 0; i--) { const ln = w.lines[i]; if (!this.lineVisible(ln)) continue; const tol = Math.max(6 / z, (MA.WORLD_LINES[ln.kind].width * (ln.width || 1)) / 2 + 2 / z); if (G.distToPolyline(wx, wy, ln.points) < tol) return { type: 'line', id: ln.id }; }
+      const st = L.settlements ? this.stlAt(wx, wy, mode) : null; if (st) return { type: 'settlement', id: st.id };
+      if (L.markers) for (let i = w.markers.length - 1; i >= 0; i--) { const m = w.markers[i]; if (m.hidden && !dm) continue; if (!this.hitOk('marker', m, mode)) continue; if (MA.WorldExtras && MA.WorldExtras.isSpecial(m)) { if (MA.WorldExtras.hit(m, wx, wy, z)) return { type: 'marker', id: m.id }; continue; } const s = 24 * (m.scale || 1) / z; if (Math.abs(wx - m.x) < s * 0.55 && wy < m.y + 2 / z && wy > m.y - s * 1.5) return { type: 'marker', id: m.id }; }
+      if (L.labels) for (let i = w.labels.length - 1; i >= 0; i--) { const l = w.labels[i]; if (!this.hitOk('label', l, mode)) continue; const ctx = this.app.ctx; ctx.save(); ctx.font = this.labelFont(l, l.size); const tw = ctx.measureText(l.text).width * (1 + (l.style === 'region' ? 0.25 : 0.05)); ctx.restore(); const [lx, ly] = G.toLocal(wx, wy, { x: l.x, y: l.y, rot: l.angle || 0 }); if (Math.abs(lx) < tw / 2 && Math.abs(ly) < l.size * 0.6) return { type: 'label', id: l.id }; }
+      for (let i = w.lines.length - 1; i >= 0; i--) { const ln = w.lines[i]; if (!this.lineVisible(ln) || !this.hitOk('line', ln, mode)) continue; const tol = Math.max(6 / z, (MA.WORLD_LINES[ln.kind].width * (ln.width || 1)) / 2 + 2 / z); if (G.distToPolyline(wx, wy, ln.points) < tol) return { type: 'line', id: ln.id }; }
       return null;
     }
     lineVisible(ln) { const L = this.layers; return ln.kind === 'river' ? L.rivers : ln.kind === 'border' ? L.borders : L.roads; }
     getSel(sel = this.sel) { if (!sel) return null; const w = this.world; const arr = { settlement: w.settlements, marker: w.markers, label: w.labels, line: w.lines }[sel.type]; return arr ? arr.find((o) => o.id === sel.id) : null; }
     select(sel) { this.sel = sel; this.app.ui.refreshPanel(); this.app.requestRender(); }
     deleteSel() {
-      const o = this.getSel(); if (!o) return; this.checkpoint(); const w = this.world;
+      const o = this.getSel(); if (!o) return; if (this.posLocked(this.sel.type, o)) { MA.dom.toast('This is locked. Unlock it before deleting it.'); return; } this.checkpoint(); const w = this.world;
       if (this.sel.type === 'settlement') w.settlements = w.settlements.filter((s) => s !== o);
       if (this.sel.type === 'marker') w.markers = w.markers.filter((s) => s !== o);
       if (this.sel.type === 'label') w.labels = w.labels.filter((s) => s !== o);
@@ -142,11 +142,14 @@
     pointerDown(e, wx, wy, sx, sy) {
       const t = this.tool; this.downAt = [sx, sy]; this.moved = false;
       if (t === 'select') {
+        if (this.lockButtonDown(sx, sy)) return;
+        if (this.sel && this.lockOf(this.sel.type, this.getSel()) === 'sel' && MA.geom.pointInPoly(wx, wy, this.outlineOf(this.sel.type, this.getSel()))) { this.drag = { kind: 'locked' }; return; }
+        if (this.lockHover) { if (this.sel) this.select(null); this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam } }; return; }
         const ln = this.sel && this.sel.type === 'line' ? this.getSel() : null;
-        if (ln) { const z = this.view.cam.z; const vi = ln.points.findIndex((p) => Math.hypot(p[0] - wx, p[1] - wy) < 7 / z); if (vi >= 0) { this.drag = { kind: 'vertex', obj: ln, vi }; return; } }
+        if (ln && !this.posLocked('line', ln)) { const z = this.view.cam.z; const vi = ln.points.findIndex((p) => Math.hypot(p[0] - wx, p[1] - wy) < 7 / z); if (vi >= 0) { this.drag = { kind: 'vertex', obj: ln, vi }; return; } }
         const hit = this.hitTest(wx, wy);
         if ((!hit || hit.type === 'line') && MA.WorldExtras && MA.WorldExtras.crossingClick(this, wx, wy, sx, sy)) return;
-        if (hit) { if (!this.sel || this.sel.id !== hit.id) this.select(hit); const o = this.getSel(); this.drag = { kind: 'move', obj: o, type: hit.type, start: [wx, wy], orig: hit.type === 'line' ? o.points.map((p) => p.slice()) : [o.x, o.y] }; }
+        if (hit) { if (!this.sel || this.sel.id !== hit.id) this.select(hit); const o = this.getSel(); if (this.posLocked(hit.type, o)) { this.drag = { kind: 'locked' }; return; } this.drag = { kind: 'move', obj: o, type: hit.type, start: [wx, wy], orig: hit.type === 'line' ? o.points.map((p) => p.slice()) : [o.x, o.y] }; }
         else { if (this.sel) this.select(null); this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam } }; }
         return;
       }
@@ -167,7 +170,8 @@
       this.cursor = [wx, wy]; const d = this.drag;
       if (this.downAt && Math.hypot(sx - this.downAt[0], sy - this.downAt[1]) > 4) this.moved = true;
       if (this.lineDraft && this.lineDraft.pressed && this.moved) { const ld = this.lineDraft; ld.free = true; const lp = ld.points[ld.points.length - 1]; if (Math.hypot(wx - lp[0], wy - lp[1]) > 0.6) ld.points.push([wx, wy]); this.app.requestOverlay(); return; }
-      if (!d) { if (this.lineDraft || this.isBrush() || this.tool === 'eraser') this.app.requestOverlay(); const hv = this.tool === 'select' ? this.hitTest(wx, wy) : null; if ((hv && hv.id) !== (this.hover && this.hover.id)) { this.hover = hv; this.app.requestOverlay(); } this.app.canvas.style.cursor = this.hover ? 'pointer' : ''; this.app.hoverTip(this.hover && this.hover.type === 'settlement' ? this.getSel(this.hover) : null, sx, sy); return; }
+      if (!d) { if (this.lineDraft || this.isBrush() || this.tool === 'eraser') this.app.requestOverlay(); let hv = this.tool === 'select' ? this.hitTest(wx, wy) : null; if (this.tool === 'select') { if (this.trackLockHover(wx, wy, sx, sy, hv)) hv = null; } else if (this.lockHover) { this.lockHover = null; this.app.requestOverlay(); } if ((hv && hv.id) !== (this.hover && this.hover.id)) { this.hover = hv; this.app.requestOverlay(); } this.app.canvas.style.cursor = this.hover || this._lockBtnHover ? 'pointer' : ''; this.app.hoverTip(this.hover && this.hover.type === 'settlement' ? this.getSel(this.hover) : null, sx, sy); return; }
+      if (d.kind === 'locked') { if (this.moved && !d.told) { d.told = true; MA.dom.toast('Locked in place: it can be edited but not moved.'); } return; }
       if (d.kind === 'pan') { this.view.cam.x = d.cam.x - (sx - d.start[0]) / this.view.cam.z; this.view.cam.y = d.cam.y - (sy - d.start[1]) / this.view.cam.z; }
       else if (d.kind === 'move' && this.moved) { if (!d.cp) { this.checkpoint(); d.cp = true; } const dx = wx - d.start[0], dy = wy - d.start[1]; if (d.type === 'line') d.obj.points = d.orig.map((p) => [p[0] + dx, p[1] + dy]); else { d.obj.x = U.clamp(d.orig[0] + dx, 0, this.world.W); d.obj.y = U.clamp(d.orig[1] + dy, 0, this.world.H); } }
       else if (d.kind === 'vertex') { if (!d.cp) { this.checkpoint(); d.cp = true; } const pts = d.obj.points.map((p) => p.slice()); pts[d.vi] = [wx, wy]; d.obj.points = pts; }
@@ -204,7 +208,7 @@
       if (e.key === ']') { this.brush = Math.min(40, this.brush + 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
       return false;
     }
-    eraseAt(wx, wy) { const hit = this.hitTest(wx, wy); if (!hit) return; this.sel = hit; this.deleteSel(); }
+    eraseAt(wx, wy) { const hit = this.hitTest(wx, wy); if (!hit || this.posLocked(hit.type, this.getSel(hit))) return; this.sel = hit; this.deleteSel(); }
     placeSettlement(type, wx, wy) {
       if (wx < 0 || wy < 0 || wx > this.world.W || wy > this.world.H) return; this.checkpoint(); const r = U.rng((Math.random() * 1e9) | 0);
       const s = { id: U.uid('stl'), name: MA.names.place(r), type, x: wx, y: wy, townId: null, notes: '', hidden: false };
@@ -227,11 +231,11 @@
         if (L.symbols) ctx.drawImage(R.sym, 0, 0, w.W, w.H); }
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w.W, w.H); ctx.clip();
       // lines
-      for (const ln of w.lines) if (this.lineVisible(ln)) this.drawLine(ctx, ln, th, z);
+      for (const ln of w.lines) if (this.lineVisible(ln) && this.layerShown('line', ln)) this.withAlpha(ctx, 'line', ln, () => this.drawLine(ctx, ln, th, z));
       // labels
-      if (L.labels) for (const l of w.labels) { const isSel = this.sel && this.sel.id === l.id; const col = l.color || (l.style === 'water' ? th.water : th.label);
+      if (L.labels) for (const l of w.labels) { if (!this.layerShown('label', l)) continue; const isSel = this.sel && this.sel.id === l.id; const col = l.color || (l.style === 'water' ? th.water : th.label); const la = this.layerAlpha('label', l); ctx.save(); ctx.globalAlpha *= la;
         D.text(ctx, l.text, l.x, l.y, { size: l.size, font: l.style === 'region' ? 'Cinzel' : l.style === 'water' ? 'IM Fell English' : 'MedievalSharp', weight: l.style === 'region' ? 700 : '', italic: l.style === 'water', spacing: l.style === 'region' ? 0.25 : 0.05, color: col, halo: l.style === 'region' ? null : th.labelHalo, angle: l.angle || 0, alpha: l.style === 'region' ? 0.72 * U.clamp((220 - l.size * z) / 110, 0.12, 1) : 1 });
-        if (isSel && !exporting) { ctx.save(); ctx.font = this.labelFont(l, l.size); const tw = ctx.measureText(l.text).width * (l.style === 'region' ? 1.25 : 1.05); ctx.translate(l.x, l.y); ctx.rotate(l.angle || 0); ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2 / z; ctx.setLineDash([5 / z, 4 / z]); ctx.strokeRect(-tw / 2 - 4 / z, -l.size * 0.65, tw + 8 / z, l.size * 1.3); ctx.restore(); } }
+        if (isSel && !exporting) { ctx.save(); ctx.font = this.labelFont(l, l.size); const tw = ctx.measureText(l.text).width * (l.style === 'region' ? 1.25 : 1.05); ctx.translate(l.x, l.y); ctx.rotate(l.angle || 0); ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2 / z; ctx.setLineDash([5 / z, 4 / z]); ctx.strokeRect(-tw / 2 - 4 / z, -l.size * 0.65, tw + 8 / z, l.size * 1.3); ctx.restore(); } ctx.restore(); }
       // compass + frame
       if (w.settings.compass) D.compass(ctx, w.W * 0.075 + w.H * 0.03, w.H * 0.83, Math.min(w.W, w.H) * 0.075, th.ink, th.border);
       // vignette
@@ -245,16 +249,18 @@
       if (night) { ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = '#3d4a7a'; ctx.fillRect(0, 0, w.W, w.H); ctx.restore(); ctx.save(); ctx.globalCompositeOperation = 'lighter';
         for (const s of w.settlements) { if (s.hidden && !dm) continue; const R = (MA.SETTLEMENTS[s.type] || {}).r * 3.2 || 3; const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, R); g.addColorStop(0, 'rgba(255,190,90,0.55)'); g.addColorStop(1, 'rgba(255,150,50,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s.x, s.y, R, 0, 7); ctx.fill(); } ctx.restore(); }
       // markers
-      if (L.markers) for (const m of w.markers) { if (m.hidden && !dm) continue; if (MA.WorldExtras && MA.WorldExtras.drawMarker(ctx, m, th, z, this, exporting)) continue; const s = 24 * (m.scale || 1) / z; ctx.globalAlpha = m.hidden ? 0.55 : 1; D.badge(ctx, m.icon || (MA.MARKERS[m.type] || MA.MARKERS.pin).icon, m.x, m.y, s, '#f6ecd2', m.color || '#8b1a1a', m.color || '#8b1a1a', 'pin'); ctx.globalAlpha = 1;
+      if (L.markers) for (const m of w.markers) { if (m.hidden && !dm) continue; if (!this.layerShown('marker', m)) continue; ctx.save(); ctx.globalAlpha *= this.layerAlpha('marker', m); this._drawMarker(ctx, m, th, z, exporting); ctx.restore(); }
+      // settlements
+      if (L.settlements) { const sorted = w.settlements.slice().sort((a, b) => a.y - b.y); for (const s of sorted) { if (s.hidden && !dm) continue; if (!this.layerShown('settlement', s)) continue; this.withAlpha(ctx, 'settlement', s, () => this.drawSettlement(ctx, s, th, z, night, exporting)); } }
+    }
+    _drawMarker(ctx, m, th, z, exporting) { { if (MA.WorldExtras && MA.WorldExtras.drawMarker(ctx, m, th, z, this, exporting)) return; const s = 24 * (m.scale || 1) / z; const ga0 = ctx.globalAlpha; ctx.globalAlpha = ga0 * (m.hidden ? 0.55 : 1); D.badge(ctx, m.icon || (MA.MARKERS[m.type] || MA.MARKERS.pin).icon, m.x, m.y, s, '#f6ecd2', m.color || '#8b1a1a', m.color || '#8b1a1a', 'pin'); ctx.globalAlpha = ga0;
         if (this.sel && this.sel.id === m.id && !exporting) { ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.arc(m.x, m.y - s * 0.95, s * 0.75, 0, 7); ctx.stroke(); }
         if (z > 5 || (this.sel && this.sel.id === m.id)) D.text(ctx, m.name, m.x, m.y + 9 / z, { size: 12 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo }); }
-      // settlements
-      if (L.settlements) { const sorted = w.settlements.slice().sort((a, b) => a.y - b.y); for (const s of sorted) { if (s.hidden && !dm) continue; this.drawSettlement(ctx, s, th, z, night, exporting); } }
     }
     renderOverlay(ctx) { this.view.apply(ctx); const z = this.view.cam.z;
       const hs = this.hover && this.hover.type === 'settlement' && !(this.sel && this.sel.id === this.hover.id) && this.getSel(this.hover);
       if (hs) { const size = this.stlSize(hs) / z; ctx.save(); ctx.beginPath(); ctx.arc(hs.x, hs.y, size * 0.66, 0, 7); ctx.fillStyle = 'rgba(255,248,225,0.28)'; ctx.fill(); ctx.lineWidth = 2.5 / z; ctx.strokeStyle = 'rgba(212,160,23,0.95)'; ctx.stroke(); ctx.restore(); }
-      this.drawTransient(ctx, this.renderer.theme, z); if (MA.WorldExtras) MA.WorldExtras.overlay(ctx, this, z); }
+      this.drawTransient(ctx, this.renderer.theme, z); if (MA.WorldExtras) MA.WorldExtras.overlay(ctx, this, z); this.drawLockHover(ctx); }
     drawLine(ctx, ln, th, z) {
       const def = MA.WORLD_LINES[ln.kind] || MA.WORLD_LINES.road; const wd = def.width * (ln.width || 1); const pts = D.smoothPts(ln.points); const sel = this.sel && this.sel.id === ln.id;
       ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';

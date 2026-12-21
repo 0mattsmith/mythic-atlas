@@ -16,7 +16,8 @@
       if (!opened && list.length) { try { await this.openWorld(list[0].id); opened = true; } catch (e) { console.error(e); } }
       if (!opened) { await this.createWorld({ random: true, name: 'The Realm of ' + MA.names.place(U.rng((Math.random() * 1e9) | 0)) }); }
       $('#loading').remove(); this.loop();
-      if (!localStorage.getItem('ma:welcomed')) { localStorage.setItem('ma:welcomed', '1'); this.help(true); }
+      if (MA.Safety) MA.Safety.init(); if (MA.Menu) MA.Menu.init(); if (MA.Palette) MA.Palette.init();
+      if (!localStorage.getItem('ma:welcomed')) { localStorage.setItem('ma:welcomed', '1'); if (MA.Tour) MA.Tour.start(true); else this.help(true); }
       window.addEventListener('beforeunload', (e) => { if (this.dirty) { this.saveNow(); } });
     },
     // ---------- world lifecycle ----------
@@ -39,7 +40,7 @@
     changed(rect) { this._miniVersion = (this._miniVersion || 0) + 1; this.dirty = true; this.setSaveStatus('Unsaved changes…'); this.autosave(); this.requestRender(rect); this.updateUndoButtons(); },
     autosave: U.debounce(function () { const a = MA.app; if (a._pointerDown) { a.autosave(); return; } (window.requestIdleCallback || ((f) => setTimeout(f, 1)))(() => a.saveNow(), { timeout: 1500 }); }, 1500),
     async saveNow() {
-      if (!this.world) return; try { const thumb = this.thumbnail(); await MA.storage.save(this.world, thumb); this.dirty = false; this.setSaveStatus('Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })); } catch (e) { console.error(e); this.setSaveStatus('Save failed!'); MA.dom.toast('Could not save to browser storage: ' + e.message + '. Use Export → Project file to keep a copy.', 'error', 6000); }
+      if (!this.world) return; try { const thumb = this.thumbnail(); await MA.storage.save(this.world, thumb); this.dirty = false; this.setSaveStatus('Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })); if (MA.Safety) MA.Safety.afterSave(this.world); } catch (e) { console.error(e); this.setSaveStatus('Save failed!'); MA.dom.toast('Could not save to browser storage: ' + e.message + '. Use Export → Project file to keep a copy.', 'error', 6000); }
     },
     thumbnail() { try { const c = document.createElement('canvas'); c.width = 200; c.height = 136; const x = c.getContext('2d'); x.fillStyle = '#2a1f17'; x.fillRect(0, 0, 200, 136); this.worldEd.drawMinimap(x, 200, 136); return c.toDataURL('image/jpeg', 0.7); } catch (e) { return ''; } },
     setSaveStatus(t) { $('#save-status').textContent = t; },
@@ -208,15 +209,15 @@
       cv.addEventListener('contextmenu', (e) => e.preventDefault());
       cv.addEventListener('pointerdown', (e) => {
         if (this.transitioning) return; cv.setPointerCapture(e.pointerId); this._pointerDown = true; this.hoverTip(null); const [sx, sy] = pos(e); const v = this.ed.view;
-        if (e.button === 1 || e.button === 2 || (e.button === 0 && this.spaceDown)) { panning = { sx, sy, cam: { ...v.cam } }; cv.style.cursor = 'grabbing'; e.preventDefault(); if (e.button === 2 && this.ed.draft) { this.ed.commitDraft(); } if (e.button === 2 && this.ed.lineDraft) { this.ed.finishLine(); } return; }
+        if (MA.Menu) MA.Menu.close(); if (e.button === 1 || e.button === 2 || (e.button === 0 && this.spaceDown)) { panning = { sx, sy, cam: { ...v.cam }, button: e.button, moved: false, cx: e.clientX, cy: e.clientY, hadDraft: !!(this.ed.draft || this.ed.lineDraft) }; cv.style.cursor = 'grabbing'; e.preventDefault(); if (e.button === 2 && this.ed.draft) { this.ed.commitDraft(); } if (e.button === 2 && this.ed.lineDraft) { this.ed.finishLine(); } return; }
         if (e.button !== 0) return; const [wx, wy] = v.s2w(sx, sy); this.ed.pointerDown(e, wx, wy, sx, sy); this._miniVersion = (this._miniVersion || 0);
       });
       cv.addEventListener('pointermove', (e) => {
         const [sx, sy] = pos(e); const v = this.ed.view; const [wx, wy] = v.s2w(sx, sy);
-        if (panning) { v.cam.x = panning.cam.x - (sx - panning.sx) / v.cam.z; v.cam.y = panning.cam.y - (sy - panning.sy) / v.cam.z; this.requestOverlay(); return; }
+        if (panning) { if (Math.hypot(sx - panning.sx, sy - panning.sy) > 4) panning.moved = true; v.cam.x = panning.cam.x - (sx - panning.sx) / v.cam.z; v.cam.y = panning.cam.y - (sy - panning.sy) / v.cam.z; this.requestOverlay(); return; }
         if (!this.transitioning) this.ed.pointerMove(e, wx, wy, sx, sy); $('#status-pos').textContent = this.ed.statusText(wx, wy);
       });
-      const up = (e) => { this._pointerDown = false; if (panning) { panning = null; cv.style.cursor = ''; this._miniVersion = (this._miniVersion || 0) + 1; return; } const [sx, sy] = pos(e); const [wx, wy] = this.ed.view.s2w(sx, sy); this.ed.pointerUp(e, wx, wy); this._miniVersion = (this._miniVersion || 0) + 1; this.requestRender(); };
+      const up = (e) => { this._pointerDown = false; if (panning) { const pn = panning; panning = null; cv.style.cursor = ''; if (pn.button === 2 && !pn.moved && !pn.hadDraft && e.type === 'pointerup' && MA.Menu && !this.transitioning) { const [qx, qy] = pos(e); const [wx2, wy2] = this.ed.view.s2w(qx, qy); MA.Menu.openCanvas(e.clientX, e.clientY, wx2, wy2, qx, qy); } this._miniVersion = (this._miniVersion || 0) + 1; return; } const [sx, sy] = pos(e); const [wx, wy] = this.ed.view.s2w(sx, sy); this.ed.pointerUp(e, wx, wy); this._miniVersion = (this._miniVersion || 0) + 1; this.requestRender(); };
       cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
       cv.addEventListener('pointerleave', () => { this.ed.cursor = null; if (this.ed.hover) { this.ed.hover = null; this.canvas.style.cursor = ''; } this.hoverTip(null); this.requestOverlay(); });
       cv.addEventListener('dblclick', (e) => { const [sx, sy] = pos(e); const [wx, wy] = this.ed.view.s2w(sx, sy); this.ed.dblClick(e, wx, wy); });
@@ -224,7 +225,7 @@
       // drag and drop from palette
       const stage = $('#stage');
       stage.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
-      stage.addEventListener('drop', (e) => { e.preventDefault(); const d = e.dataTransfer.getData('text/plain'); if (!d || !d.startsWith('ma:')) return; const [sx, sy] = pos(e); const [wx, wy] = this.ed.view.s2w(sx, sy); this.ed.dropItem(d.slice(3), wx, wy); this._miniVersion = (this._miniVersion || 0) + 1; });
+      stage.addEventListener('drop', (e) => { e.preventDefault(); const df = e.dataTransfer.files && e.dataTransfer.files[0]; if (df && /\.(dndmap|json|atlas)$/i.test(df.name)) { this.importProject(df); return; } const d = e.dataTransfer.getData('text/plain'); if (!d || !d.startsWith('ma:')) return; const [sx, sy] = pos(e); const [wx, wy] = this.ed.view.s2w(sx, sy); this.ed.dropItem(d.slice(3), wx, wy); this._miniVersion = (this._miniVersion || 0) + 1; });
       // minimap navigation
       const mm = this.mini; let mdrag = false; const mnav = (e) => { const r = mm.getBoundingClientRect(); const t = this._miniT; if (!t) return; const x = (e.clientX - r.left - t.ox) / t.sc, y = (e.clientY - r.top - t.oy) / t.sc; this.ed.view.cam.x = x; this.ed.view.cam.y = y; this.requestOverlay(); };
       mm.addEventListener('pointerdown', (e) => { mdrag = true; mm.setPointerCapture(e.pointerId); mnav(e); }); mm.addEventListener('pointermove', (e) => { if (mdrag) mnav(e); }); mm.addEventListener('pointerup', () => { mdrag = false; });
@@ -234,7 +235,8 @@
       document.addEventListener('keydown', (e) => {
         if (MA.Explore && MA.Explore.active) return; const tag = (e.target.tagName || '').toLowerCase(); const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable; if ($('.modal-back')) return; if (MA.wizard && MA.wizard.el) return;
         const mod = e.ctrlKey || e.metaKey;
-        if (mod && (e.key === 's' || e.key === 'S')) { e.preventDefault(); this.saveNow().then(() => MA.dom.toast('Saved to this browser.')); return; }
+        if (mod && (e.key === 's' || e.key === 'S')) { e.preventDefault(); this.saveNow().then(() => MA.dom.toast(MA.Safety && MA.Safety.linkedName ? 'Saved (and written to ' + MA.Safety.linkedName + ').' : 'Saved to this browser.')); return; }
+        if (mod && (e.key === 'k' || e.key === 'K') && MA.Palette) { e.preventDefault(); MA.Palette.open(); return; }
         if (typing) return;
         if (mod && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) { e.preventDefault(); this.undo(); return; }
         if (mod && ((e.key === 'y' || e.key === 'Y') || ((e.key === 'z' || e.key === 'Z') && e.shiftKey))) { e.preventDefault(); this.redo(); return; }
@@ -279,10 +281,10 @@
     bindTopbar() {
       $('#btn-new').onclick = () => this.newWorldDialog(); const bn = $('#brand-name'); if (bn) bn.title = 'D&D Map Builder v' + (window.MA_VERSION || 'dev'); $('#btn-wizard').onclick = () => MA.wizard.open(); $('#btn-presets').onclick = () => MA.Presets.gallery(); const bx = $('#btn-explore'); if (bx) bx.onclick = () => MA.Explore.open(this.world);
       $('#btn-open').onclick = () => UI.worldsDialog();
-      $('#btn-save').onclick = () => this.saveNow().then(() => MA.dom.toast('Saved to this browser. Use Export → Project file for a portable copy.'));
+      $('#btn-save').onclick = (e) => { e.stopPropagation(); if (MA.Safety) MA.Safety.toggleMenu(); else this.saveNow(); };
       $('#btn-import').onclick = () => this.importProject();
       $('#btn-export').onclick = (e) => { e.stopPropagation(); $('#export-menu').classList.toggle('hidden'); };
-      document.addEventListener('click', () => $('#export-menu').classList.add('hidden'));
+      document.addEventListener('click', () => { $('#export-menu').classList.add('hidden'); const sm = $('#save-menu'); if (sm) sm.classList.add('hidden'); });
       $$('#export-menu button').forEach((b) => (b.onclick = () => { $('#export-menu').classList.add('hidden'); this.exportAs(b.dataset.fmt); }));
       $('#btn-undo').onclick = () => this.undo(); $('#btn-redo').onclick = () => this.redo();
       $('#btn-zin').onclick = () => this.zoomBy(1.3); $('#btn-zout').onclick = () => this.zoomBy(1 / 1.3); $('#btn-fit').onclick = () => this.ed.fit(true); this.bindZoomBar();
@@ -300,16 +302,16 @@
       document.addEventListener('mousedown', (e) => { if (!e.target.closest('.searchbox')) sr.classList.add('hidden'); });
     },
     async exportAs(fmt) {
-      if (fmt === 'project') { await this.saveNow(); MA.storage.exportProject(this.world); MA.dom.toast('Project file downloaded. Import it any time to keep editing.'); return; }
+      if (fmt === 'project') { await this.saveNow(); MA.storage.exportProject(this.world); MA.dom.toast('Project file (.dndmap) downloaded. Load it any time to keep editing.'); return; }
       MA.dom.toast('Rendering ' + fmt.toUpperCase() + '…'); await new Promise((r) => setTimeout(r, 30));
       const cv = this.ed.exportCanvas(); const nm = MA.storage.safeName(this.mode === 'world' ? this.world.name : this.mode === 'town' ? this.townEd.stl.name : this.mode === 'cave' ? (this.caveEd.marker.name || 'cave') : (this.intEd.b.name || 'interior') + '_' + this.intEd.floor.name);
       if (this.night) { const c2 = cv.getContext('2d'); /* night already rendered via editor */ void c2; }
       if (fmt === 'png') await MA.storage.canvasToPNG(cv, nm + '.png'); else await MA.storage.canvasToPDF(cv, nm + '.pdf', nm.replace(/_/g, ' '));
       MA.dom.toast(fmt.toUpperCase() + ' exported.');
     },
-    async importProject() {
-      const f = await MA.storage.pickFile('.json,.atlas,.atlas.json,application/json'); if (!f) return;
-      try { const txt = await f.text(); const w = MA.storage.deserialize(txt); const list = await MA.storage.list(); if (list.some((m) => m.id === w.id)) { const keep = await MA.dom.modal({ title: 'World already exists', body: `<p>A world with this ID ("${U.esc(w.name)}") is already saved in this browser.</p>`, buttons: [{ label: 'Cancel', value: null }, { label: 'Import as a copy', value: 'copy' }, { label: 'Replace it', value: 'replace', danger: true }] }); if (!keep) return; if (keep === 'copy') { w.id = U.uid('world'); w.name += ' (imported)'; } }
+    async importProject(file) {
+      const f = file || await MA.storage.pickFile(MA.storage.ACCEPT); if (!f) return;
+      try { const txt = await f.text(); const w = MA.storage.deserialize(txt); const list = await MA.storage.list(); if (list.some((m) => m.id === w.id)) { const keep = await MA.dom.modal({ title: 'World already exists', body: `<p>A world with this ID ("${U.esc(w.name)}") is already saved in this browser.</p>`, buttons: [{ label: 'Cancel', value: null }, { label: 'Import as a copy', value: 'copy' }, { label: 'Replace it', value: 'replace', danger: true }] }); if (!keep) return; if (keep === 'copy') { w.id = U.uid('world'); w.name += ' (imported)'; } else { try { await MA.storage.snapshot(await MA.storage.load(w.id), 'Before it was replaced by a loaded file', true); } catch (e2) { console.warn(e2); } } }
         if (this.dirty) await this.saveNow(); this.setWorld(w); await this.saveNow(); MA.dom.toast('Imported "' + w.name + '"'); } catch (e) { console.error(e); MA.dom.modal({ title: 'Import failed', body: `<p>${U.esc(e.message)}</p>` }); }
     },
     newWorldDialog(randomOnly) {
@@ -355,9 +357,9 @@
             <li><b>Double-click a building</b> (or press <b>Open Interior</b>) to enter the <b>Building View</b> and furnish rooms, add floors, characters and important objects.</li>
             <li>Want to draw your own world? Press <b>Map Wizard</b> in the top bar to sketch a coastline, paint terrain and place every name yourself.</li>
             <li>Rather start from something ready-made? <b>Prebuilt Maps</b> has ${MA.PRESETS.length} fully named worlds you can open as they are or customise in the Map Wizard.</li>
-            <li>Everything autosaves in this browser. Use <b>Export</b> for PNG, PDF or a portable project file.</li></ol></div>
+            <li>Everything autosaves in this browser. Snapshots are kept as you work; the <b>Save</b> menu can restore them, keep a <b>.dndmap</b> file on your computer up to date, or recover a deleted world. Use <b>Export</b> for PNG or PDF.</li></ol></div>
           <div><h3>Navigation</h3><ul>
-            <li>Mouse wheel: zoom · drag empty space, middle mouse, right mouse or ${k('Space')}+drag: pan</li>
+            <li>Mouse wheel: zoom · drag empty space, middle mouse, right-drag or ${k('Space')}+drag: pan</li><li><b>Right-click</b> anything for its menu (open, rename, lock, layers, delete…), or empty ground to add things there</li><li>${k('Ctrl')}+${k('K')}: search every place, building, character and tool</li>
             <li>Click the minimap to jump · ${k('0')} fit to screen · ${k('+')} ${k('-')} zoom</li>
             <li>${k('Esc')} cancel / deselect / go back up a level</li></ul>
           <h3>Shortcuts</h3><ul>
@@ -368,7 +370,7 @@
             <li>${k('[')} ${k(']')} brush size · lines: click points, double-click or ${k('Enter')} to finish</li></ul>
           <h3>DM tools</h3><p>Mark settlements, buildings, markers and points of interest as <b>hidden</b>. Switch to <b>Player view</b> (top bar) to conceal them before sharing your screen or exporting.</p></div>
         </div>
-        <p class="credits">D&D Map Builder v${window.MA_VERSION || 'dev'}. Icons by Lorc, Delapouite &amp; contributors from <b>game-icons.net</b>, licensed CC BY 3.0. Fonts: MedievalSharp, IM Fell English, Cinzel (SIL Open Font License). Everything is bundled, so the app works offline.</p>`, buttons: [{ label: first ? 'Start mapping' : 'Close', primary: true, value: true }] });
+        <p class="credits">D&D Map Builder v${window.MA_VERSION || 'dev'}. Icons by Lorc, Delapouite &amp; contributors from <b>game-icons.net</b>, licensed CC BY 3.0. Fonts: MedievalSharp, IM Fell English, Cinzel (SIL Open Font License). Everything is bundled, so the app works offline.</p>`, buttons: [{ label: 'Take the tour', value: () => { setTimeout(() => MA.Tour && MA.Tour.start(), 50); return true; } }, { label: first ? 'Start mapping' : 'Close', primary: true, value: true }] });
     },
   };
   window.addEventListener('DOMContentLoaded', () => app.init().catch((e) => { console.error(e); const l = $('#loading'); if (l) l.innerHTML = '<p>Something went wrong starting D&D Map Builder:<br>' + U.esc(e.message) + '</p>'; }));

@@ -82,7 +82,7 @@
     }
     ctx.restore();
     // icon badge + name
-    const scr = Math.min(w, h) * z; if (opts.showIcons && scr > 22 && def.icon) { const s = U.clamp(Math.min(w, h) * 0.45, 10 / z, 26 / z); ctx.save(); ctx.globalAlpha = b.hidden ? 0.5 : 0.92; ctx.beginPath(); ctx.arc(b.x, b.y, s * 0.62, 0, 7); ctx.fillStyle = 'rgba(250,243,225,0.92)'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw(z, 1); ctx.stroke(); MA.icon.draw(ctx, def.icon, b.x, b.y, s * 0.9, '#3a2412'); ctx.restore(); }
+    const scr = Math.min(w, h) * z; if (opts.showIcons && scr > 22 && def.icon) { const s = U.clamp(Math.min(w, h) * 0.45, 10 / z, 26 / z); ctx.save(); ctx.globalAlpha *= b.hidden ? 0.5 : 0.92; ctx.beginPath(); ctx.arc(b.x, b.y, s * 0.62, 0, 7); ctx.fillStyle = 'rgba(250,243,225,0.92)'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw(z, 1); ctx.stroke(); MA.icon.draw(ctx, def.icon, b.x, b.y, s * 0.9, '#3a2412'); ctx.restore(); }
     if (opts.showNames && b.name && (Math.max(w, h) * z > 50 || opts.export && z > 1)) { const fs = U.clamp(12 / z, 3, 40); D.text(ctx, b.name, b.x, b.y + Math.max(w, h) * 0.5 + fs * 0.8, { size: fs, font: 'MedievalSharp', color: pal.label, halo: 'rgba(250,243,225,0.9)', haloW: 0.3, alpha: b.hidden ? 0.6 : 1 }); }
     if (b.hidden) { ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot || 0); ctx.strokeStyle = '#5b3d8a'; ctx.setLineDash([4 / z, 3 / z]); ctx.lineWidth = 2 / z; ctx.strokeRect(-w / 2 - 2 / z, -h / 2 - 2 / z, w + 4 / z, h + 4 / z); ctx.restore(); }
   };
@@ -91,7 +91,7 @@
 
   // ---------------- decorations ----------------
   TD.decor = (ctx, o, z, opts) => {
-    const pal = opts.pal; const seed = U.hashStr(o.id) % 991; const w = o.w, h = o.h; ctx.save(); if (o.hidden) ctx.globalAlpha = 0.5; ctx.translate(o.x, o.y); ctx.rotate(o.rot || 0); ctx.lineWidth = lw(z, 0.9); ctx.strokeStyle = INK;
+    const pal = opts.pal; const seed = U.hashStr(o.id) % 991; const w = o.w, h = o.h; ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.5; ctx.translate(o.x, o.y); ctx.rotate(o.rot || 0); ctx.lineWidth = lw(z, 0.9); ctx.strokeStyle = INK;
     const col = o.color;
     switch (o.type) {
       case 'oak_tree': case 'fruit_tree': { const r = Math.min(w, h) / 2; ctx.fillStyle = 'rgba(30,20,5,0.25)'; ctx.beginPath(); ctx.arc(r * 0.25, r * 0.25, r, 0, 7); ctx.fill(); const c = col || (o.type === 'fruit_tree' ? '#6f9a45' : pal.tree); ctx.fillStyle = c; ctx.beginPath(); for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2 + seed; ctx.moveTo(Math.cos(a) * r * 0.5 + r * 0.45, Math.sin(a) * r * 0.5); ctx.arc(Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5, r * 0.5, 0, 7); } ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(-r * 0.1, -r * 0.1, r * 0.55, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.beginPath(); ctx.arc(r * 0.2, r * 0.2, r * 0.45, 0, 7); ctx.fill(); if (o.type === 'fruit_tree') { ctx.fillStyle = '#c0392b'; for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc((U.hash2(i, seed, 1) - 0.5) * r * 1.3, (U.hash2(i, seed, 2) - 0.5) * r * 1.3, r * 0.09, 0, 7); ctx.fill(); } } break; }
@@ -132,7 +132,7 @@
     const tracePath = () => { ctx.beginPath(); if (sharp) { ctx.moveTo(pts[0][0], pts[0][1]); for (const p of pts) ctx.lineTo(p[0], p[1]); if (l.closed) ctx.closePath(); } else MA.geom.smoothPath(ctx, pts, l.closed); };
     switch (l.kind) {
       case 'road_main': tracePath(); ctx.strokeStyle = l.color ? U.shade(l.color, -0.3) : pal.cobbleEdge; ctx.lineWidth = w + Math.max(1.2, 1.5 / z); ctx.stroke(); ctx.strokeStyle = l.color || pal.cobble; ctx.lineWidth = w; ctx.stroke(); if (z > 0.6) { ctx.strokeStyle = 'rgba(90,70,40,0.22)'; ctx.lineWidth = w * 0.86; ctx.setLineDash([1.2, 2.4]); ctx.stroke(); ctx.lineWidth = w * 0.5; ctx.setLineDash([2.2, 1.6]); ctx.stroke(); ctx.setLineDash([]); } break;
-      case 'road': tracePath(); ctx.strokeStyle = l.color ? U.shade(l.color, -0.25) : pal.dirtEdge; ctx.lineWidth = w + Math.max(0.8, 1.2 / z); ctx.globalAlpha = 0.85; ctx.stroke(); ctx.globalAlpha = 1; ctx.strokeStyle = l.color || pal.dirt; ctx.lineWidth = w; ctx.stroke(); if (z > 0.8) { ctx.strokeStyle = 'rgba(110,80,40,0.25)'; ctx.lineWidth = Math.max(0.5, 0.8 / z); ctx.setLineDash([3, 5]); ctx.stroke(); ctx.setLineDash([]); } break;
+      case 'road': tracePath(); ctx.strokeStyle = l.color ? U.shade(l.color, -0.25) : pal.dirtEdge; ctx.lineWidth = w + Math.max(0.8, 1.2 / z); { const ga0 = ctx.globalAlpha; ctx.globalAlpha = ga0 * 0.85; ctx.stroke(); ctx.globalAlpha = ga0; } ctx.strokeStyle = l.color || pal.dirt; ctx.lineWidth = w; ctx.stroke(); if (z > 0.8) { ctx.strokeStyle = 'rgba(110,80,40,0.25)'; ctx.lineWidth = Math.max(0.5, 0.8 / z); ctx.setLineDash([3, 5]); ctx.stroke(); ctx.setLineDash([]); } break;
       case 'path': tracePath(); ctx.strokeStyle = l.color || pal.dirt; ctx.lineWidth = w; ctx.setLineDash([w * 0.9, w * 0.5]); ctx.stroke(); ctx.setLineDash([]); break;
       case 'canal': { tracePath(); ctx.strokeStyle = pal.cobbleEdge; ctx.lineWidth = w + 9 + Math.max(1, 1.4 / z); ctx.stroke(); ctx.strokeStyle = pal.cobble; ctx.lineWidth = w + 9; ctx.stroke(); ctx.strokeStyle = U.shade(pal.cobbleEdge, -0.2); ctx.lineWidth = w + Math.max(1.4, 2 / z); ctx.stroke(); ctx.strokeStyle = l.color || pal.water; ctx.lineWidth = w; ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = w * 0.18; ctx.setLineDash([w * 0.6, w * 1.6]); ctx.stroke(); ctx.setLineDash([]); break; }
       case 'river': case 'stream': tracePath(); ctx.strokeStyle = pal.bank; ctx.lineWidth = w + Math.max(1.5, 2 / z); ctx.stroke(); ctx.strokeStyle = l.color || pal.water; ctx.lineWidth = w; ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = w * 0.25; ctx.setLineDash([w * 0.8, w * 1.4]); ctx.stroke(); ctx.setLineDash([]); break;
@@ -163,5 +163,5 @@
     ctx.restore();
   };
 
-  TD.poi = (ctx, o, z) => { const def = MA.POIS[o.type] || MA.POIS.poi; const s = U.clamp(22 / z, 6, 200); ctx.save(); if (o.hidden) ctx.globalAlpha = 0.6; D.badge(ctx, def.icon, o.x, o.y, s, o.hidden ? '#e6dcf2' : '#f6ecd2', o.color || def.color, o.color || def.color, 'pin'); if (o.name && z > 0.35) D.text(ctx, o.name, o.x, o.y + 9 / z, { size: 11 / z, font: 'IM Fell English', italic: true, color: '#2a1d10', halo: 'rgba(250,243,225,0.9)' }); ctx.restore(); };
+  TD.poi = (ctx, o, z) => { const def = MA.POIS[o.type] || MA.POIS.poi; const s = U.clamp(22 / z, 6, 200); ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.6; D.badge(ctx, def.icon, o.x, o.y, s, o.hidden ? '#e6dcf2' : '#f6ecd2', o.color || def.color, o.color || def.color, 'pin'); if (o.name && z > 0.35) D.text(ctx, o.name, o.x, o.y + 9 / z, { size: 11 / z, font: 'IM Fell English', italic: true, color: '#2a1d10', halo: 'rgba(250,243,225,0.9)' }); ctx.restore(); };
 })(window.MA);

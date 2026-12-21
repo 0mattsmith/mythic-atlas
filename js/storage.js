@@ -7,9 +7,13 @@
   const toB64 = (u8) => { let s = ''; const CH = 0x8000; for (let i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH)); return btoa(s); };
   const fromB64 = (b) => { const s = atob(b); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
 
-  S.serialize = (w) => JSON.stringify({ format: 'mythic-atlas', version: 1, world: Object.assign({}, w, { terrain: toB64(w.terrain), elev: toB64(new Uint8Array(w.elev.buffer, w.elev.byteOffset, w.elev.length)) }) });
+  // Project files use the app's own .dndmap extension (JSON inside). The header names the app and the
+  // version that wrote it. Files and browser saves from before 1.1 ("mythic-atlas" / .atlas.json) still load.
+  S.EXT = '.dndmap'; S.FORMAT = 'dnd-map-builder';
+  S.serialize = (w) => JSON.stringify({ format: S.FORMAT, app: 'D&D Map Builder', appVersion: window.MA_VERSION || 'dev', version: 2, savedAt: new Date().toISOString(), world: Object.assign({}, w, { terrain: toB64(w.terrain), elev: toB64(new Uint8Array(w.elev.buffer, w.elev.byteOffset, w.elev.length)) }) });
   S.deserialize = (txt) => {
-    const o = typeof txt === 'string' ? JSON.parse(txt) : txt; if (!o || o.format !== 'mythic-atlas' || !o.world) throw new Error('This file is not a D&D Map Builder project.');
+    let o; try { o = typeof txt === 'string' ? JSON.parse(txt) : txt; } catch (e) { throw new Error('This file is not a D&D Map Builder project (it could not be read).'); }
+    if (!o || (o.format !== S.FORMAT && o.format !== 'mythic-atlas') || !o.world) throw new Error('This file is not a D&D Map Builder project.');
     const w = o.world; const t = fromB64(w.terrain), e = fromB64(w.elev); if (t.length !== w.W * w.H || e.length !== w.W * w.H) throw new Error('Project file is damaged (map size mismatch).');
     w.terrain = t; w.elev = new Int8Array(e.buffer); w.settings = Object.assign(MA.World.defaultSettings(), w.settings || {}); w.settings.layers = Object.assign(MA.World.defaultSettings().layers, w.settings.layers || {}); w.settings.grid = Object.assign(MA.World.defaultSettings().grid, w.settings.grid || {});
     w.settlements = w.settlements || []; w.lines = w.lines || []; w.labels = w.labels || []; w.markers = w.markers || []; w.towns = w.towns || {};
@@ -43,7 +47,42 @@
   S.download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); };
   S.safeName = (s) => (s || 'map').replace(/[^a-z0-9\-_ ]/gi, '').trim().replace(/\s+/g, '_') || 'map';
   S.pickFile = (accept) => new Promise((res) => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => res(i.files[0] || null); i.click(); });
-  S.exportProject = (w) => S.download(new Blob([S.serialize(w)], { type: 'application/json' }), S.safeName(w.name) + '.atlas.json');
+  S.exportProject = (w) => { S.download(new Blob([S.serialize(w)], { type: 'application/octet-stream' }), S.safeName(w.name) + S.EXT); S.markBackup(w.id); };
+  S.ACCEPT = '.dndmap,.json,.atlas,.atlas.json,application/json';
+
+  // ---------- safer saving: snapshots, linked files, backup reminders ----------
+  // Kept in a separate database so the main one never needs an upgrade.
+  let sdb = null;
+  const openSnapDB = () => { if (sdb) return sdb; sdb = new Promise((res, rej) => { if (!window.indexedDB) return rej(new Error('no idb')); const rq = indexedDB.open('dnd-map-builder-safety', 1); rq.onupgradeneeded = () => { const db = rq.result; const st = db.createObjectStore('snapshots', { keyPath: 'key' }); st.createIndex('world', 'world'); db.createObjectStore('handles', { keyPath: 'world' }); }; rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }); return sdb; };
+  const stx = async (store, mode, fn) => { const db = await openSnapDB(); return new Promise((res, rej) => { const t = db.transaction(store, mode); const r = fn(t.objectStore(store)); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); };
+  S.SNAP_KEEP = 30; S.SNAP_EVERY = 10 * 60 * 1000;
+  S.listSnapshots = async (worldId) => { try { const db = await openSnapDB(); return await new Promise((res, rej) => { const out = []; const rq = db.transaction('snapshots', 'readonly').objectStore('snapshots').index('world').openCursor(IDBKeyRange.only(worldId)); rq.onsuccess = () => { const c = rq.result; if (c) { const v = c.value; out.push({ key: v.key, world: v.world, name: v.name, t: v.t, reason: v.reason, manual: v.manual, size: v.data.length }); c.continue(); } else res(out.sort((a, b) => b.t - a.t)); }; rq.onerror = () => rej(rq.error); }); } catch (e) { return []; } };
+  S.snapshot = async (w, reason, manual) => {
+    try { const data = S.serialize(w); const t = Date.now(); await stx('snapshots', 'readwrite', (st) => st.put({ key: w.id + ':' + t, world: w.id, name: w.name, t, reason: reason || 'Automatic', manual: !!manual, data }));
+      S._lastSnap[w.id] = t;
+      const all = await S.listSnapshots(w.id); const auto = all.filter((x) => !x.manual); const drop = auto.slice(S.SNAP_KEEP).concat(all.filter((x) => x.manual).slice(S.SNAP_KEEP));
+      if (drop.length) await stx('snapshots', 'readwrite', (st) => { for (const d of drop) st.delete(d.key); });
+      return true; } catch (e) { console.warn('snapshot failed', e); return false; } };
+  S._lastSnap = {};
+  S.allSnapshots = async () => { try { const db = await openSnapDB(); return await new Promise((res, rej) => { const out = []; const rq = db.transaction('snapshots', 'readonly').objectStore('snapshots').openCursor(); rq.onsuccess = () => { const c = rq.result; if (c) { const v = c.value; out.push({ key: v.key, world: v.world, name: v.name, t: v.t, reason: v.reason, manual: v.manual, size: v.data.length }); c.continue(); } else res(out.sort((a, b) => b.t - a.t)); }; rq.onerror = () => rej(rq.error); }); } catch (e) { return []; } };
+  // called after every save: keeps a dated copy at most every 10 minutes of editing
+  S.maybeSnapshot = async (w) => { const last = S._lastSnap[w.id] || 0; if (Date.now() - last < S.SNAP_EVERY) return; if (!last) { const l = await S.listSnapshots(w.id); if (l.length && Date.now() - l[0].t < S.SNAP_EVERY) { S._lastSnap[w.id] = l[0].t; return; } } await S.snapshot(w, 'Automatic'); };
+  S.loadSnapshot = async (key) => { const db = await openSnapDB(); const v = await new Promise((res, rej) => { const rq = db.transaction('snapshots', 'readonly').objectStore('snapshots').get(key); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }); if (!v) throw new Error('Snapshot not found.'); return S.deserialize(v.data); };
+  S.deleteSnapshot = (key) => stx('snapshots', 'readwrite', (st) => st.delete(key));
+  S.deleteSnapshots = async (worldId) => { const l = await S.listSnapshots(worldId); if (l.length) await stx('snapshots', 'readwrite', (st) => { for (const d of l) st.delete(d.key); }); };
+  // ask the browser not to clear our storage when space runs low
+  S.persist = async () => { try { if (navigator.storage && navigator.storage.persist) { if (await navigator.storage.persisted()) return true; return await navigator.storage.persist(); } } catch (e) { /* ignore */ } return false; };
+
+  // linked file on disk (Chrome / Edge File System Access API): every save also writes the .dndmap file
+  S.canLinkFile = () => typeof window.showSaveFilePicker === 'function';
+  S.getLink = async (worldId) => { try { const db = await openSnapDB(); return await new Promise((res) => { const rq = db.transaction('handles', 'readonly').objectStore('handles').get(worldId); rq.onsuccess = () => res(rq.result || null); rq.onerror = () => res(null); }); } catch (e) { return null; } };
+  S.setLink = (worldId, handle) => stx('handles', 'readwrite', (st) => (handle ? st.put({ world: worldId, handle, name: handle.name }) : st.delete(worldId)));
+  S.linkFile = async (w) => { const handle = await window.showSaveFilePicker({ suggestedName: S.safeName(w.name) + S.EXT, types: [{ description: 'D&D Map Builder project', accept: { 'application/octet-stream': [S.EXT] } }] }); await S.setLink(w.id, handle); await S.writeLinked(w, handle); return handle; };
+  S.linkPermission = async (handle, ask) => { try { const o = { mode: 'readwrite' }; if ((await handle.queryPermission(o)) === 'granted') return true; if (ask) return (await handle.requestPermission(o)) === 'granted'; } catch (e) { /* ignore */ } return false; };
+  S.writeLinked = async (w, handle) => { const f = await handle.createWritable(); await f.write(new Blob([S.serialize(w)], { type: 'application/octet-stream' })); await f.close(); S.markBackup(w.id); };
+  // backup reminder bookkeeping (per world, in localStorage)
+  S.markBackup = (id) => { try { localStorage.setItem('ma:backup:' + id, String(Date.now())); } catch (e) { /* ignore */ } };
+  S.lastBackup = (id) => { try { return +localStorage.getItem('ma:backup:' + id) || 0; } catch (e) { return 0; } };
 
   S.canvasToPNG = (cv, name) => new Promise((res) => cv.toBlob((b) => { S.download(b, name); res(); }, 'image/png'));
   // Minimal single-page PDF with an embedded JPEG

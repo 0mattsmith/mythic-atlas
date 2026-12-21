@@ -114,7 +114,7 @@
 
   // ---------- drawing helpers for cave features ----------
   function drawFeature(ctx, o, z, pal) {
-    const w = o.w, h = o.h; const seed = U.hashStr(o.id) % 997; const INK = pal.ink; ctx.save(); if (o.hidden) ctx.globalAlpha = 0.5; ctx.translate(o.x, o.y); ctx.rotate(o.rot || 0); ctx.lineWidth = lw(z, 0.9); ctx.strokeStyle = INK; const col = o.color;
+    const w = o.w, h = o.h; const seed = U.hashStr(o.id) % 997; const INK = pal.ink; ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.5; ctx.translate(o.x, o.y); ctx.rotate(o.rot || 0); ctx.lineWidth = lw(z, 0.9); ctx.strokeStyle = INK; const col = o.color;
     const circ = (x, y, r, f) => { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); if (f) { ctx.fillStyle = f; ctx.fill(); } ctx.stroke(); };
     const rnd = (k, s) => U.hash2(k, seed, s);
     switch (o.type) {
@@ -251,7 +251,7 @@
     drawObject(ctx, o, z, opts) {
       if (o.kind === 'decor') drawFeature(ctx, o, z, this.pal);
       else if (o.kind === 'npc') MA.NPCS.drawToken(ctx, o, z, { nameZ: 3 });
-      else if (o.kind === 'item') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha = 0.55; ctx.translate(o.x, o.y); ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath(); ctx.fillStyle = '#fff3c4'; ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.12; ctx.strokeStyle = o.color || '#b8860b'; ctx.stroke(); MA.icon.draw(ctx, o.type, 0, 0, r * 1.2, '#5a3a0a'); ctx.restore(); if (z > 3) D.text(ctx, o.name, o.x, o.y + r + 0.9, { size: Math.max(0.8, 10 / z), font: 'IM Fell English', italic: true, color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); }
+      else if (o.kind === 'item') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.55; ctx.translate(o.x, o.y); ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath(); ctx.fillStyle = '#fff3c4'; ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.12; ctx.strokeStyle = o.color || '#b8860b'; ctx.stroke(); MA.icon.draw(ctx, o.type, 0, 0, r * 1.2, '#5a3a0a'); ctx.restore(); if (z > 3) D.text(ctx, o.name, o.x, o.y + r + 0.9, { size: Math.max(0.8, 10 / z), font: 'IM Fell English', italic: true, color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); }
       else if (o.kind === 'poi') MA.townDraw.poi(ctx, o, z);
       else if (o.kind === 'label') D.text(ctx, o.text, o.x, o.y, { size: o.size, font: 'MedievalSharp', color: o.color || '#2a1d10', halo: 'rgba(250,243,225,0.85)', angle: o.rot || 0 });
     }
