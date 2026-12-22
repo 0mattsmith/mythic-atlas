@@ -101,7 +101,7 @@
     get(id) { if (!id) return null; if (this.builtin[id]) return this.builtin[id]; const lib = readLib(); if (lib[id]) return Object.assign({ custom: true }, lib[id]); const w = world(); return (w && w.species && w.species[id]) ? Object.assign({ custom: true }, w.species[id]) : null; },
     sub(sp, subId) { return sp && sp.subraces && subId ? sp.subraces.find((s) => s.id === subId) || null : null; },
     // the full look of a species (+ subrace), with the defaults filled in
-    look(spId, subId) { const sp = typeof spId === 'object' ? spId : this.get(spId); const sb = this.sub(sp, subId); return Object.assign({}, LOOK0, (sp && sp.look) || {}, (sb && sb.look) || {}); },
+    look(spId, subId) { const sp = typeof spId === 'object' ? spId : this.get(spId); const sb = this.sub(sp, subId); const L = Object.assign({}, LOOK0, (sp && sp.look) || {}, (sb && sb.look) || {}); if (L.fromDrawing && sp && sp.art) L.art = sp.art; return L; },
     label(spId, subId) { const sp = typeof spId === 'object' ? spId : this.get(spId); if (!sp) return ''; const sb = this.sub(sp, subId); return sb ? sb.name : sp.name; },
     traitsOf(sp, subId) { const sb = this.sub(sp, subId); return ((sb && sb.traits) || []).concat((sp && sp.traits) || []); },
 

@@ -17,7 +17,7 @@
       if (!opened) { await this.createWorld({ random: true, name: 'The Realm of ' + MA.names.place(U.rng((Math.random() * 1e9) | 0)) }); }
       $('#loading').remove(); this.loop();
       if (MA.Safety) MA.Safety.init(); if (MA.Menu) MA.Menu.init(); if (MA.Palette) MA.Palette.init();
-      if (!localStorage.getItem('ma:welcomed')) { localStorage.setItem('ma:welcomed', '1'); if (MA.Tour) MA.Tour.start(true); else this.help(true); }
+      if (!localStorage.getItem('ma:welcomed')) { localStorage.setItem('ma:welcomed', '1'); if (MA.Tour) MA.Tour.welcome(); else this.help(true); }
       window.addEventListener('beforeunload', (e) => { if (this.dirty) { this.saveNow(); } });
     },
     // ---------- world lifecycle ----------
@@ -42,7 +42,9 @@
     async saveNow() {
       if (!this.world) return; try { const thumb = this.thumbnail(); await MA.storage.save(this.world, thumb); this.dirty = false; this.setSaveStatus('Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })); if (MA.Safety) MA.Safety.afterSave(this.world); } catch (e) { console.error(e); this.setSaveStatus('Save failed!'); MA.dom.toast('Could not save to browser storage: ' + e.message + '. Use Export → Project file to keep a copy.', 'error', 6000); }
     },
-    thumbnail() { try { const c = document.createElement('canvas'); c.width = 200; c.height = 136; const x = c.getContext('2d'); x.fillStyle = '#2a1f17'; x.fillRect(0, 0, 200, 136); this.worldEd.drawMinimap(x, 200, 136); return c.toDataURL('image/jpeg', 0.7); } catch (e) { return ''; } },
+    // the small map has nothing to add while the whole map is on screen, and it would cover the scale bar
+    miniIdle(v) { const e = this.ed, [W, H] = e.kind === 'world' ? [this.world.W, this.world.H] : e.kind === 'interior' ? [e.it.W, e.it.H] : e.scene ? [e.scene.W, e.scene.H] : [0, 0]; const idle = W > 0 && v.x0 <= W * 0.02 && v.y0 <= H * 0.02 && v.x1 >= W * 0.98 && v.y1 >= H * 0.98; if (idle !== this._miniIdle) { this._miniIdle = idle; $('#minimap-wrap').classList.toggle('idle', idle); } },
+    thumbnail() { try { if (this.worldEd.renderer.pass) this.worldEd._thumbEarly = true; const c = document.createElement('canvas'); c.width = 200; c.height = 136; const x = c.getContext('2d'); x.fillStyle = '#2a1f17'; x.fillRect(0, 0, 200, 136); this.worldEd.drawMinimap(x, 200, 136); return c.toDataURL('image/jpeg', 0.7); } catch (e) { return ''; } },
     setSaveStatus(t) { $('#save-status').textContent = t; },
     // ---------- modes / transitions ----------
     fade(on) { return new Promise((r) => { const f = $('#fade'); f.classList.toggle('on', on); setTimeout(r, on ? 260 : 10); }); },
@@ -134,7 +136,7 @@
           const camMoved = !L || L.ed !== ed || L.x !== cam.x || L.y !== cam.y || L.z !== cam.z;
           const upgrade = this._cache && this._cache.stale && !this._pointerDown && now - this._cache.t > 220 && now - (this._zoomT || 0) > 200;
           if (this.needsRender || camMoved || upgrade) { this.needsRender = false;
-            try { this.paint(now); this._drawn = { ed, x: cam.x, y: cam.y, z: cam.z }; this.drawMinimap(now); this.positionPopup(); const zt = Math.round(cam.z / this.baseZoom() * 100) + '%'; if (zt !== this._zt) { this._zt = zt; $('#zoom-val').textContent = zt; $('#zb-val').textContent = zt; } this.syncZoomBar(); } catch (e) { console.error(e); } } }
+            try { this.paint(now); this._drawn = { ed, x: cam.x, y: cam.y, z: cam.z }; this.drawMinimap(now); this.positionPopup(); const zt = Math.round(cam.z / this.baseZoom() * 100) + '%'; if (zt !== this._zt) { this._zt = zt; $('#zb-val').textContent = zt; } this.syncZoomBar(); } catch (e) { console.error(e); } } }
         requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
@@ -184,7 +186,7 @@
       x.setTransform(dpr, 0, 0, dpr, 0, 0); x.fillStyle = '#2a1f17'; x.fillRect(0, 0, cw, ch);
       if (!this._miniCache || (this._miniCacheKey !== this.miniKey() && (!this._pointerDown || now - (this._miniT0 || 0) > 300))) { this._miniT0 = now; const mc = this._miniCache || document.createElement('canvas'); mc.width = cw * dpr; mc.height = ch * dpr; const mx = mc.getContext('2d'); mx.setTransform(dpr, 0, 0, dpr, 0, 0); mx.fillStyle = '#2a1f17'; mx.fillRect(0, 0, cw, ch); this._miniT = this.ed.drawMinimap(mx, cw, ch); this._miniCache = mc; this._miniCacheKey = this.miniKey(); }
       x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(this._miniCache, 0, 0); x.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const t = this._miniT; const v = this.ed.view.visible(); x.strokeStyle = '#ffd24a'; x.lineWidth = 1.5; x.strokeRect(t.ox + v.x0 * t.sc, t.oy + v.y0 * t.sc, (v.x1 - v.x0) * t.sc, (v.y1 - v.y0) * t.sc);
+      const t = this._miniT; const v = this.ed.view.visible(); this.miniIdle(v); x.strokeStyle = '#ffd24a'; x.lineWidth = 1.5; x.strokeRect(t.ox + v.x0 * t.sc, t.oy + v.y0 * t.sc, (v.x1 - v.x0) * t.sc, (v.y1 - v.y0) * t.sc);
     },
     miniKey() { return this.mode + ':' + (this._miniVersion || 0) + ':' + (this.mode === 'interior' ? this.intEd.it.cur : ''); },
     // hover bubble with settlement info (world map)
@@ -279,15 +281,16 @@
       document.body.dataset.mode = this.mode; UI.updateBreadcrumb(); this._miniVersion = (this._miniVersion || 0) + 1;
     },
     bindTopbar() {
-      $('#btn-new').onclick = () => this.newWorldDialog(); const bn = $('#brand-name'); if (bn) bn.title = 'D&D Map Builder v' + (window.MA_VERSION || 'dev'); $('#btn-wizard').onclick = () => MA.wizard.open(); $('#btn-presets').onclick = () => MA.Presets.gallery(); const bx = $('#btn-explore'); if (bx) bx.onclick = () => MA.Explore.open(this.world);
+      const newMenu = $('#new-menu'); $('#btn-new').onclick = (e) => { e.stopPropagation(); const open = newMenu.classList.contains('hidden'); $('#export-menu').classList.add('hidden'); const sm = $('#save-menu'); if (sm) sm.classList.add('hidden'); newMenu.classList.toggle('hidden', !open); };
+      $('#btn-new-world').onclick = () => this.newWorldDialog(); $('#btn-drawing').onclick = () => this.fromDrawing(); const bn = $('#brand-name'); if (bn) bn.title = 'D&D Map Builder v' + (window.MA_VERSION || 'dev'); $('#btn-wizard').onclick = () => MA.wizard.open(); $('#btn-presets').onclick = () => MA.Presets.gallery(); const bx = $('#btn-explore'); if (bx) bx.onclick = () => MA.Explore.open(this.world);
       $('#btn-open').onclick = () => UI.worldsDialog();
       $('#btn-save').onclick = (e) => { e.stopPropagation(); if (MA.Safety) MA.Safety.toggleMenu(); else this.saveNow(); };
       $('#btn-import').onclick = () => this.importProject();
-      $('#btn-export').onclick = (e) => { e.stopPropagation(); $('#export-menu').classList.toggle('hidden'); };
-      document.addEventListener('click', () => { $('#export-menu').classList.add('hidden'); const sm = $('#save-menu'); if (sm) sm.classList.add('hidden'); });
+      $('#btn-export').onclick = (e) => { e.stopPropagation(); newMenu.classList.add('hidden'); $('#export-menu').classList.toggle('hidden'); };
+      document.addEventListener('click', () => { newMenu.classList.add('hidden'); $('#export-menu').classList.add('hidden'); const sm = $('#save-menu'); if (sm) sm.classList.add('hidden'); });
       $$('#export-menu button').forEach((b) => (b.onclick = () => { $('#export-menu').classList.add('hidden'); this.exportAs(b.dataset.fmt); }));
       $('#btn-undo').onclick = () => this.undo(); $('#btn-redo').onclick = () => this.redo();
-      $('#btn-zin').onclick = () => this.zoomBy(1.3); $('#btn-zout').onclick = () => this.zoomBy(1 / 1.3); $('#btn-fit').onclick = () => this.ed.fit(true); this.bindZoomBar();
+      this.bindZoomBar();
       $('#btn-grid').onclick = () => this.cycleGrid();
       $('#btn-theme').onclick = () => { const s = this.world.settings; const ks = Object.keys(MA.THEMES); s.theme = ks[(ks.indexOf(s.theme) + 1) % ks.length]; this.worldEd.renderer.applyTheme(); this.worldEd.renderer.renderAll(); this.changed(); this.updateTopbar(); UI.buildToolbar(); UI.refreshPanel(); };
       $('#btn-night').onclick = () => this.toggleNight();
@@ -314,6 +317,8 @@
       try { const txt = await f.text(); const w = MA.storage.deserialize(txt); const list = await MA.storage.list(); if (list.some((m) => m.id === w.id)) { const keep = await MA.dom.modal({ title: 'World already exists', body: `<p>A world with this ID ("${U.esc(w.name)}") is already saved in this browser.</p>`, buttons: [{ label: 'Cancel', value: null }, { label: 'Import as a copy', value: 'copy' }, { label: 'Replace it', value: 'replace', danger: true }] }); if (!keep) return; if (keep === 'copy') { w.id = U.uid('world'); w.name += ' (imported)'; } else { try { await MA.storage.snapshot(await MA.storage.load(w.id), 'Before it was replaced by a loaded file', true); } catch (e2) { console.warn(e2); } } }
         if (this.dirty) await this.saveNow(); this.setWorld(w); await this.saveNow(); MA.dom.toast('Imported "' + w.name + '"'); } catch (e) { console.error(e); MA.dom.modal({ title: 'Import failed', body: `<p>${U.esc(e.message)}</p>` }); }
     },
+    // pick a photo or scan of a hand-drawn map, then read it (sketch-import.js) with the Map Wizard behind it
+    async fromDrawing() { if (!MA.SketchImport) return; const img = await MA.SketchImport.pickImage(); if (img) MA.SketchImport.open(img); },
     newWorldDialog(randomOnly) {
       const body = h('div', { class: 'form' });
       body.innerHTML = `
@@ -369,6 +374,7 @@
             <li>${k('R')} rotate 15° (${k('Shift')}+${k('R')} back) · ${k('Ctrl')}+${k('D')} duplicate · ${k('Del')} delete · arrow keys nudge</li>
             <li>${k('[')} ${k(']')} brush size · lines: click points, double-click or ${k('Enter')} to finish</li></ul>
           <h3>Water</h3><p>Pick a type under <b>Water</b> and draw: seas, lakes and ponds with a brush, rivers and streams as a line. Draw an outline and use the <b>Fill Bucket</b> to fill it. <b>River Source</b> lets the water find its own way down. Click any water to set its type, name, depth, banks and wildlife.</p>
+          <h3>Armies & war</h3><p>Select an army and press ${k('O')} to give it orders, then ${k('P')} to run time. The bar at the top of the map sets the speed, and <b>War</b> opens the log and the realms. <b>Threat Map</b> in an army's panel shows where it is safe to go.</p>
           <h3>DM tools</h3><p>Mark settlements, buildings, markers and points of interest as <b>hidden</b>. Switch to <b>Player view</b> (top bar) to conceal them before sharing your screen or exporting.</p></div>
         </div>
         <p class="credits">D&D Map Builder v${window.MA_VERSION || 'dev'}. Icons by Lorc, Delapouite &amp; contributors from <b>game-icons.net</b>, licensed CC BY 3.0. Fonts: MedievalSharp, IM Fell English, Cinzel (SIL Open Font License). Everything is bundled, so the app works offline.</p>`, buttons: [{ label: 'Take the tour', value: () => { setTimeout(() => MA.Tour && MA.Tour.start(), 50); return true; } }, { label: first ? 'Start mapping' : 'Close', primary: true, value: true }] });

@@ -71,7 +71,7 @@
     const wt = { v: 1, n: o.n || 1, bodies: o.bodies || {} };
     const hid = (k, v) => Object.defineProperty(wt, k, { value: v, writable: true, enumerable: false, configurable: true });
     hid('mask', mask); hid('life', life); hid('plants', plants); hid('stale', true); hid('ver', ++VER);
-    hid('toJSON', function () { return { v: 1, n: this.n, bodies: this.bodies, mask: pack(this.mask), life: pack(this.life), plants: pack(this.plants) }; });
+    hid('toJSON', function () { return { v: 1, n: this.n, bodies: this.bodies, mask: pack(this.mask), life: pack(this.life), plants: pack(this.plants), fine: W.finePack ? W.finePack(this) : undefined }; });
     world.water = wt; return wt;
   };
   // the world's water, with its cell arrays ready. First use on an older world finds its seas and lakes
@@ -79,7 +79,7 @@
     let wt = world.water; const N = world.W * world.H;
     if (!wt || !(wt.mask instanceof Uint16Array) || wt.mask.length !== N) {
       const o = wt || {}; const dec = (v, C) => (typeof v === 'string' ? unpack(v, new C(N)) : new C(N)); const fresh = !wt;
-      wt = attach(world, o, dec(o.mask, Uint16Array), dec(o.life, Uint8Array), dec(o.plants, Uint8Array)); if (fresh) wt.fresh = 1;
+      wt = attach(world, o, dec(o.mask, Uint16Array), dec(o.life, Uint8Array), dec(o.plants, Uint8Array)); if (o.fine && W.fineUnpack) W.fineUnpack(world, o.fine); if (fresh) wt.fresh = 1;
     }
     if (wt.stale) sync(world);
     return wt;
@@ -92,14 +92,15 @@
   // body it touches or becomes a new one, and a body cut in two becomes two
   function sync(world) {
     const wt = world.water, { W: w, H: h } = world, N = w * h, E = world.elev, Tr = world.terrain, M = wt.mask; wt.stale = false; const was = M.slice(), names = Object.keys(wt.bodies).join();
+    const wetC = (i) => (W.wetAny ? W.wetAny(world, i) : E[i] <= 0 || Tr[i] === LAKE), low = (i) => { if (E[i] <= 0) return true; const b = Tr[i] !== LAKE && W.fineBlock && W.fineBlock(world, i); return !!(b && b.wet && b.sea); };
     const seen = new Uint8Array(N), st = new Int32Array(N); const comps = new Map(), fresh = [];
-    for (let i = 0; i < N; i++) if (!(E[i] <= 0 || Tr[i] === LAKE)) M[i] = 0; else if (M[i] && !wt.bodies[M[i]]) M[i] = 0;
+    for (let i = 0; i < N; i++) if (!wetC(i)) M[i] = 0; else if (M[i] && !wt.bodies[M[i]]) M[i] = 0;
     for (let s = 0; s < N; s++) {
-      if (seen[s] || !(E[s] <= 0 || Tr[s] === LAKE)) continue;
-      const id = M[s], cls = E[s] <= 0; let sp = 0, n = 0, edge = false; const cells = []; const touch = new Map(); st[sp++] = s; seen[s] = 1;
+      if (seen[s] || !wetC(s)) continue;
+      const id = M[s], cls = low(s); let sp = 0, n = 0, edge = false; const cells = []; const touch = new Map(); st[sp++] = s; seen[s] = 1;
       while (sp) {
         const i = st[--sp], x = i % w, y = (i / w) | 0; n++; cells.push(i); if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge = true;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const j = Y * w + X; if (!(E[j] <= 0 || Tr[j] === LAKE)) continue; const same = id ? M[j] === id : !M[j] && (E[j] <= 0) === cls; if (same) { if (!seen[j]) { seen[j] = 1; st[sp++] = j; } } else if (!id && M[j] && (E[j] <= 0) === cls) touch.set(M[j], (touch.get(M[j]) || 0) + 1); }
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const j = Y * w + X; if (!wetC(j)) continue; const same = id ? M[j] === id : !M[j] && low(j) === cls; if (same) { if (!seen[j]) { seen[j] = 1; st[sp++] = j; } } else if (!id && M[j] && low(j) === cls) touch.set(M[j], (touch.get(M[j]) || 0) + 1); }
       }
       const c = { id, cls, n, edge, cells, touch }; if (id) { if (!comps.has(id)) comps.set(id, []); comps.get(id).push(c); } else fresh.push(c);
     }
@@ -111,7 +112,7 @@
     }
     const used = new Set(); for (let i = 0; i < N; i++) if (M[i]) used.add(M[i]); else if (wt.life[i] || wt.plants[i]) { if (!nearRiver(world, i)) { wt.life[i] = 0; wt.plants[i] = 0; } }
     for (const k of Object.keys(wt.bodies)) if (!used.has(+k)) delete wt.bodies[k];
-    if (wt.fresh) { delete wt.fresh; nameFromLabels(world); }
+    if (wt.fresh) { delete wt.fresh; nameFromLabels(world); if (W.orient) for (const l of world.lines || []) if (l.kind === 'river' && !l.link && !l.channelOf) W.orient(world, l); }
     if (M.some((v, i) => v !== was[i]) || names !== Object.keys(wt.bodies).join()) W.touch(world); // unchanged maps keep their version, so undo sees no change
   }
   W.sync = (world) => { W.of(world); world.water.stale = true; sync(world); };
@@ -121,19 +122,23 @@
 
   // ---------------------------------------------------------------- questions other parts of the app ask
   const cellAt = (world, x, y) => { x = Math.floor(x); y = Math.floor(y); return x < 0 || y < 0 || x >= world.W || y >= world.H ? -1 : y * world.W + x; };
-  W.bodyAt = (world, x, y) => { const i = cellAt(world, x, y); if (i < 0 || !W.wet(world, i)) return null; const wt = W.of(world); return wt.bodies[wt.mask[i]] || null; };
+  W.bodyAt = (world, x, y) => { const i = cellAt(world, x, y); if (i < 0) return null; const fi = W.fineAt && W.fineAt(world, x, y); if (fi ? fi.f > 0 : !W.wet(world, i)) return null; const wt = W.of(world); return wt.bodies[wt.mask[i]] || null; };
   const shoreDist = (world, x, y, max) => { const cx = Math.floor(x), cy = Math.floor(y); let m = max; for (let Y = Math.max(0, cy - max); Y <= Math.min(world.H - 1, cy + max); Y++) for (let X = Math.max(0, cx - max); X <= Math.min(world.W - 1, cx + max); X++) if (!W.wet(world, Y * world.W + X)) { const dx = Math.max(0, Math.abs(x - X - 0.5) - 0.5), dy = Math.max(0, Math.abs(y - Y - 0.5) - 0.5); m = Math.min(m, Math.hypot(dx, dy)); } return m; };
   W.riverWidth = (ln) => MA.WORLD_LINES.river.width * (ln.width || 1);
-  const riverShare = (ln, t) => { const tp = ln.taper == null ? 0.25 : U.clamp(+ln.taper, 0.05, 1); return (tp + (1 - tp) * t) * (W.growth ? W.growth(ln, t) : 1); };
+  const riverShare = (ln, t) => { const tp = ln.taper == null ? 0.25 : U.clamp(+ln.taper, 0.05, 1); const s = (tp + (1 - tp) * t) * (W.growth ? W.growth(ln, t) : 1); return W.atLeast ? Math.max(s, W.atLeast(ln, t)) : s; };
+  // the drawn width at t, as a share of the full width: a river also opens out where it meets the sea or a lake
+  W.riverWide = (ln, t) => riverShare(ln, t) * (W.flare ? W.flare(ln, t) : 1);
   W.riverShare = riverShare;
   // the river under a point: { line, t (0 source .. 1 mouth), d (distance from the middle), hw (half width) }
   W.riverAt = (world, x, y, pad) => { let best = null; for (const ln of world.lines || []) { if (ln.kind !== 'river' || !ln.points || ln.points.length < 2) continue; const g = geom(ln, 0); const wd = W.riverWidth(ln); if (x < g.x0 - wd - (pad || 0) || y < g.y0 - wd - (pad || 0) || x > g.x1 + wd + (pad || 0) || y > g.y1 + wd + (pad || 0)) continue;
-    for (let i = 1; i < g.P.length; i++) { const a = g.P[i - 1], b = g.P[i]; const d = G.distToSeg(x, y, a[0], a[1], b[0], b[1]); const t = g.cum[i] / g.L; const hw = wd * riverShare(ln, t) / 2; if (d <= hw + (pad || 0) && (!best || d - hw < best.d - best.hw)) best = { line: ln, t, d, hw, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, i }; } } return best; };
+    let own = null; for (let i = 1; i < g.P.length; i++) { const a = g.P[i - 1], b = g.P[i]; const d = G.distToSeg(x, y, a[0], a[1], b[0], b[1]); if (d > wd * 6 + (pad || 0)) continue; const t = g.cum[i] / g.L; const hw = wd * W.riverWide(ln, t) / 2; if (d <= hw + (pad || 0) && (!own || d - hw < own.d - own.hw)) own = { line: ln, t, d, hw, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, i }; }
+    if (own && !pad && own.hw > wd * 0.6) { const n = g.P.length; const past = (e, f) => (x - e[0]) * (e[0] - f[0]) + (y - e[1]) * (e[1] - f[1]) > 0; if ((g.L - g.cum[own.i] < own.hw && past(g.P[n - 1], g.P[Math.max(0, n - 4)])) || (g.cum[own.i] < own.hw && past(g.P[0], g.P[Math.min(n - 1, 3)]))) own = null; } // a wide mouth ends where it is drawn to, not in a circle beyond it
+    if (own && (!best || own.d - own.hw < best.d - best.hw)) best = own; } return best; };
   const nearRiver = (world, i) => !!W.riverAt(world, i % world.W + 0.5, ((i / world.W) | 0) + 0.5, 0.75);
   // water depth in feet at a point on the world map; 0 on dry land
   W.depthAt = (world, x, y) => {
     const i = cellAt(world, x, y); if (i < 0) return 0; let ft = 0;
-    if (W.wet(world, i)) { const b = W.bodyAt(world, x, y); if (b) { const p = W.props(b, world); if (world.elev[i] <= 0 && p.type === 'sea' && p.slope == null && p.bank.style !== 'wall') ft = p.depth * U.clamp(-world.elev[i] / 55, 0.02, 1); else { const r = bodyReach(p); ft = p.depth * Math.max(0.05, prof(shoreDist(world, x, y, Math.ceil(r) + 1), r)); } } }
+    if (W.wetAny ? W.wetAny(world, i) : W.wet(world, i)) { const b = W.bodyAt(world, x, y); if (b) { const p = W.props(b, world); if (world.elev[i] <= 0 && p.type === 'sea' && p.slope == null && p.bank.style !== 'wall') ft = p.depth * U.clamp(-world.elev[i] / 55, 0.02, 1); else { const r = bodyReach(p); ft = p.depth * Math.max(0.05, prof(shoreDist(world, x, y, Math.ceil(r) + 1), r)); } } }
     const rv = W.riverAt(world, x, y); if (rv) { const p = W.props(rv.line, world); const q = Math.min(1, rv.d / (rv.hw || 1)); ft = Math.max(ft, p.depth * (0.5 + 0.5 * riverShare(rv.line, rv.t)) * Math.max(0.1, 1 - q * q * (1 - p.bank.slope * 0.8))); }
     return ft;
   };
@@ -158,40 +163,88 @@
   // ---------------------------------------------------------------- world map: rivers
   // a river's middle line with its gentle meander, cached until the line changes
   const GEOM = new WeakMap();
+  // points close enough together that bends and meanders come out round
+  const finer = (P, step) => { const out = [P[0].slice()]; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], k = Math.min(400, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let q = 1; q <= k; q++) out.push([a[0] + (b[0] - a[0]) * q / k, a[1] + (b[1] - a[1]) * q / k]); } return out.length > 1 ? out : P.map((p) => p.slice()); };
+  // a bend tighter than the river is wide would leave a hard corner on its outer bank, so the course is eased there. The ends
+  // never move, nor does anything near the settlements a linked river must meet exactly
+  const roundBends = (P, wd, linked) => {
+    const n = P.length; if (n < 7) return P; const step = 0.2, k = Math.max(2, Math.round(wd * 0.55 / step)), w = new Float32Array(n), cum = [0]; let any = false; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const L = cum[n - 1];
+    for (let i = 2; i < n - 2; i++) { const a = P[Math.max(0, i - k)], b = P[i], c = P[Math.min(n - 1, i + k)]; const t = Math.abs(U.angDiff ? U.angDiff(Math.atan2(b[1] - a[1], b[0] - a[0]), Math.atan2(c[1] - b[1], c[0] - b[0])) : Math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]), (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]))); if (t < 0.85) continue; any = true; const v = Math.min(1, (t - 0.85) / 0.5), r = Math.max(4, k * 3); for (let j = Math.max(1, i - r); j <= Math.min(n - 2, i + r); j++) w[j] = Math.max(w[j], v * (1 - Math.abs(j - i) / (r + 1))); }
+    if (!any) return P; const hold = linked ? 3.2 : 0; for (let i = 0; i < n; i++) w[i] = Math.min(1, w[i] * 1.6) * U.clamp((Math.min(cum[i], L - cum[i]) - hold) / 0.8, 0, 1); let A = P.map((p) => p.slice()); const times = Math.min(160, Math.round(Math.pow(wd * 0.6 / step, 2) * 2) + 8);
+    for (let q = 0; q < times; q++) { const B = A.map((p) => p.slice()); for (let i = 1; i < n - 1; i++) if (w[i] > 0) for (const d of [0, 1]) B[i][d] = A[i][d] + ((A[i - 1][d] + A[i + 1][d]) / 2 - A[i][d]) * w[i]; A = B; } return A;
+  };
   function geom(ln, seedless) {
     const pts0 = ln.points; let sum = pts0.length; for (let i = 0; i < pts0.length; i++) sum = sum * 1.0000001 + pts0[i][0] * (i + 1) + pts0[i][1] * (i + 1.7); const wd = W.riverWidth(ln); const key = sum + '|' + wd + '|' + (ln.meander === false || !!ln.channelOf || !!ln.link); const c = GEOM.get(ln); if (c && c.key === key) return c;
-    const pts = D.smoothPts(pts0), n = pts.length; const seed = U.hash2(pts0.length, Math.round(pts0[0][0] * 7), 5) * 6.28, amp = ln.meander === false || ln.channelOf || ln.link ? 0 : Math.min(0.22, wd * 0.45); // links that must meet a town or a gate exactly keep the plain curve
+    const pts = roundBends(finer(D.smoothPts(pts0), 0.22), wd, !!ln.link), n = pts.length; const seed = U.hash2(pts0.length, Math.round(pts0[0][0] * 7), 5) * 6.28, amp = ln.meander === false || ln.channelOf || ln.link ? 0 : Math.min(0.22, wd * 0.45); // links that must meet a town or a gate exactly keep the plain curve
     const cum = [0]; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); const L = cum[n - 1] || 1; const P = [], Nn = []; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (let i = 0; i < n; i++) { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; Nn.push([-dy, dx]); const fade = U.clamp(Math.min(cum[i], L - cum[i]) / 1.5, 0, 1); const wob = (Math.sin(cum[i] * 1.9 + seed) * 0.6 + Math.sin(cum[i] * 4.3 + seed * 2.1) * 0.4) * amp * fade; const p = [pts[i][0] - dy * wob, pts[i][1] + dx * wob]; P.push(p); if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
     const g = { key, P, N: Nn, cum, L, x0, y0, x1, y1 }; GEOM.set(ln, g); return g;
   }
   W.riverPath = (ln) => geom(ln).P;
-  // lead a river that stops just short of another one right into it, by bending its last stretch
-  W.reachTo = (ln, x, y) => {
-    const g = geom(ln), P = g.P, n = P.length, a = P[n - 1]; const dx = x - a[0], dy = y - a[1], l = Math.hypot(dx, dy); if (l < 0.02) return; const run = Math.min(g.L * 0.5, 2 + l * 5); for (let i = 0; i < n; i++) { const t = 1 - (g.L - g.cum[i]) / run; if (t <= 0) continue; const f = t * t * (3 - 2 * t); P[i][0] += dx * f; P[i][1] += dy * f; }
-    g.cum[0] = 0; for (let i = 0; i < n; i++) { if (i) g.cum[i] = g.cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); const p = P[Math.max(0, i - 1)], q = P[Math.min(n - 1, i + 1)], m = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; g.N[i] = [-(q[1] - p[1]) / m, (q[0] - p[0]) / m]; g.x0 = Math.min(g.x0, P[i][0]); g.x1 = Math.max(g.x1, P[i][0]); g.y0 = Math.min(g.y0, P[i][1]); g.y1 = Math.max(g.y1, P[i][1]); } g.L = g.cum[n - 1];
+  W.geom = (ln) => geom(ln); W.measure = (g) => measure(g); W.freshGeom = (ln) => GEOM.delete(ln);
+  const measure = (g) => { const P = g.P, n = P.length; g.cum = [0]; g.N = []; g.x0 = g.y0 = 1e9; g.x1 = g.y1 = -1e9; for (let i = 0; i < n; i++) { if (i) g.cum.push(g.cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const p = P[Math.max(0, i - 1)], q = P[Math.min(n - 1, i + 1)], m = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; g.N.push([-(q[1] - p[1]) / m, (q[0] - p[0]) / m]); g.x0 = Math.min(g.x0, P[i][0]); g.x1 = Math.max(g.x1, P[i][0]); g.y0 = Math.min(g.y0, P[i][1]); g.y1 = Math.max(g.y1, P[i][1]); } g.L = g.cum[n - 1] || 1; g.edge = g.runs = null; };
+  // lead a river that stops just short of other water right into it, by bending its last stretch (or its first)
+  W.reachTo = (ln, x, y, start) => {
+    const g = geom(ln), P = g.P, n = P.length, a = P[start ? 0 : n - 1]; const dx = x - a[0], dy = y - a[1], l = Math.hypot(dx, dy); if (l < 0.005) return; const run = Math.min(g.L * 0.6, 1.5 + l * 3); for (let i = 0; i < n; i++) { const t = 1 - (start ? g.cum[i] : g.L - g.cum[i]) / run; if (t <= 0) continue; const f = t * t * (3 - 2 * t); P[i][0] += dx * f; P[i][1] += dy * f; }
+    measure(g);
   };
-  // the part of a river that runs over land; where it meets a sea or lake its water carries on a little way out
-  const span = (world, g) => { const n = g.P.length; const wet = (i) => { const c = cellAt(world, g.P[i][0], g.P[i][1]); return c >= 0 && W.wet(world, c); }; let a = 0, b = n - 1; while (a < n && wet(a)) a++; if (a >= n) return null; while (b > a && wet(b)) b--; const go = (i, s, lim) => { const at = g.cum[i]; while (i + s >= 0 && i + s < n && Math.abs(g.cum[i + s] - at) < lim) i += s; return i; }; return { a, b, a2: a > 0 ? go(a, -1, 0.9) : 0, b2: b < n - 1 ? go(b, 1, 0.9) : n - 1, inlet: a > 0, mouth: b < n - 1 }; };
-  const ribbon = (ctx, g, i0, i1, half) => { if (i1 <= i0) return; ctx.beginPath(); for (let i = i0; i <= i1; i++) { const h = half(i), p = g.P[i], q = g.N[i]; i > i0 ? ctx.lineTo(p[0] + q[0] * h, p[1] + q[1] * h) : ctx.moveTo(p[0] + q[0] * h, p[1] + q[1] * h); } for (let i = i1; i >= i0; i--) { const h = half(i), p = g.P[i], q = g.N[i]; ctx.lineTo(p[0] - q[0] * h, p[1] - q[1] * h); } ctx.closePath(); ctx.fill(); };
+  // carry a river that stops at the water's edge a little way out into it
+  W.runOut = (ln, wet, start) => {
+    const g = geom(ln), P = start ? g.P.slice().reverse() : g.P; let n = P.length, k = n - 1; while (k > 0 && wet(P[k][0], P[k][1])) k--; let out = 0; for (let i = k + 1; i < n; i++) out += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (out >= 1.5) return; const a = P[Math.max(0, n - 6)], b = P[n - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; const ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l; let added = 0; for (let d = 0.2; out + d <= 1.6; d += 0.2) { const p = [b[0] + ux * d, b[1] + uy * d]; if (!wet(p[0], p[1])) break; P.push(p); added++; } if (!added) return; if (start) g.P = P.reverse(); measure(g);
+  };
+  // the stretches of a river that run over land, by the painted shoreline. Where it meets a sea, a lake or any painted water,
+  // its own water carries on a little way and fades into the other, so the two read as one
+  const runs = (world, g, ln, wd) => {
+    const n = g.P.length, S = W.shoreOf ? W.shoreOf(world) : null, key = (world.water && world.water.ver) + ':' + wd; if (g.runs && g.runs.key === key) return g.runs; const wet = (x, y) => { if (S) return x > 0 && y > 0 && x < world.W && y < world.H && S.wet0(x, y); const c = cellAt(world, x, y); return c >= 0 && W.wet(world, c); };
+    const mid = new Uint8Array(n), open = new Uint8Array(n); for (let i = 0; i < n; i++) { const p = g.P[i], q = g.N[i], h = wd * riverShare(ln, g.cum[i] / g.L) / 2; mid[i] = wet(p[0], p[1]) ? 1 : 0; if (mid[i]) { open[i] = 1; for (const k of [-1, -0.5, 0.5, 1]) if (!wet(p[0] + q[0] * h * k, p[1] + q[1] * h * k)) { open[i] = 0; break; } } }
+    const R = []; for (let i = 0; i < n; i++) { if (open[i]) continue; let e = i; while (e + 1 < n && !open[e + 1]) e++; const last = R[R.length - 1]; if (last && g.cum[i] - g.cum[last[1]] < 0.3) last[1] = e; else R.push([i, e]); i = e; }
+    const out = R.map(([x, y], k) => { let a = x, b = y; while (a < y && mid[a]) a++; while (b > x && mid[b]) b--; if (a > b) { a = x; b = y; } const lo = k ? (R[k - 1][1] + x) >> 1 : 0, hi = k < R.length - 1 ? (y + R[k + 1][0]) >> 1 : n - 1; let a2 = a, b2 = b; while (a2 > lo && g.cum[a] - g.cum[a2] < 1.5) a2--; while (b2 < hi && g.cum[b2] - g.cum[b] < 1.5) b2++; return { a, b, a2, b2, inlet: a2 < a, mouth: b2 > b }; }); out.key = key; return (g.runs = out);
+  };
+  W.runs = runs;
+  // which points of each bank stand on land: the bank line stops where the open water begins
+  const edges = (world, g, s, hw, ln) => { const v = (world.water && world.water.ver) + ':' + (W.mouths ? W.mouths(world).key.length + W.mouths(world).list.map((z) => (z.ln === ln ? z.sig : '')).join('') : '') + ':' + s.a + ':' + s.b + ':' + hw(s.b).toFixed(3) + ':' + hw(s.a).toFixed(3); const E = g.edge || (g.edge = new Map()); if (E.has(v)) return E.get(v); if (E.size > 40) E.clear(); const S = W.shoreOf ? W.shoreOf(world) : null; const n = g.P.length, on = [new Uint8Array(n), new Uint8Array(n)]; const inWater = (x, y) => { if (S.wet0(x, y)) return true; const o = W.mouthAt && W.mouthAt(world, x, y); return !!o && o.f < -0.035; }; for (let i = s.a2; i <= s.b2; i++) { const p = g.P[i], q = g.N[i], h = hw(i); on[0][i] = S && inWater(p[0] + q[0] * h, p[1] + q[1] * h) ? 0 : 1; on[1][i] = S && inWater(p[0] - q[0] * h, p[1] - q[1] * h) ? 0 : 1; } 
+    // in a mouth the map itself paints the water and its shore: the bank line hands over where the shore leaves the river's side
+    if (S && W.mouthOfRun) for (const dir of [1, -1]) { const e = dir > 0 ? s.b : s.a, z = W.mouthOfRun(world, ln, g.cum[e], dir); if (!z) continue; for (const k of [0, 1]) { const sg = k ? -1 : 1; let off = false; for (let i = dir > 0 ? s.a2 : s.b2; dir > 0 ? i <= s.b2 : i >= s.a2; i += dir) { const d = (g.cum[e] - g.cum[i]) * dir; if (d > z.LZ * 0.9) continue; if (d < z.LZ * 0.7) off = true; if (!off) { const p = g.P[i], q = g.N[i], h = hw(i) * sg, o = W.mouthAt(world, p[0] + q[0] * h, p[1] + q[1] * h); off = d <= 0 || S.wet0(p[0] + q[0] * h, p[1] + q[1] * h) || (o && o.f < -0.035); } if (off) on[k][i] = 0; } } }
+    // where a bank lies out in open water the sea is already there: draw only to just past the last bit of shore, so no patch of river colour sits in the sea
+    const lim = [new Float32Array(n).fill(1e9), new Float32Array(n).fill(1e9)]; if (S) for (const k of [0, 1]) { const sg = k ? -1 : 1, raw = new Float32Array(n).fill(1e9); for (let i = s.a2; i <= s.b2; i++) { if (on[k][i]) continue; const p = g.P[i], q = g.N[i], h = hw(i); let d = h; while (d > 0 && S.wet(p[0] + q[0] * d * sg, p[1] + q[1] * d * sg)) d -= 0.08; raw[i] = Math.min(h, Math.max(0, d) + 0.22); } for (let i = s.a2; i <= s.b2; i++) { if (raw[i] > 1e8) continue; let m = 0, c = 0; for (let j = Math.max(s.a2, i - 3); j <= Math.min(s.b2, i + 3); j++) { m += Math.min(raw[j], hw(j)); c++; } lim[k][i] = Math.max(raw[i], m / c); } }
+    const out = { on, lim }; E.set(v, out); return out; };
+  const ribbon = (ctx, g, i0, i1, half) => { if (i1 <= i0) return; ctx.beginPath(); for (let i = i0; i <= i1; i++) { const h = half(i, 0), p = g.P[i], q = g.N[i]; i > i0 ? ctx.lineTo(p[0] + q[0] * h, p[1] + q[1] * h) : ctx.moveTo(p[0] + q[0] * h, p[1] + q[1] * h); } for (let i = i1; i >= i0; i--) { const h = half(i, 1), p = g.P[i], q = g.N[i]; ctx.lineTo(p[0] - q[0] * h, p[1] - q[1] * h); } ctx.closePath(); ctx.fill(); };
   const cssRgb = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
   const mixA = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  // an end that runs into another river is rounded, so no corner shows past its far bank
+  const endCap = (r, i) => { const m = W.meets && W.meets(r.ln); if (!m) return 1; let k = 1; const h = Math.max(0.05, r.hw(i)); if (m.end) k = Math.min(k, (r.g.L - r.g.cum[i]) / h); if (m.start) k = Math.min(k, r.g.cum[i] / h); return k >= 1 ? 1 : Math.sqrt(Math.max(0.02, 1 - (1 - k) * (1 - k))); };
   // all rivers in one go: every bank first, then every layer of water, so rivers join each other and the sea without a seam
   W.drawRivers = (ctx, ed, th, z, exporting) => {
-    const world = ed.world; if (W.flows) W.flows(world); const sh = U.hexToRgb(th.shallow), dp = U.hexToRgb(th.deep), rv = U.hexToRgb(th.river); const custom = world.settings.colors && world.settings.colors.river; const minW = 1.1 / z; const list = []; const vb = exporting ? null : ed.view.cullBox(20 / z);
-    for (const ln of world.lines) { if (ln.kind !== 'river' || !ln.points || ln.points.length < 2 || !ed.lineVisible(ln) || !ed.layerShown('line', ln)) continue; const g = geom(ln), wd = W.riverWidth(ln); if (vb && (g.x1 + wd < vb.x0 || g.x0 - wd > vb.x1 || g.y1 + wd < vb.y0 || g.y0 - wd > vb.y1)) continue; const s = span(world, g); if (!s) continue; const p = W.props(ln, world);
-      const hw = (i) => { let h = Math.max(minW, wd * riverShare(ln, g.cum[i] / g.L)) / 2; if (s.mouth && i > s.b - 4) h *= 1 + 0.5 * U.clamp((g.cum[i] - g.cum[Math.max(0, s.b - 4)]) / 1.4, 0, 1); return h; };
+    const world = ed.world; if (W.flows) W.flows(world); if (W.freshMouths && W.flows && !exporting) W.freshMouths(ed); const sh = U.hexToRgb(th.shallow), dp = U.hexToRgb(th.deep), rv = U.hexToRgb(th.river); const custom = world.settings.colors && world.settings.colors.river; const minW = 1.1 / z; const list = []; const vb = exporting ? null : ed.view.cullBox(20 / z);
+    for (const ln of world.lines) { if (ln.kind !== 'river' || !ln.points || ln.points.length < 2 || !ed.lineVisible(ln) || !ed.layerShown('line', ln)) continue; const g = geom(ln), wd = W.riverWidth(ln); if (vb && (g.x1 + wd < vb.x0 || g.x0 - wd > vb.x1 || g.y1 + wd < vb.y0 || g.y0 - wd > vb.y1)) continue; const RN = runs(world, g, ln, wd); if (!RN.length) continue; const p = W.props(ln, world);
+      const hw = (i) => Math.max(minW, wd * W.riverWide(ln, g.cum[i] / g.L)) / 2;
       const tone = W.tone(p.depth); const c0 = ln.color ? U.hexToRgb(ln.color) : p.tint ? U.hexToRgb(p.tint) : custom ? U.hexToRgb(custom) : null; const thin = U.clamp(1 - (wd * z - 3) / 9, 0, 1); // hairline rivers get a stronger blue so they can still be read
       const col = (t) => { let c = mixA(sh, dp, t * tone); if (c0) c = mixA(c0, dp, t * tone * 0.5); else c = mixA(c, rv, thin * 0.8); return cssRgb(c); };
-      list.push({ ln, g, s, p, wd, hw, col, px: wd * z, sel: !exporting && ed.sel && ed.sel.id === ln.id }); }
-    if (!list.length) return; ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; const each = (fn) => { for (const r of list) ed.withAlpha(ctx, 'line', r.ln, () => fn(r)); };
-    each((r) => { if (!r.sel) return; ctx.fillStyle = 'rgba(212,160,23,0.6)'; ribbon(ctx, r.g, 0, r.g.P.length - 1, (i) => r.hw(i) + 5 / z); });
-    each((r) => { ctx.fillStyle = th.ink; const wall = r.p.bank.style === 'wall'; const x = Math.max(0.3 / z, r.wd * 0.1) + (wall ? Math.max(1.6 / z, r.wd * 0.2) : 0); ribbon(ctx, r.g, r.s.a, r.s.b, (i) => r.hw(i) + x); });
-    each((r) => { if (r.p.bank.style !== 'wall') return; ctx.fillStyle = W.WALLS[r.p.bank.wall][1]; ribbon(ctx, r.g, r.s.a, r.s.b, (i) => r.hw(i) + Math.max(1.6 / z, r.wd * 0.2)); if (r.px > 10) { ctx.fillStyle = th.ink; ribbon(ctx, r.g, r.s.a, r.s.b, (i) => r.hw(i) + r.wd * 0.04); } });
+      for (const s of RN) if (W.mouths && s.mouth && s.inlet && g.cum[s.b] - g.cum[s.a] < 0.25) continue; /* a speck of land in the water */ else list.push({ ln, g, s, zm: W.mouthOfRun && s.mouth ? W.mouthOfRun(world, ln, g.cum[s.b], 1) : null, zi: W.mouthOfRun && s.inlet ? W.mouthOfRun(world, ln, g.cum[s.a], -1) : null, p, wd, hw, col, px: wd * z, sel: !exporting && ed.sel && ed.sel.id === ln.id && s === RN[0] }); }
+    if (!list.length) return; let shade = null; const vg = th.vignette !== undefined ? th.vignette : world.settings.theme === 'parchment' ? 'rgba(90,60,20,0.28)' : null; if (vg && ed.layers.terrain && ed.layers.symbols && ed.renderer.sheet) { const cx = world.W / 2, cy = world.H / 2, r0 = Math.min(world.W, world.H) * 0.35, r1 = Math.max(world.W, world.H) * 0.75, n = vg.match(/[\d.]+/g).map(Number); const fill = ctx.createRadialGradient(cx, cy, r0, cx, cy, r1); fill.addColorStop(0, 'rgba(0,0,0,0)'); fill.addColorStop(1, vg); shade = { fill, on: (c, p) => { const t = U.clamp((Math.hypot(p[0] - cx, p[1] - cy) - r0) / (r1 - r0), 0, 1); return mixA(c, [n[0] * t, n[1] * t, n[2] * t], n[3] * t); } }; }
+    ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; const each = (fn) => { for (const r of list) ed.withAlpha(ctx, 'line', r.ln, () => fn(r)); };
+    each((r) => { if (!r.sel) return; ctx.fillStyle = 'rgba(212,160,23,0.6)'; for (const q of list) if (q.ln === r.ln) { const S = W.shoreOf ? W.shoreOf(world) : null, g = q.g; ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 5 / z; for (const sg of [-1, 1]) { let pen = false; ctx.beginPath(); for (let i = q.s.a; i <= q.s.b; i++) { const h = (q.hw(i) * endCap(q, i) + 2.5 / z) * sg, x = g.P[i][0] + g.N[i][0] * h, y = g.P[i][1] + g.N[i][1] * h; if (S && S.wet(x, y) && (q.zm || q.zi)) { pen = false; continue; } pen ? ctx.lineTo(x, y) : ctx.moveTo(x, y); pen = true; } ctx.stroke(); } } }); // along both edges, never out over the sea
+    // a bank line on each side, on land only
+    const bank = (r, off, w, col) => { const E = edges(world, r.g, r.s, r.hw, r.ln); ctx.strokeStyle = col; ctx.lineWidth = w; for (const k of [0, 1]) { const sg = k ? -1 : 1; let pen = false; ctx.beginPath(); for (let i = r.s.a2; i <= r.s.b2; i++) { if (!E.on[k][i]) { pen = false; continue; } const h = (r.hw(i) * endCap(r, i) + off) * sg, p = r.g.P[i], q = r.g.N[i]; pen ? ctx.lineTo(p[0] + q[0] * h, p[1] + q[1] * h) : ctx.moveTo(p[0] + q[0] * h, p[1] + q[1] * h); pen = true; } ctx.stroke(); } };
+    const inkW = (r) => Math.max(0.3 / z, Math.min(r.wd * 0.1, 2.6 / z)), wallW = (r) => (r.p.bank.style === 'wall' ? Math.max(1.6 / z, r.wd * 0.2) : 0);
+    each((r) => { const x = inkW(r) + wallW(r); bank(r, x / 2 - inkW(r) * 0.5, x + inkW(r), th.ink); });
+    const JN = W.joints ? W.joints(world, list, vb) : []; for (const j of JN) ed.withAlpha(ctx, 'line', j.r.ln, () => { ctx.strokeStyle = th.ink; ctx.lineWidth = 2 * (inkW(j.r) + wallW(j.r)); ctx.stroke(j.bank); }); // the rounded corners where two rivers meet
+    each((r) => { const w = wallW(r); if (!w) return; bank(r, w / 2, w, W.WALLS[r.p.bank.wall][1]); if (r.px > 10) bank(r, 0, r.wd * 0.08, th.ink); }); for (const j of JN) { const w = wallW(j.r); if (!w) continue; ed.withAlpha(ctx, 'line', j.r.ln, () => { ctx.strokeStyle = W.WALLS[j.r.p.bank.wall][1]; ctx.lineWidth = 2 * w; ctx.stroke(j.bank); if (j.r.px > 10) { ctx.strokeStyle = th.ink; ctx.lineWidth = j.r.wd * 0.08; ctx.stroke(j.bank); } }); }
     const reach = (r) => (r.p.bank.style === 'wall' && r.p.slope == null ? 0.12 : 0.15 + 0.85 * (1 - r.p.bank.slope));
-    for (let b = 0; b < 5; b++) each((r) => { const bands = r.px < 4 ? 1 : r.px < 12 ? 3 : 5; if (b >= bands) return; const f = b / Math.max(1, bands - 1); const k = 1 - f * reach(r) * 0.92; ctx.fillStyle = r.col(bands === 1 ? 0.6 : f); const g = r.g, s = r.s; const cut = (i) => { if (!b) return 1; let m = 1; if (s.mouth) m = Math.min(m, U.clamp((g.cum[s.b2] - g.cum[i]) / 1.6, 0, 1)); if (s.inlet) m = Math.min(m, U.clamp((g.cum[i] - g.cum[s.a2]) / 1.6, 0, 1)); return m; }; ribbon(ctx, g, s.a2, s.b2, (i) => r.hw(i) * k * cut(i)); });
-    // the same ripple line the sea has, just inside both banks
-    each((r) => { if (r.px < 16) return; ctx.strokeStyle = U.rgba(th.ripple, 0.5); ctx.lineWidth = Math.min(1.4 / z, r.wd * 0.04); for (const sgn of [-1, 1]) { ctx.beginPath(); for (let i = r.s.a; i <= r.s.b; i++) { const h = r.hw(i) * 0.74 * sgn, p = r.g.P[i], q = r.g.N[i]; i > r.s.a ? ctx.lineTo(p[0] + q[0] * h, p[1] + q[1] * h) : ctx.moveTo(p[0] + q[0] * h, p[1] + q[1] * h); } ctx.stroke(); } });
+    const rgbHex = (c) => '#' + c.match(/\d+/g).slice(0, 3).map((v) => (+v).toString(16).padStart(2, '0')).join(''); const into = (z) => { const b = world.water.bodies[z.id]; return b && b.tint ? U.hexToRgb(b.tint) : sh; }; // the colour the shallows have where the river comes in
+    const fade = (r, i, j, c, to) => { const p = r.g.P[i], q = r.g.P[j]; const f = ctx.createLinearGradient(p[0], p[1], q[0], q[1]); if (to) { for (let k = 0; k <= 6; k++) { let m = mixA(U.hexToRgb(rgbHex(c)), to, Math.min(1, k / 3)); if (shade) m = shade.on(m, [p[0] + (q[0] - p[0]) * k / 6, p[1] + (q[1] - p[1]) * k / 6]); f.addColorStop(k / 6, `rgba(${m[0] | 0},${m[1] | 0},${m[2] | 0},${k < 2 ? 1 : 1 - (k - 1) / 5})`); } return f; } f.addColorStop(0, c); f.addColorStop(0.2, c); f.addColorStop(1, c.replace('rgb(', 'rgba(').replace(')', ',0)')); return f; };
+    for (let b = 0; b < 5; b++) { each((r) => { const bands = r.px < 4 ? 1 : r.px < 12 ? 3 : 5; if (b >= bands) return; const f = b / Math.max(1, bands - 1); const k = 1 - f * reach(r) * 0.92, c = r.col(bands === 1 ? 0.6 : f), g = r.g, s = r.s, E = edges(world, g, s, r.hw, r.ln), half = (i, sd) => Math.min(r.hw(i), E.lim[sd][i]) * k * endCap(r, i); ctx.fillStyle = c;
+      if (r.zm || r.zi) { // the river's own water thins out over the painted mouth, well before the shore
+        const back = (z, e, dir, f) => { const L = z.LZ * f; let i = e; while (i - dir >= s.a && i - dir <= s.b && (g.cum[e] - g.cum[i]) * dir < L) i -= dir; return i; }; let a = r.zi ? back(r.zi, s.a, -1, 0.85) : s.a, b2 = r.zm ? back(r.zm, s.b, 1, 0.85) : s.b; if (a > b2) a = b2 = (a + b2) >> 1; const ea = r.zi ? Math.min(a, back(r.zi, s.a, -1, 0.1)) : a, eb = r.zm ? Math.max(b2, back(r.zm, s.b, 1, 0.1)) : b2; const full = (i) => (b ? Math.min(r.hw(i), Math.max(minW, r.wd * riverShare(r.ln, g.cum[i] / g.L)) * 0.55) : r.hw(i)) * k * endCap(r, i); // the deep channel keeps the river's own width where the mouth opens out
+        ribbon(ctx, g, a, b2, full); if (r.zm) { ctx.fillStyle = fade(r, b2, eb, c, into(r.zm)); ribbon(ctx, g, b2, eb, full); } else if (s.mouth) { ctx.fillStyle = fade(r, s.b, s.b2, c); ribbon(ctx, g, s.b, s.b2, half); } if (r.zi) { ctx.fillStyle = fade(r, a, ea, c, into(r.zi)); ribbon(ctx, g, ea, a, full); } else if (s.inlet) { ctx.fillStyle = fade(r, s.a, s.a2, c); ribbon(ctx, g, s.a2, s.a, half); } return; }
+      ribbon(ctx, g, s.a, s.b, half); if (s.mouth) { ctx.fillStyle = fade(r, s.b, s.b2, c); ribbon(ctx, g, s.b, s.b2, half); } if (s.inlet) { ctx.fillStyle = fade(r, s.a, s.a2, c); ribbon(ctx, g, s.a2, s.a, half); } });
+      for (const j of JN) { const n = j.r.px < 4 ? 1 : j.r.px < 12 ? 3 : 5; if (b < n) ed.withAlpha(ctx, 'line', j.r.ln, () => { const q = b / Math.max(1, n - 1); ctx.fillStyle = j.r.col(n === 1 ? 0.6 : q); ctx.fill(j.fill(1 - q * reach(j.r) * 0.92)); }); } }
+    // a style that darkens towards the edge of the map has already darkened the ground and the sea: rivers follow
+    if (shade) { const P = new Path2D(); for (const r of list) { const g = r.g, s = r.s; let a = s.a, b = s.b; if (r.zi) while (a < b && g.cum[a] - g.cum[s.a] < r.zi.LZ * 0.85) a++; if (r.zm) while (b > a && g.cum[s.b] - g.cum[b] < r.zm.LZ * 0.85) b--; if (b <= a) continue; for (let i = a; i <= b; i++) { const h = r.hw(i) * endCap(r, i), p = g.P[i], q = g.N[i]; i > a ? P.lineTo(p[0] + q[0] * h, p[1] + q[1] * h) : P.moveTo(p[0] + q[0] * h, p[1] + q[1] * h); } for (let i = b; i >= a; i--) { const h = r.hw(i) * endCap(r, i), p = g.P[i], q = g.N[i]; P.lineTo(p[0] - q[0] * h, p[1] - q[1] * h); } P.closePath(); } ed.withAlpha(ctx, 'line', list[0].ln, () => { ctx.fillStyle = shade.fill; ctx.fill(P); for (const j of JN) ctx.fill(j.fill(1)); }); }
+    // the same ripple line the sea has, just inside both banks; it stops where rivers meet and where the open water begins
+    each((r) => { if (r.px < 16) return; const mine = JN.filter((j) => j.has(r.ln)); ctx.strokeStyle = U.rgba(th.ripple, 0.5); ctx.lineWidth = Math.min(1.4 / z, r.wd * 0.04); const n0 = r.s.inlet ? r.g.cum[r.s.a] + (r.zi ? r.zi.LZ * 0.7 : 0.6) : -1, n1 = r.s.mouth ? r.g.cum[r.s.b] - (r.zm ? r.zm.LZ * 0.7 : 0.9) : 1e9;
+      for (const sgn of [-1, 1]) { let pen = false; ctx.beginPath(); for (let i = r.s.a; i <= r.s.b; i++) { const h = r.hw(i) * 0.74 * sgn, p = r.g.P[i], q = r.g.N[i], x = p[0] + q[0] * h, y = p[1] + q[1] * h; if (r.g.cum[i] < n0 || r.g.cum[i] > n1 || mine.some((j) => j.inside(r.ln, x, y))) { pen = false; continue; } pen ? ctx.lineTo(x, y) : ctx.moveTo(x, y); pen = true; } ctx.stroke(); } });
+    for (const j of JN) if (j.r.px >= 16) ed.withAlpha(ctx, 'line', j.r.ln, () => { ctx.strokeStyle = U.rgba(th.ripple, 0.5); ctx.lineWidth = Math.min(1.4 / z, j.r.wd * 0.04); ctx.stroke(j.ripple); });
     ctx.restore(); if (world.settings.layers.waterLife !== false) riverLife(ctx, world, z);
   };
 
@@ -230,7 +283,7 @@
   // ---------------------------------------------------------------- towns
   const bigTown = (stl) => { if (!stl) return false; const b = (MA.SETTLEMENTS[stl.type] || {}).base || stl.type; return !['hamlet', 'village', 'nomad_camp', 'logging_camp'].includes(stl.type) && !['hamlet', 'village'].includes(b); };
   W.townAutoWall = (stl, o) => bigTown(stl) && (o.kind === 'river' || o.kind === 'stream');
-  W.townItems = (town, stl, world) => { const out = []; for (const o of town.polys || []) if (o.kind === 'water' && o.points.length > 2) out.push({ o, type: 'poly', p: W.props(o, world, false) }); for (const o of town.lines || []) if (W.isTownWater(o) && o.points.length > 1) out.push({ o, type: 'line', p: W.props(o, world, W.townAutoWall(stl, o)) }); return out; };
+  W.townItems = (town, stl, world) => { const out = []; for (const o of town.polys || []) if (o.kind === 'water' && o.points.length > 2) out.push({ o, type: 'poly', p: W.props(o, world, !!o.worldRiver && bigTown(stl)) }); for (const o of town.lines || []) if (W.isTownWater(o) && o.points.length > 1) out.push({ o, type: 'line', p: W.props(o, world, W.townAutoWall(stl, o)) }); return out; };
   // islands in a water shape. They follow when the whole shape is moved, copied or pasted: holeAt remembers where its
   // first two points were when the holes were last right
   W.setHoles = (p, holes) => { if (holes.length) { p.holes = holes; p.holeAt = [p.points[0].slice(), p.points[1].slice()]; } else { delete p.holes; delete p.holeAt; } };

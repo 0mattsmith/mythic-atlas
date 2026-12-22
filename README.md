@@ -15,7 +15,7 @@ Optional: if you prefer to serve it over http, run `npx serve .` in this folder 
 
 ## Map Wizard (draw your own world)
 
-Press **Map Wizard** in the top bar (or choose it in **New**). Five steps:
+Press **New > Map Wizard**. Five steps:
 
 1. **The Realm**: name, map size and style (parchment or colourful).
 2. **Draw the Land**: land and sea brushes, lasso shapes, an island stamp, a mirror mode for symmetrical lands, 18 terrain brushes, rivers, roads, trails and borders. You can also start from a random shape, or load a picture to trace. Undo with Ctrl+Z.
@@ -25,7 +25,7 @@ Press **Map Wizard** in the top bar (or choose it in **New**). Five steps:
 
 ## Prebuilt Maps
 
-Press **Prebuilt Maps** in the top bar (or pick it in the New World dialog) to start from one of 8 ready-made worlds: The Kingdom of Valdren, The Shattered Isles, Hrimfell the Frozen North, The Sands of Qadir, The Twin Crowns, Emberfall, The Verdant Reach and Ardan the Great Land.
+Press **New > Prebuilt Maps** to start from one of 8 ready-made worlds: The Kingdom of Valdren, The Shattered Isles, Hrimfell the Frozen North, The Sands of Qadir, The Twin Crowns, Emberfall, The Verdant Reach and Ardan the Great Land.
 
 Each one is fully named: realms, seas, mountain ranges, forests, deserts and marshes, every settlement with a line of lore, a crowned capital, themed landmarks (dragon lairs, tombs, wrecks, portals…) and the main cities' towns already built.
 
@@ -43,6 +43,17 @@ The maps are generated from fixed seeds in `js/presets.js`, so they are identica
 | **Building View** | Double-click a building (or select it → **Open Interior**) | Multiple floors, interior walls, 34 furniture pieces, NPC tokens with descriptions and secret notes, and important objects / treasure. |
 
 Towns stay linked to their settlement on the world map; everything is saved together in the world.
+
+## The globe
+
+Press **Globe** in the top bar (or the planet's name at the start of the breadcrumb) to see your maps on their planet.
+
+- **Spin and zoom**: drag to spin, scroll to zoom. **Spin** keeps it turning, **Even light / Day & night** adds a sun with a time-of-day slider, and settlements light up on the night side.
+- **Your maps are placed for you** the first time you open the globe, at their true size (from each map's miles per cell). Click a map to select it, then drag it, turn it or resize it, or lock it in place. Double-click to open it. The planet's own coast bends to meet the edges of your maps.
+- **Chart a new map**: right-click unexplored land or sea. The new map is cut from the planet's coast, hills and climate at that spot, and is a normal editable map.
+- **Several planets**: living, ocean, jungle, desert, frozen, volcanic, shadow, an uncharted ocean, or the real Earth, each with its own continents, climate, size, moons, rings, lore and secrets. Real-country maps go to their true places on Earth.
+- **Save all** downloads every planet with every map in one `.dndmap` file; **Load** opens it again and never overwrites maps you already have. **Picture** downloads a PNG. Hidden places never show on the globe.
+- Existing worlds and project files work as before; nothing in them changes.
 
 ## Explore in 3D
 
@@ -70,6 +81,13 @@ Press **Explore 3D** in the top bar (or **Explore in 3D** on any settlement) to 
 - **Characters:** 56 portraits in six groups (townsfolk, peoples, nobility & faith, soldiers & adventurers, shady folk, monsters). Every new character gets a random name, role, personality and secret; **Re-roll** gives a new one.
 - **Cave view:** Cave, Dungeon / Cave and Dragon Lair markers can be entered like towns (double-click, or **Enter Cave**). Start from solid rock and dig with the brushes, or generate caverns with optional lakes, lava, chasms, crystals, creatures, a bandit camp and treasure. Press N for torchlight.
 - **Armies:** muster a Kingdom Host, Elven Warband, Dwarven Legion, Orc Horde, Undead Legion, Mercenaries, Barbarians or a custom army. Set the name, allegiance, banner, status, troops (40 D&D troop types) and commanders.
+- **War simulation:** the bar at the top right of the world map runs time. Select an army, press **Give orders** (O) and click the map, a town or another army; Shift+click adds more stops. Press **Run** (P) and armies march along roads and over terrain, cross rivers slowly without a bridge, sail from harbours, eat supplies, fight enemies they meet, besiege towns, rout, rally and refill in their own towns. **War** opens the log and the realms: who is at war with whom, and which realms run themselves. Each realm's land is tinted on the map and its borders move as towns change hands. *Set up a war for me* shares the settlements between realms and musters their armies. The rules are in `js/war-sim.js`, the interface in `js/war-ui.js`.
+- **River travel:** armies take to boats on any river deep enough for them, faster downstream than up. They board quickly at a riverside settlement or dock and slowly elsewhere. Armies over 4,000 strong or with siege engines need deeper water, and fords stop them. The route preview shows boat stretches in blue.
+- **Relationships:** armies follow their realms, but under **Relationships** in an army's panel you can set how it stands with any other army: allied, friendly, neutral, hostile or at war. Marches, battles and the Threat Map follow it, and the arrow beside it goes back to the realms' relation.
+- **Threat Map:** select an army and press **Threat Map** to colour the map for it: green is safe, then yellow, orange and red, and dark red is land it is banished from. Point at a place to see why. Realms banish each other under **War**, **Realms**; a banished army is hunted while it stands on that realm's land.
+- **Lore:** the **Lore** button sets the rules of each world: which peoples, jobs, creatures and ranks exist, how common each people is in every kind of settlement, and who has a feud with whom. Everyone the app makes follows it, with names, faces, jobs and personalities that belong together.
+- **NPC manager:** the **NPCs** button decides who may turn up in taverns, shops, temples and homes, by character or by role. Torturers, assassins, cultists and monsters stay out unless you invite them. To keep someone out of one building only, select it and use **Who turns up here**. You can always place anyone by hand.
+- **Royalty and leaders:** give a settlement a king or queen, jarl, warchief, lich lord, mayor or a whole court, and give an army its general. Pick a rank in the left toolbar and click a settlement, army or building, or use **Rulers & leaders** in a settlement's panel. Each leader has a title, species, personality, realm, capital, family, heir, home and fate, lives in a real building in the town (with a crown in 3D), and **Leaders** in the top bar lists them all by realm. The rules are in `js/leaders.js`, the interface in `js/leaders-ui.js`.
 - **Bridges, fords & docks:** with the Select tool, click where a road or trail crosses a river (dashed red circle) to add a bridge or ford, on the world map and in towns. Docks come as jetty, pier or large harbour, with ships moored. All resize and turn in the panel.
 
 ### Settlement types

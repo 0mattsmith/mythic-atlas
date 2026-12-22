@@ -51,7 +51,7 @@
   // hillshade gradient that is smooth across cell edges (central differences, bilinear): no banding when zoomed in
   const GB = [0, 0];
   R0.smoothGrad = function (x0, y0, fx, fy) {
-    const W = this.W, H = this.H, E = this.world.elev;
+    const W = this.W, H = this.H, E = this._sE || this.world.elev;
     const gxAt = (x, y) => E[y * W + Math.min(W - 1, x + 1)] - E[y * W + Math.max(0, x - 1)], gyAt = (x, y) => E[Math.min(H - 1, y + 1) * W + x] - E[Math.max(0, y - 1) * W + x];
     const x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
     const a = gxAt(x0, y0), b = gxAt(x1, y0), c = gxAt(x0, y1), d = gxAt(x1, y1); const t = a + (b - a) * fx, u = c + (d - c) * fx; GB[0] = (t + (u - t) * fy) * 0.5;

@@ -25,9 +25,10 @@
 
 /* ----- right-click menus ----- */
 .ctx-menu { position: fixed; z-index: 400; min-width: 220px; max-width: 300px; padding: 4px; background: linear-gradient(#f8eed4, #ead8ae); border: 1px solid #5a3b22; outline: 1px solid rgba(201,162,39,.6); outline-offset: -3px; border-radius: 6px; box-shadow: 0 10px 28px rgba(0,0,0,.5); font-family: var(--serif); animation: fadeIn .08s; }
-.ctx-menu.sub { position: absolute; display: none; max-height: 70vh; overflow-y: auto; }
+.ctx-menu { max-height: calc(100vh - 8px); overflow-y: auto; overscroll-behavior: contain; }
+.ctx-menu.sub { display: none; max-height: 70vh; }
 .cm-wrap { position: relative; }
-.cm-wrap:hover > .ctx-menu.sub, .cm-wrap.open > .ctx-menu.sub, .cm-wrap:focus-within > .ctx-menu.sub { display: block; }
+.cm-wrap.open > .ctx-menu.sub { display: block; }
 .cm-item { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; border-radius: 4px; padding: 5px 8px; text-align: left; cursor: pointer; color: var(--ink); font-size: 14px; }
 .cm-item:hover:not(:disabled), .cm-item:focus-visible { background: rgba(139,42,42,.12); outline: none; }
 .cm-item:disabled { opacity: .45; cursor: default; }

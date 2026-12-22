@@ -75,7 +75,7 @@
     }
     // ---------- minimap & world map ----------
     makeMapImage() {
-      const E = this.E, G = E.G; const ed = MA.app && MA.app.worldEd; const src = ed && ed.renderer && (ed.renderer.sheet || ed.renderer.base); const W = 1024, H = Math.round(1024 * G.world.H / G.world.W); const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+      const E = this.E, G = E.G; const ed = MA.app && MA.app.worldEd; const src = ed && ed.renderer && (ed.renderer.finish().sheet || ed.renderer.base); const W = 1024, H = Math.round(1024 * G.world.H / G.world.W); const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
       if (src && ed.world === E.world) x.drawImage(src, 0, 0, W, H);
       else { const img = x.createImageData(W, H); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = G.sampleIndex(i / W * G.sizeX, j / H * G.sizeZ); const h = G.h[k], o = (j * W + i) * 4; if (h < 0.05 || G.wl[k] > h) { img.data[o] = 60; img.data[o + 1] = 110; img.data[o + 2] = 140; } else { const v = Math.min(255, 140 + h * 0.4); img.data[o] = v; img.data[o + 1] = v * 0.95; img.data[o + 2] = v * 0.7; } img.data[o + 3] = 255; } x.putImageData(img, 0, 0); }
       return c;

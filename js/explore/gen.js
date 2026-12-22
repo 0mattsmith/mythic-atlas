@@ -81,9 +81,10 @@
       const edge = Math.min(x, y, W - 1 - x, H - 1 - y); if (edge < 3) e = Math.min(e, -6 - (3 - edge) * 10); // world edge sinks into the sea
       E0[i] = e; const t = world.terrain[i]; const w = RW[t] || RW[0]; if (e > 0) for (let k = 0; k < 6; k++) tw[k][i] = w[k];
       if (t === T.lake && world.elev[i] > 0) lakeC[i] = 1;
+      else if (WA && WA.fineBlock) { const b = WA.fineBlock(world, i); if (b && b.wet && !b.sea) lakeC[i] = 1; } // a pond or stream painted smaller than a cell
     }
     const E = blur(E0, W, H, 1); const wM = blur(tw[0], W, H, 2), wH = blur(tw[1], W, H, 1.5), wF = blur(tw[2], W, H, 1.2), wD = blur(tw[3], W, H, 1.2), wV = blur(tw[4], W, H, 1.5), wC = blur(tw[5], W, H, 1);
-    const LK = lakeC; const lakeNear = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) if (lakeC[i]) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = i % W + dx, y = ((i / W) | 0) + dy; if (x >= 0 && y >= 0 && x < W && y < H) lakeNear[y * W + x] = 1; }
+    const LK = lakeC; const lakeNear = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) if (lakeC[i] || (WA && WA.fineBlock && WA.fineBlock(world, i))) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = i % W + dx, y = ((i / W) | 0) + dy; if (x >= 0 && y >= 0 && x < W && y < H) lakeNear[y * W + x] = 1; }
     G.cellE = E;
 
     // ---- heightfield + biome ----
@@ -116,7 +117,7 @@
           const ju = U.clamp(Math.floor(u + nz2(Xm / 26, Z / 26) * 0.45 + hj(i, j, 3) * 0.3), 0, W - 1), jv = U.clamp(Math.floor(v + nz2(Z / 26 + 40, Xm / 26 - 17) * 0.45 + hj(i, j, 7) * 0.3), 0, H - 1);
           if (SHORE) { const lk = lakeNear[Math.min(H - 1, v | 0) * W + Math.min(W - 1, u | 0)] ? SHORE.lake(u, v) : -1; lakeF[k] = 0.5 + 0.5 * lk; if (lk > 0) { lakeF[k] = Math.max(0.501, lakeF[k]); wet[k] = 2; } }
           else { const lf = bil(LK, W, H, u, v); lakeF[k] = lf > 0.05 ? lf + nz3(Xm / 40, Z / 40) * 0.12 : lf; }
-          const bt = terr[jv * W + ju]; biome[k] = bt === T.lake ? (lakeF[k] > 0.5 ? T.lake : T.grass) : bt; if (lakeF[k] > 0.5) biome[k] = T.lake;
+          let bt = terr[jv * W + ju]; if (SHORE && SHORE.ground) { const fg = SHORE.ground(u, v); if (fg >= 0) bt = fg; } biome[k] = bt === T.lake ? (lakeF[k] > 0.5 ? T.lake : T.grass) : bt; if (lakeF[k] > 0.5) biome[k] = T.lake;
           const kk = smooth(0, 9, e);
           const m = bil(wM, W, H, u, v), hl = bil(wH, W, H, u, v), fl = bil(wF, W, H, u, v), du = bil(wD, W, H, u, v), va = bil(wV, W, H, u, v), cl = bil(wC, W, H, u, v);
           hh = 0.55 * e + 0.0032 * e * e;
@@ -135,6 +136,10 @@
       }
       if ((j & 127) === 0) { progress(0.04 + 0.4 * j / NZ, 'Raising mountains and valleys'); await tick(); }
     }
+    // painted water narrower than the ground grid still gets a line of ground samples, so it never disappears
+    if (WA && WA.fineAny && WA.fineAny(world)) { const K = WA.FINE_K; for (let c = 0; c < W * H; c++) { const b = WA.fineBlock(world, c); if (!b || !b.wet || b.f.length !== K * K) continue; const cx = c % W, cy = (c / W) | 0;
+      for (let q = 0; q < K * K; q++) { if (b.f[q] > 0) continue; const gx = (cx + (q % K + 0.5) / K) * CELL / SP, gz = (cy + (((q / K) | 0) + 0.5) / K) * CELL / SP; const i0 = Math.floor(gx), j0 = Math.floor(gz); if (i0 < 0 || j0 < 0 || i0 >= NX - 1 || j0 >= NZ - 1) continue; const a = j0 * NX + i0; if (wet[a] || wet[a + 1] || wet[a + NX] || wet[a + NX + 1]) continue;
+        const k = Math.round(gz) * NX + Math.round(gx); if (b.sea) { wet[k] = 1; h[k] = Math.min(h[k], -0.4); biome[k] = 255; } else { wet[k] = 2; lakeF[k] = Math.max(lakeF[k], 0.52); } } } }
     G.lakeF = lakeF;
 
     // ---- volcanoes ----
@@ -167,24 +172,41 @@
     const smoothLine = (pts, sub) => { if (pts.length < 3) return pts; const out = []; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)]; for (let q = 0; q < sub; q++) { const t = q / sub, t2 = t * t, t3 = t2 * t; out.push([0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3), 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3)]); } } out.push(pts[pts.length - 1]); return out; };
     G.resample = resample; G.smoothLine = smoothLine;
 
+    // the land comes down to a lake in a slope, so a pond on a hillside never sits in a pit
+    const gradeShore = (samples, level, i0, j0, i1, j1) => {
+      const B = 14, a0 = Math.max(0, i0 - B), a1 = Math.min(NX - 1, i1 + B), b0 = Math.max(0, j0 - B), b1 = Math.min(NZ - 1, j1 + B), bw = a1 - a0 + 1, bh = b1 - b0 + 1; const src = new Int32Array(bw * bh).fill(-1), Q = [];
+      for (const k of samples) { const f = (((k / NX) | 0) - b0) * bw + (k % NX) - a0; src[f] = f; Q.push(f); }
+      for (let q = 0; q < Q.length; q++) { const f = Q[q], o = src[f], x = f % bw, y = (f / bw) | 0, ox = o % bw, oy = (o / bw) | 0;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const xx = x + di, yy = y + dj; if (xx < 0 || yy < 0 || xx >= bw || yy >= bh) continue; const g = yy * bw + xx; if (src[g] >= 0) continue; const dn = Math.hypot(xx - ox, yy - oy); if (dn > B) continue; src[g] = o; Q.push(g); const k = (yy + b0) * NX + xx + a0; if (wet[k] || (mask[k] & (M.RIVER | M.LAKE))) continue; const m = dn * SP, top = level + 0.45 + m * 0.3 + m * m * 0.014; if (h[k] > top) h[k] = top; } }
+    };
     // ---- lakes ----
     progress(0.56, 'Filling lakes'); await tick();
     G.lakes = [];
     { const comp = new Int32Array(W * H).fill(-1); let nc = 0; const comps = [];
       for (let i = 0; i < W * H; i++) { if (comp[i] >= 0 || !lakeC[i]) continue; const st = [i]; comp[i] = nc; const cells = []; while (st.length) { const c = st.pop(); cells.push(c); const cx = c % W, cy = (c / W) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const x = cx + dx, y = cy + dy; if (x < 0 || y < 0 || x >= W || y >= H) continue; const q = y * W + x; if (comp[q] < 0 && lakeC[q]) { comp[q] = nc; st.push(q); } } } comps.push(cells); nc++; }
+      // where a river opens out into a lake, the ground under its mouth belongs to that lake
+      const mouthK = new Map(), mouthBox = new Map(); if (SHORE && WA.mouths) for (const z of WA.mouths(world).list) { if (z.sea || !z.meet) continue; let c = -1, bd = 9; for (let y = Math.floor(z.meet[1]) - 2; y <= z.meet[1] + 2; y++) for (let x = Math.floor(z.meet[0]) - 2; x <= z.meet[0] + 2; x++) { if (x < 0 || y < 0 || x >= W || y >= H || comp[y * W + x] < 0) continue; const d = Math.hypot(x + 0.5 - z.meet[0], y + 0.5 - z.meet[1]); if (d < bd) { bd = d; c = comp[y * W + x]; } } if (c < 0) continue;
+        for (let j = Math.max(0, Math.ceil(z.box[1] * CELL / SP)); j <= Math.min(NZ - 1, z.box[3] * CELL / SP); j++) for (let i = Math.max(0, Math.ceil(z.box[0] * CELL / SP)); i <= Math.min(NX - 1, z.box[2] * CELL / SP); i++) { const k = j * NX + i, u = i * SP / CELL, v = j * SP / CELL; if (wet[k] !== 2 || SHORE.wet0(u, v)) continue; const m = WA.mouthAt(world, u, v); if (m && m.f < 0 && m.z === z) mouthK.set(k, c); }
+        const o = mouthBox.get(c) || [1e9, 1e9, -1, -1]; mouthBox.set(c, [Math.min(o[0], z.box[0]), Math.min(o[1], z.box[1]), Math.max(o[2], z.box[2]), Math.max(o[3], z.box[3])]); }
       for (let c = 0; c < nc; c++) {
-        const cells = comps[c]; let minx = 1e9, miny = 1e9, maxx = -1, maxy = -1; for (const q of cells) { const x = q % W, y = (q / W) | 0; minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); }
+        const cells = comps[c]; let minx = 1e9, miny = 1e9, maxx = -1, maxy = -1; for (const q of cells) { const x = q % W, y = (q / W) | 0; minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); } const mb = mouthBox.get(c); if (mb) { minx = Math.min(minx, mb[0]); miny = Math.min(miny, mb[1]); maxx = Math.max(maxx, mb[2]); maxy = Math.max(maxy, mb[3]); }
         const i0 = Math.max(0, Math.floor((minx - 1.5) * CELL / SP)), i1 = Math.min(NX - 1, Math.ceil((maxx + 2.5) * CELL / SP)), j0 = Math.max(0, Math.floor((miny - 1.5) * CELL / SP)), j1 = Math.min(NZ - 1, Math.ceil((maxy + 2.5) * CELL / SP));
-        const own = (k) => { const x = U.clamp(Math.floor((k % NX) * SP / CELL), 0, W - 1), y = U.clamp(Math.floor(((k / NX) | 0) * SP / CELL), 0, H - 1); for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && comp[yy * W + xx] === c) return true; } return false; }; const pr = wt ? propsOf(wt.mask[cells[0]]) : null; const inLake = (k) => { if (wet[k] !== 2) return false; const o = comp[SHORE.cell((k % NX) * SP / CELL, ((k / NX) | 0) * SP / CELL)]; return o === c; };
+        const own = (k) => { const x = U.clamp(Math.floor((k % NX) * SP / CELL), 0, W - 1), y = U.clamp(Math.floor(((k / NX) | 0) * SP / CELL), 0, H - 1); for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && comp[yy * W + xx] === c) return true; } return false; }; const bodyId = wt ? wt.mask[cells.find((q) => wt.mask[q])] || 0 : 0; const pr = bodyId ? propsOf(bodyId) : null; const inLake = (k) => { if (wet[k] !== 2) return false; if (mouthK.has(k)) return mouthK.get(k) === c; const u = (k % NX) * SP / CELL, v = ((k / NX) | 0) * SP / CELL; if (comp[SHORE.cell(u, v)] === c) return true; if (!WA.fineBlock) return false; const x = Math.round(u - 0.5), y = Math.round(v - 0.5); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && comp[yy * W + xx] === c && Math.abs(xx + 0.5 - u) < 0.7 && Math.abs(yy + 0.5 - v) < 0.7 && WA.fineBlock(world, yy * W + xx)) return true; } return false; };
         let level = 1e9; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NX + i; const lf = lakeF[k]; if (lf > 0.28 && lf < 0.5 && own(k)) level = Math.min(level, h[k]); }
+        if (level > 1e8) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NX + i; if (inLake(k)) level = Math.min(level, h[k]); }
         if (level > 1e8) continue; level = Math.max(0.3, level - 0.35);
+        // a lake that opens into the sea is one water with it: the same level, and the sea's own surface covers it
+        let open = 0; if (SHORE) for (let j = Math.max(1, j0); j <= Math.min(NZ - 2, j1) && open < 2; j++) for (let i = Math.max(1, i0); i <= Math.min(NX - 2, i1); i++) { const k = j * NX + i; if (wet[k] === 2 && (wet[k + 1] === 1 || wet[k - 1] === 1 || wet[k + NX] === 1 || wet[k - NX] === 1) && inLake(k)) open++; }
+        if (open >= 2) level = 0;
         let any = false; const samples = [];
         for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * NX + i; const lf = lakeF[k]; if (lf < 0.2 || !(SHORE && lf > 0.5 ? inLake(k) : own(k)) || wet[k] === 1) continue;
           if (lf >= 0.5) { h[k] = Math.min(h[k], pr ? level - 0.45 - bedAt(pr, U.clamp((lf - 0.5) * 2, 0, 1), 40) : level - 0.5 - smooth(0.5, 0.95, lf) * 9); samples.push(k); wl[k] = level; mask[k] |= M.LAKE; biome[k] = T.lake; any = true; }
           else { if (lf > 0.42) wl[k] = level; h[k] = Math.max(h[k], level + 0.12 + (0.5 - lf) * 5); }
         }
-        if (any) G.lakes.push({ level, cells, samples, comp: c, body: wt ? wt.mask[cells[0]] : 0, bbox: [i0, j0, i1, j1] });
+        if (any && SHORE) gradeShore(samples, level, i0, j0, i1, j1);
+        if (any) G.lakes.push({ level, open: open >= 2, cells, samples, comp: c, body: bodyId, bbox: [i0, j0, i1, j1] });
       }
+      for (const k of mouthK.keys()) if (wl[k] < -100) wet[k] = 0; // no lake took it: the river there is water enough
       G.lakeComp = comp;
     }
 
@@ -270,17 +292,19 @@
     // ---- rivers ----
     progress(0.6, 'Carving rivers'); await tick();
     G.rivers = [];
+    const lakeOf = new Map(); if (SHORE) for (const L of G.lakes) for (const k of L.samples) lakeOf.set(k, L);
     const rivLines = (world.lines || []).filter((l) => l.kind === 'river' && l.points && l.points.length > 1);
-    const J = WA ? WA.flows(world) : []; if (WA) { const rank = new Map(); const rk = (l, d) => { if (rank.has(l)) return rank.get(l); const j = d < 40 && J.find((q) => q.from === l); const v = j ? rk(j.into, d + 1) + 1 : 0; rank.set(l, v); return v; }; for (const l of rivLines) rk(l, 0); rivLines.sort((a, b) => rank.get(a) - rank.get(b)); } // a river before the ones that flow into it
+    const J = WA ? WA.flows(world).filter((q) => !q.start) : []; if (WA) { const rank = new Map(); const rk = (l, d) => { if (rank.has(l)) return rank.get(l); const j = d < 40 && J.find((q) => q.from === l); const v = j ? rk(j.into, d + 1) + 1 : 0; rank.set(l, v); return v; }; for (const l of rivLines) rk(l, 0); rivLines.sort((a, b) => rank.get(a) - rank.get(b)); } // a river before the ones that flow into it
     for (const ln of rivLines) {
       // the same course and width as on the map
       const path = WA && WA.riverPath(ln).map(([x, y]) => [x * CELL, y * CELL]); let pts = resample(path || MA.draw.smoothPts(ln.points).map(([x, y]) => [x * CELL, y * CELL]), SP); const rp = WA && WA.props(ln, world);
-      let share = null; if (WA) { let L = 0; const cum = pts.map((p, i) => (i ? L += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0)); const wd = WA.riverWidth(ln) * CELL; share = new Map(pts.map((p, i) => [p, Math.max(SP * 1.2, wd * WA.riverShare(ln, cum[i] / (L || 1)))])); }
+      let share = null; if (WA) { let L = 0; const cum = pts.map((p, i) => (i ? L += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0)); const wd = WA.riverWidth(ln) * CELL; share = new Map(pts.map((p, i) => [p, Math.max(SP * 1.2, wd * WA.riverWide(ln, cum[i] / (L || 1)))])); }
       if (hAt(pts[0][0], pts[0][1]) < hAt(pts[pts.length - 1][0], pts[pts.length - 1][1])) pts.reverse();
       // a tributary that runs into a river already carved joins it neatly: stop just inside its channel, meet it at its water level
       let joinLevel = -1e4, joinAt = -1;
       const jn = J.find((q) => q.from === ln); for (let i = Math.floor(pts.length * 0.5); i < pts.length; i++) { if (jn && Math.hypot(pts[i][0] - jn.x * CELL, pts[i][1] - jn.y * CELL) > 45) continue; const k = G.sampleIndex(pts[i][0], pts[i][1]); if ((mask[k] & M.RIVER) && wl[k] > -100) { joinAt = i; joinLevel = wl[k]; break; } }
-      if (joinAt > 2) pts = pts.slice(0, Math.min(pts.length, joinAt + 3));
+      const meet = joinAt > 2 && G.rivers.some((R) => !R.town && [R.pts[0], R.pts[R.pts.length - 1]].some((q) => Math.hypot(q.x - pts[pts.length - 1][0], q.z - pts[pts.length - 1][1]) < SP * 1.5)); // two rivers that meet end to end: neither has a channel for the other to stop in, so both run right up to the point
+      if (joinAt > 2 && !meet) pts = pts.slice(0, Math.min(pts.length, joinAt + 3));
       const n = pts.length; if (n < 3) continue; const S = new Float32Array(n), Wd = new Float32Array(n);
       let cur = 1e9; for (let i = 0; i < n; i++) { const th = hAt(pts[i][0], pts[i][1]); const lw = G.waterAt(pts[i][0], pts[i][1]); let s = Math.min(cur, th - 0.9); if (lw > -100 && lw < s + 3) s = Math.min(s, lw); cur = s; S[i] = Math.max(s, i > n * 0.5 ? 0.02 : -50); }
       // relax small jitter while keeping it monotonic
@@ -300,7 +324,11 @@
         }
       }
       if (joinLevel > -100) { for (let i = 0; i < n; i++) S[i] = Math.max(S[i], joinLevel); const run = Math.min(16, n - 1); for (let q = 0; q <= run; q++) { const i = n - 1 - q; S[i] = joinLevel + (S[i] - joinLevel) * smooth(0, 1, (q - 2) / run); } } // it comes down to the level of the river it joins
-      const R = { pts: pts.map((p, i) => ({ x: p[0], z: p[1], y: S[i], w: Wd[i] })), falls, fallInfo, name: ln.name || '', line: ln, bank: rp && !rp.bank.auto ? rp.bank : null, deep: rp ? U.clamp(rp.depth * X.FT, 0.5, 14) : 0, drawTo: joinAt > 2 ? Math.min(n, joinAt + 2) : n, joins: joinAt > 2 };
+      // a lake lies level with the river that fills it: one that would stand higher than the river comes down to it
+      if (SHORE) { let L0 = null; for (let i = 0; i < n; i++) { const k = G.sampleIndex(pts[i][0], pts[i][1]); if (wet[k] !== 2) { L0 = null; continue; } const L = lakeOf.get(k); if (!L) continue;
+        if (L !== L0) { L0 = L; const to = Math.max(0.02, S[i]); if (L.level - to > 0.03) { const dy = L.level - to; for (const q of L.samples) { h[q] -= dy; wl[q] = to; } L.level = to; gradeShore(L.samples, to, ...L.bbox); } }
+        S[i] = Math.min(S[i], L.level); if (i && S[i] > S[i - 1]) S[i] = S[i - 1]; } }
+      const R = { pts: pts.map((p, i) => ({ x: p[0], z: p[1], y: S[i], w: Wd[i] })), falls, fallInfo, name: ln.name || '', line: ln, bank: rp && !rp.bank.auto ? rp.bank : null, deep: rp ? U.clamp(rp.depth * X.FT, 0.5, 14) : 0, drawTo: joinAt > 2 && !meet ? Math.min(n, joinAt + 2) : n, joins: joinAt > 2 && !meet, meet };
       // two passes: shape the banks first, then cut the channel, so a neighbouring segment's bank never refills the bed
       for (const pass of [0, 1]) for (let i = 0; i < n - 1; i++) {
         const a = pts[i], b = pts[i + 1]; const w = Wd[i], hw = w / 2 + (rp && rp.bank.style === 'wall' ? SP * 0.6 : 0), bank = w * 0.7 + 7, depth = R.deep ? R.deep * (0.55 + 0.45 * i / n) : 1.3 + w * 0.12, round = rp ? (rp.bank.style === 'wall' ? 8 : 1.3 + 5 * Math.pow(rp.bank.slope, 2)) : 2;
@@ -475,17 +503,27 @@
 
     // ---- no floating rivers: wherever later shaping (or a cliff beside the bed) left the banks below the water, drop the river to meet the land ----
     for (const R of G.rivers) {
-      if (R.town) continue; const P = R.pts, n = P.length; if (n < 3) continue; let changed = false; const old = P.map((q) => q.y);
+      if (R.town) continue; const P = R.pts, n = P.length; if (n < 3) continue; let changed = false;
+      // where it runs into another river it stays at that river's level: the bed of the other river is not a bank to drop to
+      let floor = -1e9; if (R.joins || R.meet) { const e = P[Math.min(n, R.drawTo || n) - 1]; let bd = 1e9; for (const Q of G.rivers) { if (Q === R) break; if (Q.town) continue; const end = Math.min(Q.pts.length, Q.drawTo || 1e9); for (let i = 0; i < end; i++) { const d = Math.hypot(Q.pts[i].x - e.x, Q.pts[i].z - e.z) - Q.pts[i].w / 2; if (d < bd) { bd = d; if (d < 12) floor = Q.pts[i].y; } } } } const old = P.map((q) => q.y);
       for (let i = 0; i < n; i++) {
         const q = P[i], a = P[Math.max(0, i - 1)], c = P[Math.min(n - 1, i + 1)]; let dx = c.x - a.x, dz = c.z - a.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
         let bank = 1e9; for (const sgn of [-1, 1]) for (const off of [q.w / 2 + 2, q.w / 2 + 3.5, q.w / 2 + 5, q.w / 2 + SP * 1.4]) { const bx = q.x + dz * off * sgn, bz = q.z - dx * off * sgn; bank = Math.min(bank, Math.max(G.heightAt(bx, bz), G.waterAt(bx, bz))); }
-        let y = q.y; if (y > bank + 0.25) y = bank - 0.15; if (i) y = Math.min(y, P[i - 1].y); if (bank < 0.5) y = Math.max(y, 0.02); if (y < q.y - 0.01) { q.y = y; changed = true; }
+        let y = q.y; if (y > bank + 0.25) y = bank - 0.15; if (i) y = Math.min(y, P[i - 1].y); if (bank < 0.5) y = Math.max(y, 0.02); if (y < floor) y = floor; if (y < q.y - 0.01) { q.y = y; changed = true; }
       }
       if (!changed) continue;
       for (let i = 0; i < n - 1; i++) { const a = P[i], b = P[i + 1]; if (a.y > old[i] - 0.01 && b.y > old[i + 1] - 0.01) continue; const hw = a.w / 2, depth = 1.3 + a.w * 0.12;
         forSeg(a.x, a.z, b.x, b.z, hw + 2.5, (k, d, t) => { const s0 = a.y + (b.y - a.y) * t, sOld = old[i] + (old[i + 1] - old[i]) * t; if (d < hw) { const bed = s0 - 0.3 - depth * (1 - (d / hw) * (d / hw)); if (h[k] > bed) h[k] = bed; } if (wl[k] > s0 + 0.05 && wl[k] <= sOld + 0.05) wl[k] = d < hw + 1.5 ? s0 : -1e4; }); }
       if (R.fallInfo) { R.fallInfo = R.fallInfo.filter((f) => { if (f.i < 1 || f.i >= n) return false; f.top = Math.max(P[f.i - 1].y, P[f.i].y); f.bot = P[Math.min(n - 1, f.i + 1)].y; return f.top - f.bot > 2; }); R.falls = R.fallInfo.map((f) => f.i); }
     }
+
+    // the rounded corners where two rivers meet, as on the map: water at the level of the river beside them
+    G.corners = []; if (WA && WA.corners) { const levelAt = (x, z) => { let b = null, bd = 60; for (const R of G.rivers) { if (R.town) continue; const n = Math.min(R.pts.length, R.drawTo || 1e9); for (let i = 0; i < n; i++) { const q = R.pts[i], d = Math.hypot(q.x - x, q.z - z) - q.w / 2; if (d < bd) { bd = d; b = q; } } } return b; };
+      const round = G.rivers.filter((R) => R.meet).map((R) => { const q = R.pts[R.pts.length - 1], rr = (Math.max(q.w, ...G.rivers.filter((Q) => Q !== R && !Q.town).map((Q) => Math.max(...[Q.pts[0], Q.pts[Q.pts.length - 1]].map((e) => (Math.hypot(e.x - q.x, e.z - q.z) < SP * 1.5 ? e.w : 0))))) / 2 + 0.4) / CELL; return { line: R.line.id, points: Array.from({ length: 24 }, (_, i) => [q.x / CELL + Math.cos(i * Math.PI / 12) * rr, q.z / CELL + Math.sin(i * Math.PI / 12) * rr]) }; }); // the bend where two rivers meet end to end
+      for (const R of G.rivers) if (R.joins && !R.town) { const q = R.pts[Math.min(R.pts.length, R.drawTo) - 1]; round.push({ line: R.line.id, calm: true, points: Array.from({ length: 20 }, (_, i) => [(q.x + Math.cos(i * Math.PI / 10) * q.w * 0.5) / CELL, (q.z + Math.sin(i * Math.PI / 10) * q.w * 0.5) / CELL]) }); } // one sheet of water over the end of a river that runs into another
+      for (const c of [...WA.corners(world), ...round]) { const P = (c.points || c.edge).map((q) => { const x = q[0] * CELL, z = q[1] * CELL, a = levelAt(x, z); return a && { x, z, y: a.y }; }); if (P.some((q) => !q)) continue; if (c.edge) { G.corners.push({ edge: P, line: c.line }); continue; } G.corners.push({ pts: P, line: c.line, calm: !!c.calm }); if (c.calm) continue;
+        let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const q of P) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); z0 = Math.min(z0, q.z); z1 = Math.max(z1, q.z); } const ring = P.map((q) => [q.x, q.z]), rim = SP * 0.6;
+        for (let j = Math.max(0, Math.ceil((z0 - rim) / SP)); j <= Math.min(NZ - 1, (z1 + rim) / SP); j++) for (let i = Math.max(0, Math.ceil((x0 - rim) / SP)); i <= Math.min(NX - 1, (x1 + rim) / SP); i++) { const k = j * NX + i; if (wet[k]) continue; const X0 = i * SP, Z0 = j * SP; let y = 0, bd = 1e9; for (let q = 0; q < P.length; q++) { const a = P[q], b = P[(q + 1) % P.length], dx = b.x - a.x, dz = b.z - a.z, t = U.clamp(((X0 - a.x) * dx + (Z0 - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1), d = Math.hypot(a.x + dx * t - X0, a.z + dz * t - Z0); if (d < bd) { bd = d; y = a.y; } } if (bd > rim && !GEO.pointInPoly(X0, Z0, ring)) continue; if (h[k] > y - 0.9) h[k] = y - 0.9; if (wl[k] < y) wl[k] = y; mask[k] |= M.RIVER; } } }
 
     // the water you can swim in follows the surface that is drawn
     for (const R of G.rivers) for (let i = 0; i < Math.min(R.pts.length - 1, R.drawTo || 1e9); i++) { const a = R.pts[i], b = R.pts[i + 1]; forSeg(a.x, a.z, b.x, b.z, Math.max(a.w / 2, SP * 0.75), (k, d, t) => { const s = a.y + (b.y - a.y) * t; if (h[k] < s - 0.05 && wl[k] < s && !(wet[k] && wl[k] > -100)) wl[k] = s; }); }

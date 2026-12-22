@@ -1,0 +1,44 @@
+/* War simulation: time bar, log and realms panel, orders */
+#warbar { position: absolute; top: 12px; right: 12px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 22px; background: linear-gradient(#3a2a1c, #251a11); border: 1px solid #6b4a2a; outline: 1px solid rgba(201,162,39,.35); box-shadow: 0 4px 14px rgba(0,0,0,.55); user-select: none; color: #f0dfb2; }
+body:not([data-mode="world"]) #warbar, body:not([data-mode="world"]) #warpanel, body:not([data-mode="world"]) #warhint { display: none; }
+#warbar button { height: 28px; min-width: 28px; border-radius: 14px; border: 1px solid #8a6a3a; background: linear-gradient(#fbf1d6, #e2cc97); color: #4b2a14; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 6px; font: 14px/1 var(--hand); }
+#warbar button:hover, #warbar button:focus-visible { box-shadow: 0 0 0 2px rgba(212,160,23,.6); outline: none; }
+#warbar svg { width: 15px; height: 15px; fill: currentColor; }
+#warbar #wb-play { width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(#a8452f, #7a2a1a); color: #fff3dc; border-color: #4a160c; }
+#warbar #wb-play.on { background: linear-gradient(#d4a017, #a07000); color: #2b1e14; }
+#wb-day { font: 15px/1 var(--hand); min-width: 108px; text-align: center; white-space: nowrap; }
+.wb-speeds { display: flex; } #warbar .wb-speed { border-radius: 0; min-width: 24px; font: bold 15px/1 var(--serif); letter-spacing: -2px; padding: 0 7px 2px 5px; border-left-width: 0; background: #5a3f28; color: #d8c494; }
+#warbar .wb-speed:first-child { border-radius: 14px 0 0 14px; border-left-width: 1px; } #warbar .wb-speed:last-child { border-radius: 0 14px 14px 0; }
+#warbar .wb-speed.on, #warbar #wb-open.on { background: linear-gradient(#e8c766, #c9a227); color: #2b1e14; }
+#warhint { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); z-index: 5; max-width: min(560px, 80%); padding: 8px 16px; border-radius: 6px; background: linear-gradient(#f8eed4, #ead8ae); border: 2px solid #5a3b22; color: var(--ink); font: 15px/1.3 var(--serif); box-shadow: 0 6px 18px rgba(0,0,0,.45); text-align: center; pointer-events: none; }
+#warhint.hidden { display: none; }
+#warpanel { position: absolute; top: 62px; right: 12px; bottom: 176px; width: 312px; z-index: 5; display: flex; flex-direction: column; background: linear-gradient(#f4e8c9, #e7d6ac); border: 2px solid #5a3b22; border-radius: 6px; box-shadow: 0 10px 28px rgba(0,0,0,.5); color: var(--ink); font-family: var(--serif); }
+.wp-head { display: flex; gap: 2px; padding: 4px 4px 0; background: linear-gradient(#4a3220, #2e1f13); }
+.wp-tab, .wp-x { border: 0; background: transparent; color: #d8c494; font: 15px/1 var(--hand); padding: 9px 14px; cursor: pointer; border-radius: 5px 5px 0 0; } .wp-tab.on { background: #f4e8c9; color: var(--ink); } .wp-x { margin-left: auto; padding: 9px 12px; }
+.wp-tab:focus-visible, .wp-x:focus-visible, .wp-go:focus-visible, .wp-pin:focus-visible { outline: 2px solid var(--sel); outline-offset: -2px; }
+.wp-body { overflow-y: auto; padding: 8px 10px 12px; flex: 1; }
+.wp-day { font: 700 12px/1 var(--title); letter-spacing: .06em; color: #6b4e33; margin: 10px 0 4px; }
+.wp-e { display: flex; align-items: flex-start; border-bottom: 1px dotted #c9b07a; } .wp-go { flex: 1; display: flex; gap: 8px; align-items: flex-start; text-align: left; background: none; border: 0; padding: 6px 2px; cursor: pointer; font: 14px/1.35 var(--serif); color: var(--ink); } .wp-go:hover { background: rgba(255,255,255,.4); }
+.wp-go svg, .wp-pin svg { width: 17px; height: 17px; flex: none; fill: #7a3a22; margin-top: 1px; } .wp-e.big .wp-go { font-weight: 700; } .wp-pin { background: none; border: 0; padding: 6px 4px; cursor: pointer; opacity: .7; } .wp-pin:hover { opacity: 1; }
+.wp-realm { border: 1px solid #d0b884; border-left: 6px solid; border-radius: 4px; background: rgba(255,255,255,.35); padding: 7px 9px; margin: 0 0 8px; }
+.wp-row { display: flex; align-items: center; gap: 7px; } .wp-row input[type=color] { width: 26px; height: 22px; padding: 0; border: 1px solid #8a6a3a; flex: none; } .wp-name { font: 16px/1.2 var(--hand); }
+.wp-sub { font-size: 13px; color: var(--ink2); margin: 3px 0; } .wp-rel { display: grid; gap: 3px; margin-top: 4px; font-size: 13.5px; } .wp-rel select { font: 13px var(--serif); width: 112px; flex: none; padding: 2px; background: #fbf1d6; border: 1px solid #b89a5e; border-radius: 3px; color: var(--ink); } .wp-rel select.war { color: #9a1f1f; } .wp-rel select.ally { color: #2f6a2a; }
+.wp-stage { border-top: 1px dotted #a88a50; margin-top: 10px; padding-top: 8px; } .wp-stage select { font: 14px var(--serif); padding: 4px; background: #fbf1d6; border: 1px solid #b89a5e; border-radius: 3px; color: var(--ink); } .wp-stage > .btn { margin-top: 8px; width: 100%; }
+.wo-now { margin: 6px 0; padding: 6px 9px; background: rgba(139,42,42,.12); border-radius: 4px; color: #7a1f1f; font-size: 14.5px; }
+.wo-list { list-style: none; margin: 6px 0; padding: 0; } .wo-list li { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px dotted #c9b07a; font-size: 14px; } .wo-list button { border: 0; background: none; color: #8b1a1a; cursor: pointer; padding: 4px 7px; }
+.wm { display: grid; grid-template-columns: 58px 1fr 56px; align-items: center; gap: 7px; font-size: 13.5px; margin: 4px 0; } .wm-b { height: 9px; background: #cdb685; border-radius: 5px; overflow: hidden; } .wm-b i { display: block; height: 100%; } .wm b { text-align: right; font-weight: 400; }
+.wo-stats { font-size: 13px; color: var(--ink2); margin: 4px 0; } .wo-fate { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13.5px; margin: 5px 0; } .wo-fate .btn { flex: none; padding: 3px 8px; font-size: 12.5px; }
+#stage #crumbs { max-width: calc(100% - 450px); }
+
+/* Threat Map: key and reason for the place under the pointer */
+#dangerkey { position: absolute; left: 12px; bottom: 66px; z-index: 5; width: 218px; padding: 7px 12px 8px; background: linear-gradient(#f8eed4, #ead8ae); border: 2px solid #5a3b22; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.45); color: var(--ink); font: 14px/1.35 var(--serif); }
+body:not([data-mode="world"]) #dangerkey { display: none; }
+.dk-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .dk-head b { font: 15px/1.2 var(--hand); } .dk-head button { border: 0; background: none; color: #8b1a1a; cursor: pointer; padding: 4px 6px; }
+.dk-list { display: grid; gap: 2px; margin: 4px 0; } .dk-list span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; } .dk-list i { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(43,30,20,.5); } .dk-here { color: var(--ink2); }
+.wp-rel .wp-ban { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+
+/* how the selected army stands with the others */
+.wr { display: flex; align-items: center; gap: 6px; padding: 4px 0 4px 5px; border-bottom: 1px dotted #c9b07a; border-left: 3px solid transparent; } .wr.own { border-left-color: #c9a227; background: rgba(201,162,39,.14); }
+.wr > i { width: 11px; height: 14px; flex: none; border: 1px solid rgba(43,30,20,.6); } .wr-name { flex: 1; min-width: 0; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; color: var(--ink); font: 14px/1.2 var(--serif); } .wr-name b, .wr-name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wr-name b { font-weight: 600; } .wr-name span { font-size: 12px; color: var(--ink2); }
+.wr select { width: 124px; flex: none; font: 13px var(--serif); padding: 3px 2px; background: #fbf1d6; border: 1px solid #b89a5e; border-radius: 3px; color: var(--ink); } .wr select.war, .wr select.hostile { color: #9a1f1f; } .wr select.ally, .wr select.friend { color: #2f6a2a; }
+.wr-back { flex: none; border: 0; background: none; color: #7a3a22; cursor: pointer; font-size: 16px; padding: 2px 4px; } .wr-more { width: 100%; margin-top: 6px; } .wr-name:focus-visible, .wr-back:focus-visible { outline: 2px solid var(--sel); }

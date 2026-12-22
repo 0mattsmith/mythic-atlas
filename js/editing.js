@@ -67,12 +67,21 @@
     const o = this.getSel(); if (!o || this.posLocked(this.sel.type, o) || this.lockOf(this.sel.type, o)) return null; if (MA.WorldExtras && isWorld(this) && this.sel.type === 'marker' && MA.WorldExtras.isSpecial(o) && o.points) return null;
     return { type: this.sel.type, o, c: this.centerOf(this.sel.type, o) };
   };
+  // rotate ring on the gizmo, and Ctrl + drag: which field holds an object's turn (world bridges, fords, docks and labels use angle, 0 = east; town objects use rot)
+  const RING = 46;
+  M.rotField = function (type, o) {
+    if (!o || o.points) return null;
+    if (isWorld(this)) { if (type === 'label') return 'angle'; if (type === 'marker' && MA.WorldExtras && MA.WorldExtras.isSpecial(o) && ['bridge', 'ford', 'dock'].includes(o.type)) return 'angle'; return null; }
+    return type === 'obj' ? 'rot' : null;
+  };
+  M.startRotate = function (type, o, wx, wy, sx, sy) { const f = this.rotField(type, o); if (!f) return false; const c = [o.x, o.y]; this.downAt = [sx, sy]; this.moved = false; this.drag = { kind: 'gzrot', o, type, field: f, c, a0: Math.atan2(wy - c[1], wx - c[0]), orig: +o[f] || 0 }; MA.setCursor('grabbing'); return true; };
   M.gizmoHit = function (sx, sy) {
     const g = this.gizmoTarget(); if (!g) return null; const [cx, cy] = this.view.w2s(g.c[0], g.c[1]); const dx = sx - cx, dy = sy - cy;
     if (Math.abs(dx) <= GZ.box && Math.abs(dy) <= GZ.box) return null; // the centre is the object itself (a normal drag)
     if (dx > GZ.box && dx < GZ.len + GZ.head && Math.abs(dy) < 8) return { axis: 'x', g };
     if (-dy > GZ.box && -dy < GZ.len + GZ.head && Math.abs(dx) < 8) return { axis: 'y', g };
     if (dx > 14 && dx < 34 && -dy > 14 && -dy < 34) return { axis: 'xy', g };
+    if (!g.multi && this.rotField(g.type, g.o) && Math.abs(Math.hypot(dx, dy) - RING) < 7) return { axis: 'rot', g };
     return null;
   };
   M.drawGizmo = function (ctx) {
@@ -80,6 +89,9 @@
     const dpr = this.view.dpr || 1; ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.lineCap = 'round';
     const arrow = (ax, col, on) => { const ex = ax === 'x' ? cx + GZ.len : cx, ey = ax === 'x' ? cy : cy - GZ.len; ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = on ? 6 : 5; ctx.beginPath(); ctx.moveTo(ax === 'x' ? cx + GZ.box + 2 : cx, ax === 'x' ? cy : cy - GZ.box - 2); ctx.lineTo(ex, ey); ctx.stroke(); ctx.strokeStyle = on ? '#ffd75a' : col; ctx.lineWidth = on ? 3.6 : 2.6; ctx.stroke();
       ctx.beginPath(); if (ax === 'x') { ctx.moveTo(ex + GZ.head, ey); ctx.lineTo(ex - 2, ey - 6.5); ctx.lineTo(ex - 2, ey + 6.5); } else { ctx.moveTo(ex, ey - GZ.head); ctx.lineTo(ex - 6.5, ey + 2); ctx.lineTo(ex + 6.5, ey + 2); } ctx.closePath(); ctx.fillStyle = on ? '#ffd75a' : col; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 1.2; ctx.fill(); ctx.stroke(); };
+    const rf = !g.multi && this.rotField(g.type, g.o); if (rf) { const on = hv === 'rot' || (this.drag && this.drag.kind === 'gzrot'); const a = (+g.o[rf] || 0) - (rf === 'rot' ? Math.PI / 2 : 0);
+      ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.lineWidth = on ? 5 : 4; ctx.beginPath(); ctx.arc(cx, cy, RING, 0, 7); ctx.stroke(); ctx.strokeStyle = on ? '#ffd75a' : '#e09a2a'; ctx.lineWidth = on ? 3 : 2; ctx.beginPath(); ctx.arc(cx, cy, RING, 0, 7); ctx.stroke();
+      const kx = cx + Math.cos(a) * RING, ky = cy + Math.sin(a) * RING; ctx.fillStyle = on ? '#ffd75a' : '#e09a2a'; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(kx, ky, 5, 0, 7); ctx.fill(); ctx.stroke(); }
     arrow('x', '#d6402f', hv === 'x' || d === 'x'); arrow('y', '#4caf3c', hv === 'y' || d === 'y');
     const on = hv === 'xy' || d === 'xy'; ctx.fillStyle = on ? 'rgba(255,215,90,0.55)' : 'rgba(70,130,220,0.32)'; ctx.strokeStyle = on ? '#ffd75a' : '#4682dc'; ctx.lineWidth = 1.6; ctx.fillRect(cx + 14, cy - 34, 20, 20); ctx.strokeRect(cx + 14, cy - 34, 20, 20);
     ctx.fillStyle = '#f6ead0'; ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, 3.2, 0, 7); ctx.fill(); ctx.stroke();
@@ -87,6 +99,8 @@
       ctx.font = '12px "IM Fell English", serif'; const tw = ctx.measureText(txt).width; ctx.fillStyle = 'rgba(30,20,10,0.85)'; ctx.fillRect(cx + 16, cy + 10, tw + 12, 20); ctx.fillStyle = '#f6ead0'; ctx.fillText(txt, cx + 22, cy + 24); }
     ctx.restore();
   };
+  // a shape whose outline closes on itself: polygons, and lines marked closed or ending where they start
+  function closedShape(ed, o) { if (!o.points || o.points.length < 3) return false; if (ed.sel && ed.sel.type === 'poly') return true; if (o.closed) return true; const a = o.points[0], z = o.points[o.points.length - 1]; return Math.hypot(a[0] - z[0], a[1] - z[1]) < 1e-6; }
   // rotate / resize / point handles of the selection (so they work with any tool)
   M.handleDrag = function (wx, wy) {
     const so = this.getSel(); if (!so || this.multiList()) return null; const z = this.view.cam.z; const type = this.sel.type; if (this.lockOf(type, so)) return null;
@@ -138,7 +152,7 @@
     if (!CLIP || CLIP.kind !== (isWorld(this) ? 'world' : 'scene')) { MA.dom.toast(CLIP ? 'That was copied from a different kind of map.' : 'Nothing copied yet (Ctrl+C).'); return false; }
     this.checkpoint(); const dx = at[0] - CLIP.c[0], dy = at[1] - CLIP.c[1]; const gmap = {}; const out = []; const w = this.world, s = this.scene;
     const pre = { settlement: 'stl', marker: 'mk', label: 'lbl', line: 'ln', obj: 'ob', poly: 'pl' };
-    for (const it of CLIP.items) { const c = U.deepClone(it.o); c.id = U.uid(pre[it.type] || 'ob'); delete c.lock; if (c.group) c.group = gmap[c.group] || (gmap[c.group] = U.uid('grp'));
+    for (const it of CLIP.items) { const c = U.deepClone(it.o); c.id = U.uid(pre[it.type] || 'ob'); delete c.lock; delete c.unlocked; if (c.group) c.group = gmap[c.group] || (gmap[c.group] = U.uid('grp'));
       if (c.points) c.points = c.points.map((p) => [p[0] + dx, p[1] + dy]); else { c.x += dx; c.y += dy; }
       if (isWorld(this)) { if (c.x !== undefined) { c.x = U.clamp(c.x, 0, w.W); c.y = U.clamp(c.y, 0, w.H); }
         if (it.type === 'settlement') { if (it.town) { const t = U.deepClone(it.town); t.id = U.uid('town'); w.towns[t.id] = t; c.townId = t.id; } else c.townId = null; w.settlements.push(c); }
@@ -146,7 +160,7 @@
         else if (it.type === 'label') w.labels.push(c); else if (it.type === 'line') w.lines.push(c); }
       else { if (it.type === 'obj') s.objects.push(c); else if (it.type === 'line') (s.lines || (s.lines = [])).push(c); else (s.polys || (s.polys = [])).push(c); }
       out.push({ type: it.type, id: c.id }); }
-    this.app.changed(); this.setMulti(out); if (!quiet) MA.dom.toast(`Pasted ${out.length} object${out.length > 1 ? 's' : ''}.`); return true;
+    this.app.changed(); this.markFresh(out.map((q) => q.id)); this.setMulti(out); if (!quiet) MA.dom.toast(`Pasted ${out.length} object${out.length > 1 ? 's' : ''}.`); return true;
   };
   M.duplicateMulti = function () { const keep = CLIP; this.copySel(); const z = this.view.cam.z; this.pasteAt([CLIP.c[0] + 24 / z, CLIP.c[1] + 24 / z], true); CLIP = keep || CLIP; MA.dom.toast('Duplicated.'); };
 
@@ -171,6 +185,9 @@
       const z = this.view.cam.z; this._gzHover = null;
       // gizmo arrows first
       const gh = e.button === 0 ? this.gizmoHit(sx, sy) : null;
+      if (gh && gh.axis === 'rot') { this.startRotate(gh.g.type, gh.g.o, wx, wy, sx, sy); return; }
+      if (e.button === 0 && (e.ctrlKey || e.metaKey) && this.tool === 'select' && !e.shiftKey) { const hit = this.hitTest(wx, wy); const o = hit && this.getSel(hit);
+        if (o && this.rotField(hit.type, o) && !this.posLocked(hit.type, o) && !this.lockOf(hit.type, o)) { if (!this.sel || this.sel.id !== hit.id) this.select({ type: hit.type, id: hit.id }); this.startRotate(hit.type, o, wx, wy, sx, sy); return; } }
       if (gh) { this.downAt = [sx, sy]; this.moved = false; const items = gh.g.multi ? gh.g.multi.filter((m) => !this.posLocked(m.type, m.o)).map((m) => ({ o: m.o, orig: origOf(m.o) })) : [{ o: gh.g.o, orig: origOf(gh.g.o) }]; this.drag = { kind: 'gizmo', axis: gh.axis, start: [wx, wy], items }; MA.setCursor('grabbing'); return; }
       // handles of the selection win over the current tool
       if (e.button === 0 && this.tool !== 'select') { const hd = this.handleDrag(wx, wy); if (hd) { this.downAt = [sx, sy]; this.moved = false; this.drag = hd; MA.setCursor('grabbing'); return; } }
@@ -193,6 +210,17 @@
     };
     P.pointerMove = function (e, wx, wy, sx, sy) {
       const d = this.drag;
+      // Shift + drag a point of a closed shape: scale the whole shape evenly (a plain drag still moves one point)
+      if (d && d.kind === 'vertex' && d.obj && d.obj.points && e.shiftKey && closedShape(this, d.obj)) {
+        this.cursor = [wx, wy]; if (this.downAt && Math.hypot(sx - this.downAt[0], sy - this.downAt[1]) > 3) this.moved = true;
+        if (!d.scale) { const o = d.obj.points.map((q) => q.slice()); let cx = 0, cy = 0; for (const q of o) { cx += q[0]; cy += q[1]; } cx /= o.length; cy /= o.length; d.scale = { o, c: [cx, cy], r0: Math.max(1e-6, Math.hypot(o[d.vi][0] - cx, o[d.vi][1] - cy)) }; }
+        if (!d.cp) { this.checkpoint(); d.cp = true; } const sc = d.scale; const k = Math.max(0.05, Math.hypot(wx - sc.c[0], wy - sc.c[1]) / sc.r0); d.scaleK = k;
+        d.obj.points = sc.o.map((q) => [sc.c[0] + (q[0] - sc.c[0]) * k, sc.c[1] + (q[1] - sc.c[1]) * k]); if (isWorld(this) && this._lblPos) this._lblPos = null; MA.setCursor('grabbing'); this.app.requestRender(); return;
+      }
+      if (d && d.kind === 'vertex' && d.scale) d.scale = null; // Shift let go: back to moving one point
+      if (d && d.kind === 'gzrot') { this.cursor = [wx, wy]; if (this.downAt && Math.hypot(sx - this.downAt[0], sy - this.downAt[1]) > 2) this.moved = true; if (!this.moved) return;
+        if (!d.cp) { this.checkpoint(); d.cp = true; } const step = e.shiftKey ? Math.PI / 12 : Math.PI / 180; let v = d.orig + Math.atan2(wy - d.c[1], wx - d.c[0]) - d.a0; v = Math.round(v / step) * step; v = Math.atan2(Math.sin(v), Math.cos(v));
+        d.o[d.field] = +v.toFixed(4); if (d.field === 'angle' && d.type === 'marker') d.o.turned = true; d.deg = Math.round((((d.field === 'rot' ? v : v) * 180 / Math.PI) % 360 + 360) % 360); if (isWorld(this) && this._lblPos) this._lblPos = null; MA.setCursor('grabbing'); this.app.requestRender(); return; }
       if (d && (d.kind === 'gizmo' || d.kind === 'multimove')) { this.cursor = [wx, wy]; if (this.downAt && Math.hypot(sx - this.downAt[0], sy - this.downAt[1]) > 3) this.moved = true; if (!this.moved) return;
         if (!d.cp) { this.checkpoint(); d.cp = true; } let dx = wx - d.start[0], dy = wy - d.start[1]; if (d.axis === 'x') dy = 0; if (d.axis === 'y') dx = 0; d.delta = [dx, dy];
         const snap = (v) => this.snapIf(v, e); for (const it of d.items) applyMove(it.o, it.orig, dx, dy, d.items.length > 1 ? (v) => v : snap);
@@ -204,13 +232,15 @@
       const r = oMove.call(this, e, wx, wy, sx, sy);
       if (!this.drag) { // hover: gizmo and handles get their own cursors, whatever the tool
         const gh = this.gizmoHit(sx, sy); const ax = gh ? gh.axis : null; if (ax !== this._gzHover) { this._gzHover = ax; this.app.requestOverlay(); }
-        if (gh) MA.setCursor(ax === 'x' ? 'ew' : ax === 'y' ? 'ns' : 'move');
+        if (gh) MA.setCursor(ax === 'rot' ? 'rotate' : ax === 'x' ? 'ew' : ax === 'y' ? 'ns' : 'move');
+        else if ((e.ctrlKey || e.metaKey) && this.tool === 'select') { const hit = this.hitTest(wx, wy); const o = hit && this.getSel(hit); if (o && this.rotField(hit.type, o)) MA.setCursor('rotate'); else { const hd = this.handleDrag(wx, wy); const c = this.handleCursor(hd, this.getSel()); if (c) MA.setCursor(c); } }
         else { const hd = this.handleDrag(wx, wy); const c = this.handleCursor(hd, this.getSel()); if (c) MA.setCursor(c); else if (this.tool !== 'select') { const t = this.tool || ''; MA.setCursor(t === 'pan' ? 'grab' : (this.fillMode && t.startsWith('terrain:')) || t === 'water:fill' ? 'bucket' : (t.startsWith('water:') || t.startsWith('terrain:') || t.startsWith('coast:') || t === 'eraser' || t === 'measure' || t.startsWith('line:') || t.startsWith('poly:')) ? 'cross' : 'default'); } }
       } else if (['rotate', 'resize', 'vertex', 'move'].includes(this.drag.kind) && this.moved) MA.setCursor('grabbing');
       return r;
     };
     P.pointerUp = function (e, wx, wy) {
       const d = this.drag;
+      if (d && d.kind === 'gzrot') { this.drag = null; if (d.cp) { this.app.changed(); this.app.ui.refreshPanel(); } this.app.requestRender(); MA.setCursor('default'); return; }
       if (d && (d.kind === 'gizmo' || d.kind === 'multimove')) { this.drag = null; if (d.cp) { this.app.changed(); this.app.ui.refreshPanel(); } this.app.requestRender(); MA.setCursor('default'); return; }
       if (d && d.kind === 'marquee') { this.drag = null; const got = this.marqueeItems(d.a, d.b); const all = d.base.concat(got); if (all.length) this.setMulti(all); this.app.requestRender(); return; }
       if (d && d.kind === 'none') { this.drag = null; return; }
@@ -232,7 +262,7 @@
       if (isWorld(this) && !mod && (k === 'f' || k === 'F') && (this.tool || '').startsWith('terrain:')) { this.fillMode = !this.fillMode; MA.dom.toast(this.fillMode ? 'Fill bucket: click a region to fill it with this terrain (F for the brush again).' : 'Brush.'); this.app.ui.refreshPanel(); return true; }
       return oKey ? oKey.call(this, e) : false;
     };
-    P.renderOverlay = function (ctx) { const r = oOver.call(this, ctx); this.view.apply(ctx); this.drawMulti(ctx); this.drawGizmo(ctx);
+    P.renderOverlay = function (ctx) { const r = oOver.call(this, ctx); this.view.apply(ctx); this.drawMulti(ctx); this.drawGizmo(ctx); if (this.drag && this.drag.kind === 'gzrot' && this.drag.deg != null && this.cursor) { const z = this.view.cam.z; ctx.save(); ctx.font = (13 / z) + 'px sans-serif'; ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.lineWidth = 3 / z; const t = this.drag.deg + '°'; ctx.strokeText(t, this.cursor[0] + 14 / z, this.cursor[1] - 12 / z); ctx.fillText(t, this.cursor[0] + 14 / z, this.cursor[1] - 12 / z); ctx.restore(); } if (this.drag && this.drag.scale && this.cursor) { const z = this.view.cam.z; ctx.save(); ctx.font = (12 / z) + 'px sans-serif'; ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3 / z; const t = '×' + this.drag.scaleK.toFixed(2); ctx.strokeText(t, this.cursor[0] + 12 / z, this.cursor[1] - 10 / z); ctx.fillText(t, this.cursor[0] + 12 / z, this.cursor[1] - 10 / z); ctx.restore(); }
       const d = this.drag; if (d && d.kind === 'rotate' && d.deg != null && d.obj) { const [sx, sy] = this.view.w2s(d.obj.x, d.obj.y); const dpr = this.view.dpr || 1; ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); const t = d.deg + '°'; ctx.font = '13px "IM Fell English", serif'; const tw = ctx.measureText(t).width; ctx.fillStyle = 'rgba(30,20,10,0.85)'; ctx.fillRect(sx + 14, sy + 10, tw + 12, 20); ctx.fillStyle = '#f6ead0'; ctx.fillText(t, sx + 20, sy + 24); ctx.restore(); }
       return r; };
     P.deleteSel = function (...a) { if (this.multiList()) return this.deleteMulti(); return oDel.apply(this, a); };
@@ -258,7 +288,8 @@
       // a point of a line or shape: the selected one first, then any line under the cursor
       const cands = []; const so = ed.getSel(); if (so && so.points && (ed.sel.type === 'line' || ed.sel.type === 'poly')) cands.push([ed.sel.type, so]);
       for (const [type, o] of ed.allItems()) if ((type === 'line' || type === 'poly') && o.points && o !== so) cands.push([type, o]);
-      for (const [type, o] of cands) { if (!ed.hitOk(type, o, 'select') || ed.posLocked(type, o)) continue; const vi = o.points.findIndex((p) => Math.hypot(p[0] - wx, p[1] - wy) < 9 / z); if (vi < 0) continue;
+      const top = ed.hitTest(wx, wy); const covered = top && top.type !== 'line' && top.type !== 'poly'; // a town or marker sitting on the end of a road gets its own menu
+      for (const [type, o] of cands) { if ((covered && o !== so) || !ed.hitOk(type, o, 'select') || ed.posLocked(type, o)) continue; const vi = o.points.findIndex((p) => Math.hypot(p[0] - wx, p[1] - wy) < 9 / z); if (vi < 0) continue;
         const min = type === 'poly' ? 3 : 2; const name = o.name || (type === 'poly' ? 'Shape' : 'Line');
         const items = [{ title: name + ' · point ' + (vi + 1) + ' of ' + o.points.length },
           { label: 'Delete this point', icon: 'trash-can', danger: true, disabled: o.points.length <= min, tip: o.points.length <= min ? 'A ' + (type === 'poly' ? 'shape needs 3' : 'line needs 2') + ' points' : '', action: () => { ed.checkpoint(); const pts = o.points.map((p) => p.slice()); pts.splice(vi, 1); o.points = pts; ed.select({ type, id: o.id }); MA.app.changed(); } },
@@ -271,7 +302,7 @@
       // inside a multi-selection: act on all of it
       const hit = ed.hitTest(wx, wy); if (hit && ed.multiList() && ed.inMulti(hit)) { const ml = ed.multiList(); const grouped = ml.some((m) => m.o.group);
         this.open(cx, cy, [{ title: ml.length + ' objects selected' }, { label: 'Group', icon: 'stack', kbd: 'Ctrl+G', action: () => ed.groupSel() }, { label: 'Ungroup', kbd: 'Ctrl+Shift+G', disabled: !grouped, action: () => ed.ungroupSel() }, 'sep', { label: 'Copy', icon: 'files', kbd: 'Ctrl+C', action: () => ed.copySel() }, { label: 'Duplicate', icon: 'files', kbd: 'Ctrl+D', action: () => ed.duplicateMulti() }, 'sep',
-          { label: 'Lock position of all', icon: 'padlock', action: () => { ed.checkpoint(); for (const m of ml) m.o.lock = 'pos'; MA.app.changed(); MA.ui.refreshPanel(); } }, { label: 'Unlock all', icon: 'padlock-open', action: () => { ed.checkpoint(); for (const m of ml) delete m.o.lock; MA.app.changed(); MA.ui.refreshPanel(); } },
+          { label: 'Lock position of all', icon: 'padlock', action: () => { ed.checkpoint(); for (const m of ml) MA.Lock.write(m.type, m.o, 'pos'); MA.app.changed(); MA.ui.refreshPanel(); } }, { label: 'Unlock all', icon: 'padlock-open', action: () => { ed.checkpoint(); for (const m of ml) MA.Lock.write(m.type, m.o, null); MA.app.changed(); MA.ui.refreshPanel(); } },
           { label: 'Hide all from players', icon: 'hidden', action: () => { ed.checkpoint(); for (const m of ml) m.o.hidden = true; MA.app.changed(); } }, { label: 'Show all to players', icon: 'eye-target', action: () => { ed.checkpoint(); for (const m of ml) m.o.hidden = false; MA.app.changed(); } }, 'sep',
           { label: 'Delete ' + ml.length + ' objects', icon: 'trash-can', kbd: 'Del', danger: true, action: () => ed.deleteMulti() }]); return; }
       return oOpen.call(this, cx, cy, wx, wy);

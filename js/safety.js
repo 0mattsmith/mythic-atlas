@@ -53,7 +53,7 @@
     },
     async unlinkFile() { const w = MA.app.world; await S.setLink(w.id, null); this.link = null; this.linkOk = false; this.linkedName = ''; this.showLink(); MA.dom.toast('Stopped writing to the file. It stays on your computer.'); },
     toggleMenu() {
-      const m = $('#save-menu'); const open = m.classList.contains('hidden'); $('#export-menu').classList.add('hidden'); if (!open) { m.classList.add('hidden'); return; }
+      const m = $('#save-menu'); const open = m.classList.contains('hidden'); $('#export-menu').classList.add('hidden'); const nm = $('#new-menu'); if (nm) nm.classList.add('hidden'); if (!open) { m.classList.add('hidden'); return; }
       m.innerHTML = ''; const app = MA.app; const item = (icon, label, sub, fn) => { const b = h('button', { class: 'mi', html: MA.icon.svg(icon) + `<span><b>${U.esc(label)}</b>${sub ? `<small>${U.esc(sub)}</small>` : ''}</span>` }); b.onclick = () => { m.classList.add('hidden'); fn(); }; m.appendChild(b); };
       item('save', 'Save now', 'Ctrl+S · also saves automatically', () => app.saveNow().then(() => MA.dom.toast(this.linkedName ? 'Saved (and written to ' + this.linkedName + ').' : 'Saved to this browser.')));
       if (this.link) item('save-arrow', this.linkOk ? 'Linked to ' + this.link.name : 'Reconnect ' + this.link.name, this.linkOk ? 'Click to stop writing to this file' : 'The browser needs your permission again', () => (this.linkOk ? this.unlinkFile() : this.reconnect()));

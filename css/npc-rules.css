@@ -1,0 +1,24 @@
+/* NPC manager: the table of who turns up where, and the list of characters who no longer fit */
+.nr-table { max-height: 54vh; overflow: auto; border: 1px solid #c9b07a; border-radius: 4px; background: rgba(255,250,235,.5); }
+.nr-row { display: grid; grid-template-columns: minmax(190px, 1fr) repeat(var(--nr-cols), 104px); align-items: center; border-bottom: 1px solid rgba(168,138,80,.3); padding-left: 10px; }
+.nr-top { position: sticky; top: 0; z-index: 1; background: #ead8ae; border-bottom: 1px solid #a88a50; font: 15px/1.15 var(--hand); padding-top: 7px; padding-bottom: 7px; } .nr-col { text-align: center; }
+.nr-group { background: rgba(201,176,122,.28); font: 700 13px/1.2 var(--title); letter-spacing: .03em; color: #6b4e33; }
+.nr-cell { display: flex; justify-content: center; padding: 7px 0; cursor: pointer; } .nr-cell:hover { background: rgba(255,255,255,.55); }
+.nr-cell input, .nr-who input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: #7a1f1f; cursor: pointer; } .nr-cell input:disabled { opacity: .45; cursor: default; }
+.nr-name { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px 4px 0; border: 0; background: none; text-align: left; color: var(--ink); font: 15px/1.2 var(--serif); } button.nr-name { cursor: pointer; }
+.nr-name i { width: 10px; flex: none; font-style: normal; font-size: 11px; color: var(--ink2); transition: transform .12s; } .nr-name[aria-expanded="true"] i { transform: rotate(90deg); }
+.nr-name svg { width: 24px; height: 24px; flex: none; fill: #4b2a14; } .nr-name small, .nr-who small { display: block; font-size: 12.5px; color: var(--ink2); }
+.nr-name:focus-visible { outline: 2px solid var(--sel); outline-offset: -2px; }
+.nr-role { padding-left: 52px; grid-template-columns: minmax(148px, 1fr) repeat(var(--nr-cols), 104px); font-size: 14px; background: rgba(255,255,255,.35); } .nr-role .nr-cell { padding: 5px 0; }
+.nr-list { max-height: 46vh; overflow: auto; } .nr-who { display: flex; align-items: center; gap: 9px; padding: 6px 4px; border-bottom: 1px solid rgba(168,138,80,.3); cursor: pointer; } .nr-who svg { width: 24px; height: 24px; display: block; fill: #4b2a14; } .nr-who b { font: 16px/1.15 var(--hand); }
+@media (max-width: 1560px) { #btn-npcs span { display: none; } }
+
+/* Lore: tabs, and the tables of peoples and ranks */
+.lr-tabs { display: flex; gap: 4px; margin-bottom: 10px; border-bottom: 1px solid #a88a50; }
+.lr-tabs button { border: 1px solid #c9b07a; border-bottom: 0; border-radius: 5px 5px 0 0; padding: 7px 13px; background: rgba(201,176,122,.28); font: 15px/1.1 var(--hand); color: var(--ink2); cursor: pointer; }
+.lr-tabs button[aria-selected="true"] { background: #7a1f1f; border-color: #7a1f1f; color: #fff6e0; } .lr-tabs button:focus-visible { outline: 2px solid var(--sel); outline-offset: 1px; }
+.lr-ties .nr-group { padding-top: 7px; padding-bottom: 7px; }
+.lr-peoples .nr-row { grid-template-columns: minmax(170px, 1fr) 58px repeat(5, 106px); } .lr-ties .nr-row { grid-template-columns: 1fr 150px; }
+.lr-sel { padding: 4px; } .lr-sel select { width: 100%; padding: 4px; border: 1px solid #a88a50; border-radius: 4px; background: #fffaf0; font: 14px var(--serif); color: var(--ink); } .lr-sel select:disabled { opacity: .4; }
+.lr-ties span.nr-name { padding: 7px 0; } .lr-page { min-height: 54vh; }
+@media (max-width: 1760px) { #btn-npcs span, #btn-lore span { display: none; } }

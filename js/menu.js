@@ -21,22 +21,40 @@
       window.addEventListener('blur', () => this.close()); window.addEventListener('resize', () => this.close());
       $('#stage').addEventListener('wheel', () => this.close(), { passive: true });
     },
-    close() { if (box) { box.remove(); box = null; } },
+    close() { clearTimeout(this._subT); if (box) { box.remove(); box = null; } },
     // items: { label, icon, kbd, action, danger, disabled, check, sub: [items] } | 'sep' | { title }
     open(x, y, items) {
       this.close(); box = h('div', { class: 'ctx-menu', role: 'menu' }); this.fill(box, items); document.body.appendChild(box);
       const r = box.getBoundingClientRect(); box.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 6)) + 'px'; box.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 6)) + 'px';
       const first = box.querySelector('button:not(:disabled)'); if (first) first.focus({ preventScroll: true });
-      box.addEventListener('keydown', (e) => { const bs = Array.from(box.querySelectorAll(':scope > button:not(:disabled), :scope > .cm-wrap > button:not(:disabled)')); const i = bs.indexOf(document.activeElement); if (e.key === 'ArrowDown') { e.preventDefault(); (bs[i + 1] || bs[0]).focus(); } if (e.key === 'ArrowUp') { e.preventDefault(); (bs[i - 1] || bs[bs.length - 1]).focus(); } });
+      box.addEventListener('keydown', (e) => { if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; const at = document.activeElement, lvl = (at && at.closest('.ctx-menu')) || box; const bs = Array.from(lvl.querySelectorAll(':scope > button:not(:disabled), :scope > .cm-wrap > button:not(:disabled)')); const i = bs.indexOf(at); e.preventDefault(); const to = e.key === 'ArrowDown' ? bs[i + 1] || bs[0] : bs[i - 1] || bs[bs.length - 1]; if (to) to.focus(); });
+      // One submenu open per level. Changing it waits a moment, so the pointer can cut a corner on its way into an open one.
+      box.addEventListener('mouseover', (e) => {
+        const row = e.target.closest('.cm-item, .cm-title, .cm-sep'); clearTimeout(this._subT); if (!row) return; const wrapEl = row.parentElement.classList.contains('cm-wrap') ? row.parentElement : null; const lvl = row.closest('.ctx-menu'); const open = lvl.querySelector(':scope > .cm-wrap.open'); if (open === wrapEl) return;
+        const go = () => { if (!box || !box.contains(row)) return; if (wrapEl) this.openSub(wrapEl); else this.closeSubs(lvl); }; if (open) this._subT = setTimeout(go, 140); else go();
+      });
+      box.addEventListener('scroll', (e) => { if (e.target.classList) this.closeSubs(e.target); }, true); // a submenu would be left behind by its scrolling row
+    },
+    closeSubs(lvl) { lvl.querySelectorAll('.cm-wrap.open').forEach((w) => w.classList.remove('open')); },
+    // Submenus sit at fixed screen positions: beside their row, on whichever side has room, and always fully on screen.
+    openSub(wrapEl) {
+      if (wrapEl.classList.contains('open')) return; const lvl = wrapEl.parentElement, sub = wrapEl.lastChild; this.closeSubs(lvl); wrapEl.classList.add('open'); sub.style.left = sub.style.top = '0px';
+      const row = wrapEl.firstChild.getBoundingClientRect(), from = lvl.getBoundingClientRect(), r = sub.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, m = 4;
+// keep opening the same way as the menu it came from, so a third menu does not land on top of the first
+      const right = from.right - 3, left = from.left + 3 - r.width, fitsR = right + r.width <= W - m, fitsL = left >= m; const goLeft = lvl.dataset.dir === 'left' ? fitsL || !fitsR : !fitsR && fitsL;
+      const x = goLeft ? left : Math.min(right, W - m - r.width); sub.dataset.dir = goLeft ? 'left' : 'right';
+      sub.style.left = Math.max(m, x) + 'px'; sub.style.top = Math.max(m, Math.min(row.top - 5, H - m - r.height)) + 'px';
     },
     fill(el, items) {
       for (const it of items) {
         if (!it) continue; if (it === 'sep') { if (el.lastChild && !el.lastChild.classList.contains('cm-sep')) el.appendChild(h('div', { class: 'cm-sep' })); continue; }
         if (it.title) { el.appendChild(h('div', { class: 'cm-title' }, it.title)); continue; }
         const b = h('button', { class: 'cm-item' + (it.danger ? ' danger' : '') + (it.sub ? ' has-sub' : ''), role: 'menuitem', disabled: !!it.disabled, title: it.tip || '', html: `<span class="cm-ico">${it.check ? '✓' : it.icon ? MA.icon.svg(it.icon) : ''}</span><span class="cm-l">${U.esc(it.label)}</span>${it.kbd ? `<kbd>${U.esc(it.kbd)}</kbd>` : ''}${it.sub ? '<span class="cm-arrow">▸</span>' : ''}` });
-        if (it.sub) { const sub = h('div', { class: 'ctx-menu sub' }); this.fill(sub, it.sub); const wrapEl = h('div', { class: 'cm-wrap' }, b, sub); el.appendChild(wrapEl); const place = () => { sub.style.left = ''; sub.style.right = ''; sub.style.top = '-5px'; const r = b.getBoundingClientRect(); const sw = 230; if (r.right + sw > window.innerWidth) { sub.style.right = '100%'; } else sub.style.left = '100%'; const sh = Math.min(sub.scrollHeight, window.innerHeight * 0.7); if (r.top + sh > window.innerHeight) sub.style.top = (window.innerHeight - r.top - sh - 8) + 'px'; };
-          wrapEl.addEventListener('mouseenter', place); b.addEventListener('focus', place); b.addEventListener('click', (e) => { e.stopPropagation(); place(); wrapEl.classList.toggle('open'); }); b.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') { place(); wrapEl.classList.add('open'); const f = sub.querySelector('button'); if (f) f.focus(); e.stopPropagation(); } });
-          sub.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') { wrapEl.classList.remove('open'); b.focus(); e.stopPropagation(); } });
+        if (it.sub) {
+          const sub = h('div', { class: 'ctx-menu sub' }); this.fill(sub, it.sub); const wrapEl = h('div', { class: 'cm-wrap' }, b, sub); el.appendChild(wrapEl);
+          b.addEventListener('click', (e) => { e.stopPropagation(); this.openSub(wrapEl); });
+          b.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') { this.openSub(wrapEl); const f = sub.querySelector('button:not(:disabled)'); if (f) f.focus({ preventScroll: true }); e.stopPropagation(); } });
+          sub.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') { this.closeSubs(el); b.focus({ preventScroll: true }); e.stopPropagation(); } });
           continue;
         }
         b.addEventListener('click', (e) => { e.stopPropagation(); this.close(); try { it.action && it.action(); } catch (err) { console.error(err); } });
@@ -68,7 +86,7 @@
       else this.open(cx, cy, this.groundItems(ed, wx, wy));
     },
     objectItems(ed, type, o, locked) {
-      const app = MA.app, UI = MA.ui; const items = []; const L = MA.Layers; const lk = o.lock || null; const eff = ed.lockOf(type, o); const st = ed.layerState();
+      const app = MA.app, UI = MA.ui; const items = []; const L = MA.Layers; const lk = MA.Lock.own(ed, type, o); const eff = ed.lockOf(type, o); const st = ed.layerState();
       const name = o.name || o.text || (type === 'settlement' ? (MA.SETTLEMENTS[o.type] || {}).name : type === 'marker' ? (MA.MARKERS[o.type] || {}).name : null) || (o.kind === 'building' && MA.BUILDINGS[o.type] ? MA.BUILDINGS[o.type].name : (o.kind || type));
       items.push({ title: name + (eff ? (eff === 'sel' ? '  · selection locked' : '  · position locked') : '') });
       const selectIt = () => ed.select({ type, id: o.id });
@@ -122,13 +140,13 @@
     },
     duplicate(ed, type, o) {
       const app = MA.app; if (ed.duplicateSel) { ed.sel = { type, id: o.id }; ed.duplicateSel(); return; }
-      const w = ed.world; ed.checkpoint(); const c = U.deepClone(o); const d = 6 / Math.max(0.5, ed.view.cam.z) * 4; delete c.lock;
+      const w = ed.world; ed.checkpoint(); const c = U.deepClone(o); const d = 6 / Math.max(0.5, ed.view.cam.z) * 4; delete c.lock; delete c.unlocked;
       if (type === 'line') { c.id = U.uid('ln'); c.points = c.points.map((p) => [p[0] + d, p[1] + d]); w.lines.push(c); }
       else { c.x = U.clamp(c.x + d, 0, w.W); c.y = U.clamp(c.y + d, 0, w.H);
         if (type === 'settlement') { c.id = U.uid('stl'); c.name = (o.name || 'Settlement') + ' (copy)'; if (o.townId && w.towns[o.townId]) { const t = U.deepClone(w.towns[o.townId]); t.id = U.uid('town'); w.towns[t.id] = t; c.townId = t.id; } else c.townId = null; w.settlements.push(c); }
         else if (type === 'marker') { c.id = U.uid('mk'); if (c.caveId && w.caves && w.caves[c.caveId]) { const cv = U.deepClone(w.caves[c.caveId]); cv.id = U.uid('cave'); w.caves[cv.id] = cv; c.caveId = cv.id; } w.markers.push(c); }
         else if (type === 'label') { c.id = U.uid('lbl'); w.labels.push(c); } }
-      app.changed(); ed.select({ type, id: c.id }); MA.dom.toast('Duplicated.');
+      app.changed(); ed.markFresh([c.id]); ed.select({ type, id: c.id }); MA.dom.toast('Duplicated.');
     },
   };
 })(window.MA);

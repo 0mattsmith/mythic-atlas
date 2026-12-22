@@ -46,11 +46,29 @@
   }
 
   // ---------- crossings ----------
-  const riverPts = (ln) => D.smoothPts(ln.points);
+  // Uses the river exactly as it is drawn (bends and width), so a bridge lands on the water you see.
+  const riverPts = (ln) => (MA.Water ? MA.Water.riverPath(ln) : D.smoothPts(ln.points));
+  const riverW = (ln, t) => (MA.Water ? MA.Water.riverWidth(ln) * MA.Water.riverShare(ln, t) : MA.WORLD_LINES.river.width * (ln.width || 1) * (0.25 + 0.75 * t));
+  const isRoad = (l) => l.kind === 'road' || l.kind === 'trail';
+  const boxed = (ln, pts) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; } return { ln, pts, x0, y0, x1, y1 }; };
+  // a number that changes whenever a road or river does, so the crossings are only worked out again when they need to be
+  const lineSig = (w) => { let n = w.lines.length; for (const l of w.lines) { const river = l.kind === 'river'; if (!river && !isRoad(l)) continue; n = (n * 1.0007 + l.points.length + (l.width || 1) * 3 + (river ? 0.5 + (l.taper == null ? 0.25 : +l.taper) + (l.meander === false ? 2 : 0) + (l.link ? 5 : 0) + (l.channelOf ? 9 : 0) : 0)) % 1e9; for (const p of l.points) n = (n * 1.0000117 + p[0] * 3.1 + p[1] * 7.7) % 1e9; } return n; };
+  let xCache = null;
+  function allCrossings(w) {
+    const sig = lineSig(w); if (xCache && xCache.w === w && xCache.lines === w.lines && xCache.sig === sig) return xCache.out;
+    const out = []; const usable = w.lines.filter((l) => l.points && l.points.length > 1); const rivers = usable.filter((l) => l.kind === 'river').map((l) => boxed(l, riverPts(l))), roads = usable.filter(isRoad).map((l) => boxed(l, D.smoothPts(l.points)));
+    for (const R of rivers) for (const A of roads) {
+      if (A.x0 > R.x1 || A.x1 < R.x0 || A.y0 > R.y1 || A.y1 < R.y0) continue; const dp = A.pts, rp = R.pts;
+      for (let i = 1; i < dp.length; i++) {
+        const a = dp[i - 1], b = dp[i]; const ax0 = Math.min(a[0], b[0]), ax1 = Math.max(a[0], b[0]), ay0 = Math.min(a[1], b[1]), ay1 = Math.max(a[1], b[1]); if (ax0 > R.x1 || ax1 < R.x0 || ay0 > R.y1 || ay1 < R.y0) continue;
+        for (let j = 1; j < rp.length; j++) { const c = rp[j - 1], d = rp[j]; if ((c[0] < ax0 && d[0] < ax0) || (c[0] > ax1 && d[0] > ax1) || (c[1] < ay0 && d[1] < ay0) || (c[1] > ay1 && d[1] > ay1)) continue; const X = G.segIntersect(a, b, c, d); if (X) out.push({ x: X[0], y: X[1], angle: Math.atan2(b[1] - a[1], b[0] - a[0]), t: j / (rp.length - 1), road: A.ln, river: R.ln }); }
+      }
+    }
+    xCache = { w, lines: w.lines, sig, out }; return out;
+  }
   function crossings(w) { // road/trail x river intersections not yet covered by a bridge or ford
-    const out = []; const rivers = w.lines.filter((l) => l.kind === 'river'); const roads = w.lines.filter((l) => l.kind === 'road' || l.kind === 'trail');
-    for (const rv of rivers) { const rp = riverPts(rv); for (const rd of roads) { const dp = D.smoothPts(rd.points); for (let i = 1; i < dp.length; i++) for (let j = 1; j < rp.length; j++) { const X = G.segIntersect(dp[i - 1], dp[i], rp[j - 1], rp[j]); if (!X) continue; const t = j / (rp.length - 1); out.push({ x: X[0], y: X[1], angle: Math.atan2(dp[i][1] - dp[i - 1][1], dp[i][0] - dp[i - 1][0]), riverW: MA.WORLD_LINES.river.width * (rv.width || 1) * (0.25 + 0.75 * t), road: rd, river: rv }); } } }
-    return out.filter((c) => !w.markers.some((m) => (m.type === 'bridge' || m.type === 'ford') && Math.hypot(m.x - c.x, m.y - c.y) < Math.max(0.6, c.riverW * 1.2)));
+    const done = w.markers.filter((m) => m.type === 'bridge' || m.type === 'ford');
+    return allCrossings(w).map((c) => Object.assign({ riverW: riverW(c.river, c.t) }, c)).filter((c) => !done.some((m) => Math.hypot(m.x - c.x, m.y - c.y) < Math.max(0.6, c.riverW * 1.2)));
   }
 
   // small floating menu at a screen point
@@ -67,7 +85,7 @@
   function waterAngle(w, x, y) { let best = null; for (let r = 1; r <= 8 && !best; r++) for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2; const xi = Math.round(x + Math.cos(a) * r), yi = Math.round(y + Math.sin(a) * r); if (xi < 0 || yi < 0 || xi >= w.W || yi >= w.H) continue; if (w.elev[yi * w.W + xi] <= 0) { best = a; break; } } return best == null ? 0 : best; }
 
   const WX = MA.WorldExtras = {
-    UNITS, PRESETS, isSpecial: (m) => !!(m && (MA.MARKERS[m.type] || {}).special), total, sizeName,
+    UNITS, PRESETS, allCrossings, riverW, isSpecial: (m) => !!(m && (MA.MARKERS[m.type] || {}).special), total, sizeName,
     toolSections(ed) {
       return [
         { title: 'Armies', items: Object.entries(PRESETS).map(([k, p]) => ({ id: 'army:' + k, label: p.label, icon: ic(p.icon, 'crossed-swords'), draggable: true, hint: 'Click the map to muster ' + (k === 'custom' ? 'an empty army you build yourself' : 'a ' + p.label.toLowerCase()) + '. Then set its name, banner, troops and commanders on the right.' })) },
@@ -144,14 +162,14 @@
         const n = total(o); wrap.appendChild(head(o.icon || 'crossed-swords', o.name, sizeName(n) + ' · ' + n.toLocaleString() + ' troops'));
         wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Army name' }, { k: 'faction', label: 'Allegiance / faction', ph: 'e.g. The Crown of Valdren' }, { k: 'status', label: 'Status', type: 'select', opts: STATUS }, { k: 'color', label: 'Banner colour', type: 'color', def: '#8b1a1a' }, { k: 'icon', label: 'Banner emblem', type: 'icon', def: 'crossed-swords' }, { k: 'scale', label: 'Banner size on map', type: 'range', min: 0.5, max: 3, step: 0.05, get: (x) => x.scale || 1, fmt: (v) => Math.round(v * 100) + '%' }], rr));
         // troops
-        wrap.appendChild(h('div', { class: 'form-h' }, 'Troops'));
+        wrap.appendChild(h('div', { class: 'form-h' }, 'Troops')); const troops = (fn) => edit(() => { fn(); delete o.muster; }); // troops set by hand become the army's full strength
         const unitOpts = (cur) => { const s = h('select', {}); for (const [g, ks] of UNIT_GROUPS) { const og = h('optgroup', { label: g }); for (const k of ks) og.appendChild(h('option', { value: k, selected: k === cur }, UNITS[k][0])); s.appendChild(og); } return s; };
         const list = h('div', { class: 'wx-list' }); (o.units || []).forEach((u, i) => {
-          const sel = unitOpts(u.type); sel.onchange = () => edit(() => { u.type = sel.value; ref(); }); const num = h('input', { type: 'number', min: 1, max: 1000000, value: u.count, style: { width: '74px' } }); num.onchange = () => edit(() => { u.count = Math.max(0, Math.round(+num.value || 0)); ref(); });
-          const del = h('button', { class: 'btn', title: 'Remove', onclick: () => edit(() => { o.units.splice(i, 1); ref(); }) }, '✕');
+          const sel = unitOpts(u.type); sel.onchange = () => troops(() => { u.type = sel.value; ref(); }); const num = h('input', { type: 'number', min: 1, max: 1000000, value: u.count, style: { width: '74px' } }); num.onchange = () => troops(() => { u.count = Math.max(0, Math.round(+num.value || 0)); ref(); });
+          const del = h('button', { class: 'btn', title: 'Remove', onclick: () => troops(() => { o.units.splice(i, 1); ref(); }) }, '✕');
           list.appendChild(h('div', { style: { display: 'flex', gap: '4px', alignItems: 'center', margin: '3px 0' } }, h('span', { style: { width: '22px', flex: 'none' }, html: MA.icon.svg(ic(UNITS[u.type] ? UNITS[u.type][1] : 'meeple', 'meeple')) }), sel, num, del)); });
         if (!(o.units || []).length) list.appendChild(h('p', { class: 'hint' }, 'No troops yet. Add some below.')); wrap.appendChild(list);
-        wrap.appendChild(UI.buttons([{ label: '+ Add troops', action: () => edit(() => { (o.units = o.units || []).push({ type: 'footmen', count: 100 }); ref(); }) }, { label: '×2', title: 'Double every unit', action: () => edit(() => { o.units.forEach((u) => (u.count *= 2)); ref(); }) }, { label: '½', title: 'Halve every unit', action: () => edit(() => { o.units.forEach((u) => (u.count = Math.max(1, Math.round(u.count / 2)))); ref(); }) }]));
+        wrap.appendChild(UI.buttons([{ label: '+ Add troops', action: () => troops(() => { (o.units = o.units || []).push({ type: 'footmen', count: 100 }); ref(); }) }, { label: '×2', title: 'Double every unit', action: () => troops(() => { o.units.forEach((u) => (u.count *= 2)); ref(); }) }, { label: '½', title: 'Halve every unit', action: () => troops(() => { o.units.forEach((u) => (u.count = Math.max(1, Math.round(u.count / 2)))); ref(); }) }]));
         // commanders
         wrap.appendChild(h('div', { class: 'form-h' }, 'Commanders & notable NPCs'));
         const cl = h('div'); (o.commanders || []).forEach((c, i) => {
@@ -179,6 +197,6 @@
       wrap.appendChild(UI.buttons([isDock ? { label: 'Point out to sea', action: () => edit(() => { o.angle = waterAngle(ed.world, o.x, o.y); ref(); }) } : { label: 'Line up with the road', action: () => edit(() => { const c = crossings({ lines: ed.world.lines, markers: ed.world.markers.filter((m) => m !== o) }).sort((a, b) => Math.hypot(a.x - o.x, a.y - o.y) - Math.hypot(b.x - o.x, b.y - o.y))[0]; if (c && Math.hypot(c.x - o.x, c.y - o.y) < 4) { o.x = c.x; o.y = c.y; o.angle = c.angle; } else MA.dom.toast('No road/river crossing nearby.'); ref(); }) }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
       return wrap;
     },
-    crossings, menu,
+    crossings, menu, newArmy,
   };
 })(window.MA);

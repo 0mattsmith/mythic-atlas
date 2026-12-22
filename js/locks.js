@@ -2,11 +2,16 @@
    Position lock ('pos'): the object can be selected and edited but not moved, rotated or resized.
    Selection lock ('sel'): the object cannot be selected; hovering it shows a faint dashed outline with an
    unlock button and an edit (pencil) button at its top-right corner.
-   A lock can come from the object itself, from its custom layer, or from its whole layer group. */
+   A lock can come from the object itself, from its custom layer, or from its whole layer group.
+   Labels are selection-locked unless told otherwise, so they never get in the way of what is under them: o.unlocked frees
+   one label, and layerLocks.labels = '' frees all of them. A label that was just added stays free until it is deselected. */
 'use strict';
 (function (MA) {
   const U = MA.util, G = MA.geom;
   const BTN = 11; // radius of the hover buttons, in screen px
+
+  const LABELS = new Set(['labels', 'label']); // the label group's key on each kind of map
+  const isLabel = (type, o) => type === 'label' || (type === 'obj' && !!o && o.kind === 'label');
 
   const Mixin = {
     // settings that hold layer state for this level
@@ -16,7 +21,13 @@
       if (type === 'obj') return this.layerKeyForObj(o.kind); if (type === 'line') return this.layerKeyForLine(o); if (type === 'poly') return this.layerKeyForPoly(o); return type;
     },
     customOf(o) { if (!o || !o.layer) return null; const s = this.layerState(); return s.customLayers.find((c) => c.id === o.layer) || null; },
-    lockOf(type, o) { if (!o) return null; if (o.lock) return o.lock; const c = this.customOf(o); if (c && c.lock) return c.lock; return this.layerState().layerLocks[this.groupKey(type, o)] || null; },
+    lockOf(type, o) { if (!o) return null; if (o.lock) return o.lock; const c = this.customOf(o); if (c && c.lock) return c.lock; if (isLabel(type, o) && (o.unlocked || this.isFresh(o))) return null; return this.groupLock(this.groupKey(type, o)); },
+    // the lock of a whole layer group; labels start out selection-locked
+    groupLock(key) { const v = this.layerState().layerLocks[key]; return v === undefined && LABELS.has(key) ? 'sel' : v || null; },
+    setGroupLock(key, v) { const l = this.layerState().layerLocks; if (v) l[key] = v; else if (LABELS.has(key)) l[key] = ''; else delete l[key]; },
+    // labels that were just added or pasted can be put in place before their lock takes hold
+    markFresh(ids) { this._fresh = new Set(ids); },
+    isFresh(o) { return !!this._fresh && this._fresh.has(o.id) && ((!!this.sel && this.sel.id === o.id) || (this.multi || []).some((m) => m.id === o.id)); },
     layerShown(type, o) { const c = this.customOf(o); return !c || c.visible !== false; },
     layerAlpha(type, o) { const s = this.layerState(); let a = s.layerAlpha[this.groupKey(type, o)]; a = a == null ? 1 : +a; const c = this.customOf(o); if (c && c.alpha != null) a *= +c.alpha; return a; },
     // used by hit tests: mode 'locked' finds only selection-locked objects
@@ -48,14 +59,14 @@
     trackLockHover(wx, wy, sx, sy, hv) {
       const lh = this.lockHover; this._lockBtnHover = false;
       if (lh) { const o = this.getSel(lh); if (o) { const b = this.lockButtons(lh.type, o); if (Math.hypot(sx - b.unlock[0], sy - b.unlock[1]) < BTN + 3 || Math.hypot(sx - b.edit[0], sy - b.edit[1]) < BTN + 3) { this._lockBtnHover = true; return true; } } }
-      let hit = this.hitTest(wx, wy, 'locked'); if (hit && hv && this.hitRank(hv) <= this.hitRank(hit)) hit = null;
+      let hit = this.hitTest(wx, wy, 'locked'); if (hit && hv && (isLabel(hit.type, this.getSel(hit)) || this.hitRank(hv) <= this.hitRank(hit))) hit = null; // a locked label lets you reach whatever is under it
       const changed = (hit && hit.id) !== (lh && lh.id); this.lockHover = hit; if (changed) this.app.requestOverlay(); return !!hit;
     },
     // pointer down helper: returns true when a lock button was pressed
     lockButtonDown(sx, sy) {
       const lh = this.lockHover; if (!lh) return false; const o = this.getSel(lh); if (!o) { this.lockHover = null; return false; } const b = this.lockButtons(lh.type, o);
       if (Math.hypot(sx - b.unlock[0], sy - b.unlock[1]) < BTN + 3) { MA.Lock.unlock(this, lh.type, o); this.lockHover = null; this.select({ type: lh.type, id: o.id }); return true; }
-      if (Math.hypot(sx - b.edit[0], sy - b.edit[1]) < BTN + 3) { this.lockHover = null; this.select({ type: lh.type, id: o.id }); MA.ui.setTab('props'); MA.dom.toast('Editing a locked object. It stays locked in place.'); return true; }
+      if (Math.hypot(sx - b.edit[0], sy - b.edit[1]) < BTN + 3) { this.lockHover = null; this._fresh = null; this.select({ type: lh.type, id: o.id }); MA.ui.setTab('props'); MA.dom.toast('Editing a locked object. It stays locked in place.'); return true; }
       return false;
     },
     drawLockHover(ctx) {
@@ -72,11 +83,15 @@
   MA.Lock = {
     install(proto) { for (const k in Mixin) if (!proto[k]) proto[k] = Mixin[k]; },
     label(l) { return l === 'pos' ? 'Position locked' : l === 'sel' ? 'Selection locked' : 'Unlocked'; },
-    set(ed, type, o, mode) { ed.checkpoint(); if (mode) o.lock = mode; else delete o.lock; if (!mode && ed.lockOf(type, o)) { const why = ed.customOf(o) && ed.customOf(o).lock ? 'its layer "' + ed.customOf(o).name + '"' : 'its whole layer group'; MA.dom.toast('Still locked by ' + why + '. Unlock it in the Layers tab.'); } if (mode === 'sel' && ed.sel && ed.sel.id === o.id) ed.select(null); ed.app.changed(); MA.ui.refreshPanel(); ed.app.requestRender(); },
-    unlock(ed, type, o) { ed.checkpoint(); delete o.lock; const c = ed.customOf(o); if (c && c.lock) delete o.layer; if (ed.lockOf(type, o)) { const s = ed.layerState(); delete s.layerLocks[ed.groupKey(type, o)]; MA.dom.toast('Unlocked (its layer group was locked, so the whole group is unlocked now).'); } else MA.dom.toast('Unlocked.'); ed.app.changed(); MA.ui.refreshPanel(); ed.app.requestRender(); },
+    isLabel,
+    // the lock shown for one object: its own, or for a label also the one it starts out with
+    own(ed, type, o) { return o.lock || (isLabel(type, o) ? ed.lockOf(type, o) : null); },
+    write(type, o, mode) { if (mode) { o.lock = mode; delete o.unlocked; } else { delete o.lock; if (isLabel(type, o)) o.unlocked = true; } },
+    set(ed, type, o, mode) { ed.checkpoint(); ed._fresh = null; this.write(type, o, mode); if (!mode && ed.lockOf(type, o)) { const why = ed.customOf(o) && ed.customOf(o).lock ? 'its layer "' + ed.customOf(o).name + '"' : 'its whole layer group'; MA.dom.toast('Still locked by ' + why + '. Unlock it in the Layers tab.'); } if (mode === 'sel' && ed.sel && ed.sel.id === o.id) ed.select(null); ed.app.changed(); MA.ui.refreshPanel(); ed.app.requestRender(); },
+    unlock(ed, type, o) { ed.checkpoint(); this.write(type, o, null); const c = ed.customOf(o); if (c && c.lock) delete o.layer; if (ed.lockOf(type, o)) { const s = ed.layerState(); delete s.layerLocks[ed.groupKey(type, o)]; MA.dom.toast('Unlocked (its layer group was locked, so the whole group is unlocked now).'); } else MA.dom.toast('Unlocked.'); ed.app.changed(); MA.ui.refreshPanel(); ed.app.requestRender(); },
     // the lock control shown in the properties panel of any selected object
     controls(ed, type, o) {
-      const { h } = MA.dom; const cur = o.lock || ''; const inherited = !o.lock && ed.lockOf(type, o);
+      const { h } = MA.dom; const cur = this.own(ed, type, o) || ''; const inherited = !cur && ed.lockOf(type, o);
       const row = h('div', { class: 'lock-row' }, h('span', { class: 'lock-ico', html: MA.icon.svg(cur || inherited ? 'padlock' : 'padlock-open') }));
       const seg = h('div', { class: 'seg' }); for (const [v, label, tip] of [['', 'Unlocked', 'Can be selected and moved'], ['pos', 'Lock position', 'Can be selected and edited, but not moved, rotated or resized'], ['sel', 'Lock selection', 'Cannot be selected; hover it to unlock or edit']]) seg.appendChild(h('button', { class: 'seg-b' + (cur === v ? ' on' : ''), title: tip, onclick: () => this.set(ed, type, o, v || null) }, label));
       row.appendChild(seg); const wrap = h('div', { class: 'lock-wrap' }, row); if (inherited) wrap.appendChild(h('div', { class: 'hint' }, (inherited === 'sel' ? 'Selection' : 'Position') + ' locked by its layer.')); return wrap;

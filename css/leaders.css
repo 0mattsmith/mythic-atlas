@@ -1,0 +1,17 @@
+/* Royalty and leaders: lists, the leader panel and the Leaders book */
+.ld-sec { margin: 2px 0 8px; }
+.ld-row { display: flex; align-items: center; gap: 9px; width: 100%; margin: 4px 0; padding: 6px 8px; text-align: left; border: 1px solid #d0b884; border-radius: 4px; background: rgba(255,255,255,.4); color: var(--ink); font-family: var(--serif); cursor: pointer; }
+.ld-row:hover { background: rgba(255,255,255,.75); } .ld-row:focus-visible, .ld-back:focus-visible, .ld-ruler:focus-visible { outline: 2px solid var(--sel); outline-offset: 1px; }
+.ld-row svg { width: 24px; height: 24px; flex: none; fill: #7a1f1f; } .ld-row svg.ld-hid { width: 15px; height: 15px; margin-left: auto; opacity: .6; }
+.ld-row b { display: block; font: 16px/1.15 var(--hand); } .ld-row small { font-size: 13px; color: var(--ink2); } .ld-row.gone { opacity: .6; }
+.ld-add { display: flex; gap: 6px; margin: 6px 0; } .ld-add select, .ld-new > select { flex: 1; min-width: 0; padding: 5px 7px; border: 1px solid #a88a50; border-radius: 4px; background: #fffaf0; font: 14px var(--serif); color: var(--ink); }
+.ld-add .btn { flex: none; width: auto; padding-left: 16px; padding-right: 16px; }
+.ld-back { border: 0; background: none; color: #7a1f1f; font: 15px/1 var(--hand); padding: 4px 0 10px; cursor: pointer; }
+.ld-line { margin: 6px 0; font-size: 14px; color: var(--ink2); }
+.ld-book h3 { font: 700 14px/1.2 var(--title); letter-spacing: .04em; margin: 14px 0 4px; color: #6b4e33; } .ld-book h3:first-child { margin-top: 0; }
+.ld-new { border-top: 1px dotted #a88a50; margin-top: 14px; } .ld-new > select { width: 100%; }
+.ld-courts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; } .ld-court { display: flex; gap: 8px; align-items: flex-start; padding: 8px; border: 1px solid #d0b884; border-radius: 4px; background: rgba(255,255,255,.4); cursor: pointer; }
+.ld-court:has(input:checked) { border-color: #7a1f1f; background: rgba(255,255,255,.8); } .ld-court b { display: block; font: 16px/1.2 var(--hand); } .ld-court small { font-size: 13px; color: var(--ink2); }
+.ld-ruler { border: 0; background: none; padding: 2px 0; font: 14px var(--serif); color: #7a1f1f; text-decoration: underline; cursor: pointer; }
+.ht-leader { display: flex; align-items: center; gap: 6px; margin: 4px 0; } .ht-leader svg { width: 16px; height: 16px; fill: currentColor; }
+.ld-kin { display: flex; align-items: center; gap: 4px; } .ld-kin .ld-row { flex: 1; min-width: 0; } .ld-cut { border: 0; background: none; color: #7a1f1f; padding: 8px; cursor: pointer; opacity: .6; } .ld-cut:hover, .ld-cut:focus-visible { opacity: 1; }

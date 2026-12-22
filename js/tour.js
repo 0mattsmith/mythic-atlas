@@ -5,21 +5,29 @@
   const { h, $ } = MA.dom;
   const k = (s) => `<kbd>${s}</kbd>`;
   const STEPS = [
-    { title: 'Welcome to D&D Map Builder', html: '<p>Build a whole world, found towns on it, then walk into any town and any building to design it in detail. Everything saves as you go.</p><p>This short tour shows where everything is. It takes about a minute.</p>' },
-    { sel: '#topbar .tb-group', title: 'Start a world', html: '<p><b>New</b> makes a random or blank world. The <b>Map Wizard</b> lets you draw your own step by step, and <b>Prebuilt Maps</b> has finished worlds to start from. <b>Worlds</b> lists everything you have made.</p>', place: 'below' },
+    { title: 'Welcome to D&D Map Builder', html: '<p>Build a whole world, found towns on it, then walk into any town and any building to design it in detail. Everything saves as you go.</p><p>This short tour shows where everything is. It takes half a minute.</p>' },
     { sel: '#left', title: 'Your tools', html: '<p>Paint terrain, shape coastlines, draw rivers, roads and borders, and place settlements and markers. Click a tool, then the map. You can also drag settlements and markers straight onto the map.</p><p>' + k('[') + ' ' + k(']') + ' change the brush size.</p>', place: 'right' },
-    { sel: '#stage', title: 'The map', html: '<p>Scroll to zoom and drag empty ground to move around (or hold ' + k('Space') + ' and drag).</p><p><b>Double-click a settlement</b> to open its town, and double-click a building in the town to go inside. ' + k('Esc') + ' takes you back up a level.</p>', place: 'center' },
-    { sel: '#stage', title: 'Right-click anything', html: '<p>Right-click a settlement, building, road or label for everything you can do with it: open it, rename, duplicate, hide it from players, lock it, move it to a layer or delete it.</p><p>Right-click empty ground to found a settlement or add a marker right there.</p>', place: 'center' },
+    { sel: '#stage', title: 'The map', html: '<p>Scroll to zoom and drag empty ground to move around (or hold ' + k('Space') + ' and drag).</p><p><b>Double-click a settlement</b> to open its town, and double-click a building in the town to go inside. ' + k('Esc') + ' takes you back up a level.</p><p><b>Right-click anything</b> for everything you can do with it.</p>', place: 'center' },
     { sel: '#right .ptabs', title: 'Properties, layers and settings', html: '<p><b>Properties</b> shows whatever you selected: names, notes, lore, secrets and appearance.</p><p><b>Layers</b> shows, hides, locks and fades each part of the map, and holds your own layers. <b>Settings</b> has map colours, grid and app preferences.</p>', place: 'left' },
-    { sel: '.searchbox', title: 'Find anything', html: '<p>Press ' + k('Ctrl') + '+' + k('K') + ' to search every place, building, character and tool in the whole world, then jump straight there, even inside another town.</p>', place: 'below' },
-    { sel: '#btn-save', title: 'Your work is safe', html: '<p>The map saves automatically, and a snapshot is kept every few minutes so you can go back. From this menu you can also keep a <b>.dndmap</b> file on your computer up to date, download a backup, or recover a deleted world.</p>', place: 'below' },
-    { sel: '#btn-export', title: 'Share your maps', html: '<p>Export the map you are looking at as a PNG image or a PDF, or the whole world as a project file.</p>', place: 'below' },
-    { sel: '#btn-dm', title: 'DM view and Player view', html: '<p>Hidden places and secrets only show in DM view. Switch to Player view before you share your screen or export a map for your players.</p>', place: 'below' },
-    { sel: '#btn-help', title: "That's it!", html: '<p>Press ' + k('?') + ' any time for help and shortcuts. You can replay this tour from Help or Settings.</p><p>Have fun building your world.</p>', place: 'below' },
+    { sel: '#btn-save', title: 'Your work is safe', html: '<p>The map saves by itself, and older versions are kept so you can go back. This menu also has backups. Use <b>New</b> to start another map and <b>Worlds</b> to switch between them.</p>', place: 'below' },
+    { sel: '#btn-help', title: "That's it!", html: '<p>Press ' + k('Ctrl') + '+' + k('K') + ' to find any place or tool, and ' + k('?') + ' for help. The <b>eye</b> button hides your secrets before you share the screen with players.</p><p>Have fun building your world.</p>', place: 'below' },
   ];
 
   let el = null;
   const Tour = MA.Tour = {
+    // the first screen a new user sees: one question, then straight to work
+    async welcome() {
+      const body = h('div', { class: 'wel' }, h('p', { class: 'wel-lead' }, 'Build a world, found towns on it, then step inside any building. What would you like to start with?'));
+      const WAYS = [
+        ['random', 'perspective-dice-six-faces-random', 'Surprise me', 'A random world with towns, roads and rivers. One is already waiting behind this window.'],
+        ['preset', 'scroll-unfurled', 'A ready-made map', 'Pick a finished world, or a real country.'],
+        ['draw', 'treasure-map', 'Draw my own', 'The Map Wizard takes you from coastline to cities, one step at a time.'],
+        MA.SketchImport && ['paper', 'quill', 'I have a drawing', 'Load a photo or scan and I will turn it into a map.'],
+      ].filter(Boolean);
+      const go = await MA.dom.modal({ title: 'Welcome to D&D Map Builder', body, wide: true, buttons: [{ label: 'Load a saved map…', value: 'load' }, { label: 'Just look around', value: 'random' }],
+        onOpen: (box, close) => { const grid = h('div', { class: 'wel-grid' }); for (const [v, icon, name, text] of WAYS) grid.appendChild(h('button', { type: 'button', class: 'wel-card', 'data-v': v, onclick: () => close(v), html: MA.icon.svg(icon) + `<b>${name}</b><span>${text}</span>` })); body.appendChild(grid); } });
+      if (go === 'preset') MA.Presets.gallery(); else if (go === 'draw') MA.wizard.open(); else if (go === 'paper') MA.app.fromDrawing(); else if (go === 'load') MA.app.importProject(); else this.start(true);
+    },
     start(first) {
       this.stop(); if (MA.Menu) MA.Menu.close(); let i = 0;
       const spot = h('div', { class: 'tour-spot' }); const card = h('div', { class: 'tour-card', role: 'dialog', 'aria-live': 'polite' });

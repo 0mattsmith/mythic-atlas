@@ -9,16 +9,22 @@
   const NPC = (name, role, icon, x, y, desc = '') => ({ id: U.uid('ob'), kind: 'npc', type: icon, x, y, w: 3.4, h: 3.4, rot: 0, name, role, description: desc, notes: '', hidden: false, color: '#2f5f8a' });
   const ITEM = (name, icon, x, y, desc = '', hidden = false) => ({ id: U.uid('ob'), kind: 'item', type: icon, x, y, w: 3, h: 3, rot: 0, name, description: desc, value: '', notes: '', hidden, color: '#b8860b' });
   MA.Interior = {
-    create(b) {
+    // opts.legacy ('species' | 'plain'): the characters as they were picked before npc-rules.js, with or without species.
+    // Only used to recognise characters in older worlds that the app placed and nobody has changed.
+    create(b, opts = {}) {
+      const old = opts.legacy, make = old === 'plain' ? MA.NPCS.makePlain : old ? MA.NPCS.makeOld : MA.NPCS.make, stl = old ? null : MA.LoreRules.settlementOf(b), Rules = MA.NPCRules, extra = [], come = (npc) => { extra.push(npc); o.push(npc); };
       const W = Math.max(20, Math.round(Math.max(b.w, 14) / 5) * 5), H = Math.max(15, Math.round(Math.max(b.h, 12) / 5) * 5);
       const it = { W, H, cur: 0, floors: [], settings: { grid: { type: 'square', size: 5, opacity: 0.22, color: '#2a1f16' }, snap: false, floorStyle: ['stone_house', 'temple', 'fortress', 'barracks', 'guard_tower', 'wizard_tower', 'magic_academy', 'mansion', 'noble_estate', 'gate'].includes(b.type) ? 'stone' : b.type === 'blacksmith' || b.type === 'stables' || b.type === 'mine' ? 'dirt' : 'wood', layers: {} } };
       const r = U.rng(U.hashStr(b.id)); const g = { id: U.uid('fl'), name: 'Ground Floor', objects: [], lines: [], polys: [] }; it.floors.push(g); const o = g.objects; const cx = W / 2, cy = H / 2;
       o.push(F('door', cx, H - 0.6));
-      const owner = b.owner || MA.names.person(r); const t = b.type;
+      let owner = b.owner || MA.names.person(r); if (!old && !b.owner) owner = MA.Characters.owner(owner, b); const t = b.type; const keeper = MA.Characters.ofName(owner).people, room = [keeper];
       if (t === 'tavern' || t === 'inn') {
         o.push(F('bar', cx, 3.5), F('barrel', 3, 2), F('barrel', 5.6, 2), F('fireplace', W - 3.5, cy, -Math.PI / 2), F('stairs_up', 3, H - 7));
         for (let i = 0; i < Math.max(2, Math.floor((W - 10) / 9)); i++) for (let j = 0; j < Math.max(1, Math.floor((H - 12) / 8)); j++) { const tx = 8 + i * 9, ty = 9 + j * 8; if (tx > W - 6 || ty > H - 5) continue; o.push(F(r() < 0.5 ? 'round_table' : 'table', tx, ty), F('chair', tx - 3.2, ty), F('chair', tx + 3.2, ty)); }
-        o.push(NPC(owner, t === 'inn' ? 'Innkeeper' : 'Barkeep', 'meeple', cx + 2, 1.8), NPC('Travelling Bard', 'Entertainer', 'woman-elf-face', W - 6, H - 5), NPC('Hooded Stranger', 'Mysterious patron', 'hooded-figure', W - 4, 4, 'Watches the door. Knows more than they say.'));
+        o.push(NPC(owner, t === 'inn' ? 'Innkeeper' : 'Barkeep', 'meeple', cx + 2, 1.8));
+        if (old) come(NPC('Travelling Bard', 'Entertainer', 'woman-elf-face', W - 6, H - 5));
+        else if (Rules.allowed('tavern', 'jester-hat', 'Bard', b)) { const p = MA.LoreRules.pickPeople(r, stl, room); room.push(p); come(make('jester-hat', W - 6, H - 5, r, 'Bard', p)); }
+        if (old) come(NPC('Hooded Stranger', 'Mysterious patron', 'hooded-figure', W - 4, 4, 'Watches the door. Knows more than they say.'));
         o.push(ITEM('Cellar Key', 'key', cx - 4, 3.5, 'Kept behind the bar.'));
         const up = { id: U.uid('fl'), name: 'Upper Floor (Rooms)', objects: [F('stairs_down', 3, H - 7)], lines: [], polys: [] }; const rooms = Math.max(2, Math.floor(W / 10));
         for (let i = 0; i < rooms; i++) { const rx = i * W / rooms; up.lines.push({ id: U.uid('ln'), kind: 'iwall', points: [[rx, 0], [rx, H * 0.55]], width: 0.8, closed: false, name: '' }); up.objects.push(F('bed', rx + 2.6, 4.5), F('chest', rx + W / rooms - 2.5, 2)); }
@@ -33,12 +39,15 @@
       else if (t === 'mansion' || t === 'noble_estate') { o.push(F('rug', cx, cy), F('table', cx, cy), F('chair', cx - 4, cy), F('chair', cx + 4, cy), F('fireplace', cx, 1.5), F('bookshelf', 1.2, cy, Math.PI / 2), F('statue', W - 3, 3), F('plant', W - 3, H - 4), F('stairs_up', 3, H - 7)); o.push(NPC(owner, 'Owner', 'old-king', cx, cy - 4), NPC('Butler', 'Servant', 'meeple', cx + 6, H - 4)); it.floors.push({ id: U.uid('fl'), name: 'Upper Floor', objects: [F('double_bed', cx, 5), F('wardrobe', 3, 2), F('chest', cx, 9), F('desk', W - 4, 4), F('stairs_down', 3, H - 7), ITEM('Locked Strongbox', 'open-treasure-chest', cx + 5, 9, 'Contains family deeds and 300 gp.', true)], lines: [], polys: [] }); }
       else if (t === 'mine') { o.push(F('crate', 3, 3), F('barrel', 6, 3), F('workbench', cx, 3)); o.push(NPC(owner, 'Mine foreman', 'dwarf-face', cx, cy)); o.push(ITEM('Ore Vein', 'minerals', W - 4, H - 4, 'Rich silver ore.')); }
       else { // homes and anything else
-        o.push(F('bed', 3, 4.5), F('table', cx + 2, cy), F('chair', cx - 1.5, cy), F('chair', cx + 5.5, cy), F('fireplace', W - 3.5, 2.5), F('chest', 3, 9.5)); if (W > 24) o.push(F('bed', 7, 4.5)); const res = MA.NPCS.make(MA.NPCS.pickIcon(r), cx, cy + 4, r); res.name = owner; res.role = 'Resident'; o.push(res);
+        o.push(F('bed', 3, 4.5), F('table', cx + 2, cy), F('chair', cx - 1.5, cy), F('chair', cx + 5.5, cy), F('fireplace', W - 3.5, 2.5), F('chest', 3, 9.5)); if (W > 24) o.push(F('bed', 7, 4.5)); const who = old ? { icon: MA.NPCS.pickIcon(r) } : Rules.pick(r, 'home', b, { people: keeper, stl }); if (who) { const res = make(who.icon, cx, cy + 4, r, who.role, who.people); res.name = owner; res.role = 'Resident'; come(res); }
       }
-      // a few extra patrons with their own looks, personalities and secrets
-      if (t === 'tavern' || t === 'inn') { const n = 2 + r.int(0, 2); for (let i = 0; i < n; i++) { const tb = o.filter((f) => f.type === 'table' || f.type === 'round_table')[i]; if (!tb) break; o.push(MA.NPCS.make(MA.NPCS.pickIcon(r, ['folk', 'peoples', 'arms', 'shady']), tb.x, tb.y + 2.6, r)); } }
-      else if (['general_store', 'trading_post', 'market', 'temple'].includes(t) && r() < 0.7) o.push(MA.NPCS.make(MA.NPCS.pickIcon(r, t === 'temple' ? ['folk', 'nobles'] : ['folk', 'peoples']), cx + 3, H - 5, r));
+      // a few visitors who fit the place (npc-rules.js), with their own looks, personalities and secrets
+      const visit = (place, was, x, y) => { const who = old ? { icon: MA.NPCS.pickIcon(r, was) } : Rules.pick(r, place, b, { taken: o.map((q) => q.role), present: room, stl }); if (who) { if (who.people) room.push(who.people); come(make(who.icon, x, y, r, who.role, who.people)); } };
+      if (t === 'tavern' || t === 'inn') { const n = 2 + r.int(0, 2); for (let i = 0; i < n; i++) { const tb = o.filter((f) => f.type === 'table' || f.type === 'round_table')[i]; if (!tb) break; visit('tavern', ['folk', 'peoples', 'arms', 'shady'], tb.x, tb.y + 2.6); } }
+      else if (['general_store', 'trading_post', 'market', 'temple'].includes(t) && r() < 0.7) visit(t === 'temple' ? 'temple' : 'shop', t === 'temple' ? ['folk', 'nobles'] : ['folk', 'peoples'], cx + 3, H - 5);
       for (const f of it.floors) for (const ob of f.objects) { ob.x = U.clamp(ob.x, ob.w / 2 + 0.6, W - ob.w / 2 - 0.6); ob.y = U.clamp(ob.y, ob.h / 2 + 0.6, H - ob.h / 2 - 0.6); }
+      // the people who run the place: a people and a portrait to match their name. Helpers get a name of their own
+      if (!old) { for (const f of it.floors) for (const n of f.objects) if (n.kind === 'npc' && !extra.includes(n)) { if (n.name === 'Apprentice' || n.name === 'Butler') n.name = MA.Characters.name(r, MA.LoreRules.pickPeople(r, stl, room), r() < 0.5 ? 0 : 1); extra.push(MA.Characters.keeper(n, r)); } extra.forEach(Rules.stamp); }
       return it;
     },
   };

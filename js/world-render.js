@@ -21,6 +21,8 @@
     theme(w) { const base = MA.THEMES[w.settings.theme] || MA.THEMES.parchment; const t = Object.assign({}, base, { terrain: Object.assign({}, base.terrain) }); const c = w.settings.colors || {}; for (const k in c) { if (k in t.terrain) t.terrain[k] = c[k]; else if (k in t) t[k] = c[k]; } return t; },
   };
 
+  const BAND = 32; // cells painted at a time: a big map in strips needs far less memory and is quicker
+
   class WorldRenderer {
     constructor(world, opts) { this.opts = opts || {}; this.setWorld(world); }
     setWorld(world) {
@@ -38,6 +40,8 @@
       this.dirty = null; this.applyTheme(); this.renderAll();
     }
     lat(g, x, y) { const u = x / g.sp + 1, v = y / g.sp + 1; let x0 = Math.floor(u), y0 = Math.floor(v); const fx = u - x0, fy = v - y0; if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x0 > g.gw - 2) x0 = g.gw - 2; if (y0 > g.gh - 2) y0 = g.gh - 2; const i = y0 * g.gw + x0, a = g.a; const top = a[i] + (a[i + 1] - a[i]) * fx, bot = a[i + g.gw] + (a[i + g.gw + 1] - a[i + g.gw]) * fx; return top + (bot - top) * fy; }
+    // the lattice position of every pixel along one axis, worked out once per region: the same sums as lat(), without the repeats
+    latAxis(g, n, p0, size, count) { const I = new Int32Array(n), F = new Float64Array(n); for (let i = 0; i < n; i++) { const u = U.clamp((p0 + i + 0.5) / this.S - 0.5, 0, size - 1) / g.sp + 1; let k = Math.floor(u); F[i] = u - k; if (k < 0) k = 0; if (k > count - 2) k = count - 2; I[i] = k; } return { I, F }; }
     applyTheme() {
       this.theme = MA.World.theme(this.world);
       this.tcol = MA.TERRAIN.map((t) => U.hexToRgb(this.theme.terrain[t.key]));
@@ -57,11 +61,34 @@
     // pad: cells around the change whose pixels can change (7 when the coastline moved: ripples and ink; 3 otherwise)
     markDirty(x0, y0, x1, y1, pad = 7) { const d = this.dirty; if (!d) this.dirty = [x0, y0, x1, y1, pad]; else { d[0] = Math.min(d[0], x0); d[1] = Math.min(d[1], y0); d[2] = Math.max(d[2], x1); d[3] = Math.max(d[3], y1); d[4] = Math.max(d[4], pad); } }
     flush() { if (!this.dirty) return false; const [x0, y0, x1, y1, pad] = this.dirty; this.dirty = null; if (pad >= 7) this.computeDist(x0 - 8, y0 - 8, x1 + 8, y1 + 8); this.renderRegion(x0 - pad, y0 - pad, x1 + pad + 1, y1 + pad + 1); return true; }
-    renderAll() { this.dirty = null; this.computeDist(); this.renderRegion(0, 0, this.W, this.H); }
+    renderAll() { this.dirty = null; this.computeDist(); if (this.opts.live) this.startPass(); else this.renderRegion(0, 0, this.W, this.H); }
+    // ---------- painting a whole map without freezing the app ----------
+    // The editor's map (opts.live) shows a soft preview straight away, then sharpens piece by piece, starting with the part on
+    // screen. opts.live = { current(renderer), centre(), painted(rect), done() }. finish() completes it at once, for exports.
+    startPass() {
+      if (!this.sheet) this.preview(); this.stopPass(); const n = Math.max(8, Math.round(320 / this.S)), todo = []; const [mx, my] = this.opts.live.centre() || [this.W / 2, this.H / 2];
+      for (let y = 0; y < this.H; y += n) for (let x = 0; x < this.W; x += n) todo.push({ x0: x, y0: y, x1: Math.min(this.W, x + n), y1: Math.min(this.H, y + n), d: Math.hypot(x + n / 2 - mx, y + n / 2 - my) });
+      this.pass = { todo: todo.sort((a, b) => b.d - a.d), rect: null, shown: performance.now(), timer: setTimeout(() => this.stepPass(), 0) };
+    }
+    stopPass() { if (this.pass) clearTimeout(this.pass.timer); this.pass = null; }
+    paintTile(t) { this.renderBase(t.x0, t.y0, t.x1, t.y1); this.renderSymbols(t.x0, t.y0, t.x1, t.y1); this.composite(t.x0, t.y0, t.x1, t.y1); }
+    stepPass() {
+      const p = this.pass, live = this.opts.live; if (!p) return; if (!live.current(this)) { this.stopPass(); return; }
+      const t0 = performance.now(); do { const t = p.todo.pop(); this.paintTile(t); const r = p.rect; p.rect = r ? [Math.min(r[0], t.x0), Math.min(r[1], t.y0), Math.max(r[2], t.x1), Math.max(r[3], t.y1)] : [t.x0, t.y0, t.x1, t.y1]; } while (p.todo.length && performance.now() - t0 < 20);
+      const last = !p.todo.length; if (last || performance.now() - p.shown > 150) { live.painted(p.rect); p.rect = null; p.shown = performance.now(); }
+      if (last) { this.pass = null; live.done(); } else p.timer = setTimeout(() => this.stepPass(), 0);
+    }
+    finish() { const p = this.pass; if (!p) return this; this.stopPass(); for (const t of p.todo) this.paintTile(t); this.opts.live.painted(null); this.opts.live.done(); return this; }
+    // the whole map at low resolution, without symbols, stretched over the full-size sheets
+    preview() {
+      const s = U.clamp(Math.floor(Math.sqrt(1.2e6 / (this.W * this.H))), 1, 4); const c = document.createElement('canvas'); c.width = this.W * s; c.height = this.H * s;
+      const P = Object.create(this); P.S = s; P.bctx = c.getContext('2d'); for (let y = 0; y < this.H; y += BAND) P.renderBase(0, y, this.W, Math.min(this.H, y + BAND));
+      this.bctx.imageSmoothingQuality = 'medium'; this.bctx.drawImage(c, 0, 0, this.PW, this.PH); this.composite(0, 0, this.W, this.H);
+    }
     renderRegion(cx0, cy0, cx1, cy1) {
       cx0 = U.clamp(Math.floor(cx0), 0, this.W); cy0 = U.clamp(Math.floor(cy0), 0, this.H); cx1 = U.clamp(Math.ceil(cx1), 0, this.W); cy1 = U.clamp(Math.ceil(cy1), 0, this.H);
       if (cx1 <= cx0 || cy1 <= cy0) return;
-      this.renderBase(cx0, cy0, cx1, cy1); this.renderSymbols(cx0, cy0, cx1, cy1); this.composite(cx0, cy0, cx1, cy1);
+      for (let y = cy0; y < cy1; y += BAND) this.renderBase(cx0, y, cx1, Math.min(cy1, y + BAND)); this.renderSymbols(cx0, cy0, cx1, cy1); this.composite(cx0, cy0, cx1, cy1);
     }
     // pre-composited sheet (terrain + symbols + vignette) and half / quarter mip levels, so a frame
     // draws one image of a sensible size instead of two full-resolution ones plus a gradient.
@@ -82,7 +109,10 @@
       const { W, H, S, world } = this; const E = world.elev, T = world.terrain, D = this.dist;
       const px0 = cx0 * S, py0 = cy0 * S, px1 = cx1 * S, py1 = cy1 * S; const mg = this.wWalls ? Math.ceil(0.24 * S) + 3 : 2; const rw = px1 - px0 + 2 * mg, rh = py1 - py0 + 2 * mg; // margin around the region: walled shores look further for land
       const V = new Float32Array(rw * rh), TT = new Uint8Array(rw * rh), WAT = new Uint8Array(rw * rh);
-      const nA = this.nA, nB = this.nB, nC = this.nC;
+      const nA = this.nA, nB = this.nB, nC = this.nC, nD = this.nD, aA = nA.a, aB = nB.a, aC = nC.a, aD = nD.a, gA = nA.gw, gB = nB.gw, gD = nD.gw; // nB and nC share one lattice layout
+      const ax = (g) => this.latAxis(g, rw, px0 - mg, W, g.gw), ay = (g) => this.latAxis(g, rh, py0 - mg, H, g.gh);
+      const { I: iAx, F: fAx } = ax(nA), { I: iAy, F: fAy } = ay(nA), { I: iBx, F: fBx } = ax(nB), { I: iBy, F: fBy } = ay(nB), { I: iDx, F: fDx } = ax(nD), { I: iDy, F: fDy } = ay(nD);
+      const lerp2 = (a, i, gw, fx, fy) => { const top = a[i] + (a[i + 1] - a[i]) * fx, bot = a[i + gw] + (a[i + gw + 1] - a[i + gw]) * fx; return top + (bot - top) * fy; };
       for (let j = 0; j < rh; j++) {
         const py = py0 - mg + j; const wv = (py + 0.5) / S - 0.5;
         let y0 = Math.floor(wv); let fy = wv - y0; if (y0 < 0) { y0 = 0; fy = 0; } if (y0 >= H - 1) { y0 = H - 2; fy = wv >= H - 1 ? 1 : fy; }
@@ -92,16 +122,18 @@
           const k = y0 * W + x0; const e00 = E[k], e10 = E[k + 1], e01 = E[k + W], e11 = E[k + W + 1];
           const t = e00 + (e10 - e00) * fx, b = e01 + (e11 - e01) * fx; let e = t + (b - t) * fy;
           const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1);
-          e += this.lat(nA, cu, cv) * 4.5; if (this.fine && e > -14 && e < 14) e += this.fineN(cu, cv);
+          e += lerp2(aA, iAy[j] * gA + iAx[i], gA, fAx[i], fAy[j]) * 4.5; if (this.fine && e > -14 && e < 14) e += this.fineN(cu, cv);
           const idx = j * rw + i; V[idx] = e;
-          let tx = cu + this.lat(nB, cu, cv) * 0.7, ty = cv + this.lat(nC, cu, cv) * 0.7; if (this.fine) { tx += this.fineN(cu + 31.7, cv) * 0.11; ty += this.fineN(cu, cv + 17.3) * 0.11; } tx = Math.round(tx); ty = Math.round(ty);
+          const kB = iBy[j] * gB + iBx[i]; let tx = cu + lerp2(aB, kB, gB, fBx[i], fBy[j]) * 0.7, ty = cv + lerp2(aC, kB, gB, fBx[i], fBy[j]) * 0.7; if (this.fine) { tx += this.fineN(cu + 31.7, cv) * 0.11; ty += this.fineN(cu, cv + 17.3) * 0.11; } tx = Math.round(tx); ty = Math.round(ty);
           tx = tx < 0 ? 0 : tx >= W ? W - 1 : tx; ty = ty < 0 ? 0 : ty >= H ? H - 1 : ty;
           const tt = T[ty * W + tx]; TT[idx] = tt; WAT[idx] = (e <= 0 || tt === LAKE) ? 1 : 0;
         }
       }
+      if (this.finePass) this.finePass(px0 - mg, py0 - mg, rw, rh, V, TT, WAT); // brush work finer than a cell (js/water-fine.js)
       const img = this.bctx.createImageData(px1 - px0, py1 - py0); const P = img.data;
       const tcol = this.tcol, sh = this.cShallow, dp = this.cDeep, rp = this.cRipple, ink = this.cInk;
       const lw = 0.55 / S + 0.02; const rings = [1.05, 1.75, 2.6, 3.7]; const ringA = [0.75, 0.55, 0.38, 0.22];
+      const sE = this._sE = this.shadeElev ? this.shadeElev(cx0, cy0, cx1, cy1) : E;
       const WT = this.wt, WM = this.wMask, WI = this.wInfo || []; const w1 = Math.max(1, Math.round(0.17 * S)), w2 = w1 + Math.max(1, Math.round(0.05 * S));
       const CL = MA.T.cliffs, FARM = MA.T.farmland, BEACH = MA.T.beach;
       for (let py = py0; py < py1; py++) {
@@ -111,13 +143,13 @@
           let r, g, b; const u = (px + 0.5) / S - 0.5;
           if (water) {
             // one kind of water: colour from its depth (js/water.js), then ripple lines by distance to the shore
-            const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1); const x0 = Math.min(Math.floor(cu), W - 2), y0 = Math.min(Math.floor(cv), H - 2); const fx = cu - x0, fy = cv - y0; const k = y0 * W + x0; const nl = this.lat(nA, cu, cv);
+            const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1); const x0 = Math.min(Math.floor(cu), W - 2), y0 = Math.min(Math.floor(cv), H - 2); const fx = cu - x0, fy = cv - y0; const k = y0 * W + x0; const nl = lerp2(aA, iAy[j] * gA + iAx[i], gA, fAx[i], fAy[j]);
             let dpth; if (WT) { const t0 = WT[k] + (WT[k + 1] - WT[k]) * fx, t1 = WT[k + W] + (WT[k + W + 1] - WT[k + W]) * fx; dpth = U.clamp((t0 + (t1 - t0) * fy) * (1 - nl * 0.1), 0, 1); } else dpth = tt === LAKE && e > 0 ? 0.3 : U.clamp(-e / 55, 0, 1);
             r = sh[0] + (dp[0] - sh[0]) * dpth; g = sh[1] + (dp[1] - sh[1]) * dpth; b = sh[2] + (dp[2] - sh[2]) * dpth;
             let bi = null; if (WM) { const n0 = fx < 0.5 ? 0 : 1, m0 = fy < 0.5 ? 0 : W; bi = WI[WM[k + n0 + m0] || WM[k + (1 - n0) + m0] || WM[k + n0 + (W - m0)] || WM[k + (1 - n0) + (W - m0)]]; }
             if (bi && bi.tint) { const c = bi.tint, q = 1 - dpth * 0.45; r += (c[0] - r) * q; g += (c[1] - g) * q; b += (c[2] - b) * q; }
             const d0 = D[k] + (D[k + 1] - D[k]) * fx, d1 = D[k + W] + (D[k + W + 1] - D[k + W]) * fx; const d = d0 + (d1 - d0) * fy + nl * 0.12;
-            if (d < 4.4) for (let q = 0; q < 4; q++) { const dd = Math.abs(d - rings[q]); if (dd < lw) { const a = ringA[q] * (1 - dd / lw) * 0.9; r += (rp[0] - r) * a; g += (rp[1] - g) * a; b += (rp[2] - b) * a; } }
+            if (d < 4.4) { const gx = (D[k + 1] - D[k]) * (1 - fy) + (D[k + W + 1] - D[k + W]) * fy, gy = (D[k + W] - D[k]) * (1 - fx) + (D[k + W + 1] - D[k + 1]) * fx, gl = Math.sqrt(gx * gx + gy * gy), keep = U.clamp((gl - 0.22) / 0.3, 0, 1); /* in the middle of a small lake the distance hardly changes, and a line there would spread into a patch */ if (keep) for (let q = 0; q < 4; q++) { const dd = Math.abs(d - rings[q]) / Math.min(1, gl); if (dd < lw) { const a = ringA[q] * (1 - dd / lw) * 0.9 * keep; r += (rp[0] - r) * a; g += (rp[1] - g) * a; b += (rp[2] - b) * a; } } }
             // a walled shore: a band of dressed stone, brick or timber with an ink line on the water side
             if (bi && bi.wall && d < 1.6) { let hit = 0; for (const [q, v] of [[w1, 1], [w2, 2]]) { const dg = Math.round(q * 0.7); if (!WAT[idx - q] || !WAT[idx + q] || !WAT[idx - rw * q] || !WAT[idx + rw * q] || !WAT[idx - dg - rw * dg] || !WAT[idx + dg - rw * dg] || !WAT[idx - dg + rw * dg] || !WAT[idx + dg + rw * dg]) { hit = v; break; } } if (hit) { const c = hit === 1 ? bi.wall : ink; r = c[0]; g = c[1]; b = c[2]; } }
             // shoreline darkening on water side
@@ -127,7 +159,7 @@
             if (tt === FARM) { const fxk = Math.floor(u / 2.3 + 0.37 * Math.floor(wv / 1.7)), fyk = Math.floor(wv / 1.7); const hv = U.hash2(fxk, fyk, 7); const m = 0.88 + hv * 0.2; r *= m; g *= m * (hv > 0.7 ? 1.04 : 1); b *= m * (hv < 0.3 ? 0.9 : 1); const ex = (u / 2.3 + 0.37 * fyk) % 1, ey = (wv / 1.7) % 1; if (ex < 0.05 || ey < 0.06) { r *= 0.78; g *= 0.82; b *= 0.72; } }
             // hillshade
             const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1); const x0 = Math.min(Math.floor(cu), W - 2), y0 = Math.min(Math.floor(cv), H - 2); const fx = cu - x0, fy = cv - y0; const k = y0 * W + x0;
-            let gx, gy; if (this.fine) { const g = this.smoothGrad(x0, y0, fx, fy); gx = g[0]; gy = g[1]; } else { gx = (E[k + 1] - E[k]) * (1 - fy) + (E[k + W + 1] - E[k + W]) * fy; gy = (E[k + W] - E[k]) * (1 - fx) + (E[k + W + 1] - E[k + 1]) * fx; }
+            let gx, gy; if (this.fine) { const g = this.smoothGrad(x0, y0, fx, fy); gx = g[0]; gy = g[1]; } else { gx = (sE[k + 1] - sE[k]) * (1 - fy) + (sE[k + W + 1] - sE[k + W]) * fy; gy = (sE[k + W] - sE[k]) * (1 - fx) + (sE[k + W + 1] - sE[k + 1]) * fx; }
             const shd = U.clamp(-(gx + gy) * 0.006, -0.12, 0.12); r *= 1 + shd; g *= 1 + shd; b *= 1 + shd;
             if (tt === BEACH || tt === MA.T.desert) { if (U.hash2(px, py, 3) > 0.93) { r *= 0.82; g *= 0.8; b *= 0.75; } }
             // coast ink line
@@ -138,7 +170,7 @@
             else if (tt === CL) { const n2 = WAT[idx - 2] | WAT[idx + 2] | WAT[idx - rw * 2] | WAT[idx + rw * 2]; if (n2) { r = ink[0]; g = ink[1]; b = ink[2]; } }
           }
           // paper grain + stains
-          const gr = 1 + (U.hash2(px, py, 11) - 0.5) * 0.07 + this.lat(this.nD, U.clamp(u, 0, W - 1), U.clamp(wv, 0, H - 1)) * 0.045;
+          const gr = 1 + (U.hash2(px, py, 11) - 0.5) * 0.07 + lerp2(aD, iDy[j] * gD + iDx[i], gD, fDx[i], fDy[j]) * 0.045;
           const o = ((py - py0) * (px1 - px0) + (px - px0)) * 4; P[o] = r * gr; P[o + 1] = g * gr; P[o + 2] = b * gr; P[o + 3] = 255;
         }
       }
@@ -154,7 +186,7 @@
       for (let cy = Math.max(0, cy0 - M); cy < Math.min(H, cy1 + M); cy++) {
         const glyphs = [];
         for (let cx = Math.max(0, cx0 - M); cx < Math.min(W, cx1 + M); cx++) {
-          const i = cy * W + cx; if (E[i] <= 2) continue; const t = T[i]; if (t === LAKE) continue;
+          const i = cy * W + cx; if (this.fineTrees) this.fineTrees(cx, cy, th, glyphs); if (E[i] <= 2) continue; const t = T[i]; if (t === LAKE) continue;
           const h = (k) => U.hash2(cx, cy, k + world.seed % 1000);
           const key = TK[t];
           // avoid drawing big glyphs right on the coastline
@@ -180,7 +212,7 @@
           }
         }
         glyphs.sort((a, b) => a.y - b.y);
-        for (const g of glyphs) this.glyph(ctx, g, ink, th);
+        for (const g of glyphs) { if (this.fineOk && !this.fineOk(g)) continue; this.glyph(ctx, g, ink, th); }
       }
       ctx.restore();
     }

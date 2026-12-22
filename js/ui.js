@@ -4,17 +4,41 @@
   const U = MA.util, { h, $, $$ } = MA.dom;
   const UI = MA.ui = {};
   const collapsed = JSON.parse(localStorage.getItem('ma:collapsed') || '{}');
+  const toolOrder = JSON.parse(localStorage.getItem('ma:toolOrder') || '{}'); // section titles in the user's own order, per editor
   UI.tab = 'props';
 
   // ---------- left toolbar ----------
+  // the user's order first; a section that is new since then stays after the one it normally follows
+  const inOrder = (secs, mode) => {
+    const mine = toolOrder[mode]; if (!mine) return secs; const out = mine.map((t) => secs.find((q) => q.title === t)).filter(Boolean);
+    secs.forEach((q, i) => { if (!out.includes(q)) out.splice(i ? out.indexOf(secs[i - 1]) + 1 : 0, 0, q); }); return out;
+  };
+  const foldSec = (s, on) => { s.classList.toggle('collapsed', on); s.firstChild.setAttribute('aria-expanded', String(!on)); };
+  let dragSec = null; // the section being dragged to a new place
   UI.buildToolbar = () => {
     const app = MA.app, ed = app.ed; const root = $('#tools'); root.innerHTML = '';
-    const filter = h('input', { type: 'search', class: 'tool-filter', placeholder: 'Find a tool…', oninput: (e) => { const q = e.target.value.toLowerCase(); $$('.tool-btn', root).forEach((b) => { b.style.display = !q || b.dataset.label.toLowerCase().includes(q) ? '' : 'none'; }); $$('.tool-sec', root).forEach((s) => { if (q) s.classList.remove('collapsed'); else if (collapsed[app.mode + s.dataset.title]) s.classList.add('collapsed'); }); } });
+    const secs = () => $$('.tool-sec', root), isShut = (s) => (collapsed[app.mode + s.dataset.title] != null ? collapsed[app.mode + s.dataset.title] : s.dataset.shut === '1');
+    const saveFolds = () => localStorage.setItem('ma:collapsed', JSON.stringify(collapsed));
+    const search = () => { const q = filter.value.trim().toLowerCase(); $$('.tool-btn', root).forEach((b) => { b.style.display = !q || b.dataset.label.toLowerCase().includes(q) ? '' : 'none'; }); secs().forEach((s) => { foldSec(s, !q && isShut(s)); s.style.display = !q || $$('.tool-btn', s).some((b) => b.style.display !== 'none') ? '' : 'none'; }); };
+    const filter = h('input', { type: 'search', class: 'tool-filter', placeholder: 'Find a tool…', oninput: search });
+    const foldAll = (on) => { secs().forEach((s) => { collapsed[app.mode + s.dataset.title] = on; }); saveFolds(); filter.value = ''; search(); };
+    const reset = h('button', { type: 'button', class: 'tool-all tool-reset' + (toolOrder[app.mode] ? '' : ' hidden'), title: 'Put the sections back in their usual order', 'aria-label': 'Put the sections back in their usual order', onclick: () => { delete toolOrder[app.mode]; localStorage.setItem('ma:toolOrder', JSON.stringify(toolOrder)); UI.buildToolbar(); } }, '↺');
+    const saveOrder = () => { toolOrder[app.mode] = secs().map((s) => s.dataset.title); localStorage.setItem('ma:toolOrder', JSON.stringify(toolOrder)); reset.classList.remove('hidden'); };
     root.appendChild(filter);
-    for (const sec of ed.toolSections()) {
+    root.appendChild(h('div', { class: 'tool-alls' }, h('button', { type: 'button', class: 'tool-all', title: 'Open every section', onclick: () => foldAll(false) }, 'Expand all'), h('button', { type: 'button', class: 'tool-all', title: 'Close every section', onclick: () => foldAll(true) }, 'Collapse all'), reset));
+    for (const sec of inOrder(ed.toolSections(), app.mode)) {
       const key = app.mode + sec.title; const isCol = collapsed[key] != null ? collapsed[key] : (sec.title !== 'Tools' && !/Water|Terrain|Coast|Settlement|Residential|Commercial|Characters|Furniture/.test(sec.title));
       const body = h('div', { class: 'tool-grid' });
-      const s = h('div', { class: 'tool-sec' + (isCol ? ' collapsed' : ''), 'data-title': sec.title }, h('div', { class: 'tool-sec-title', onclick: () => { s.classList.toggle('collapsed'); collapsed[key] = s.classList.contains('collapsed'); localStorage.setItem('ma:collapsed', JSON.stringify(collapsed)); } }, h('span', { class: 'chev' }, '▸'), sec.title), body);
+      const fold = () => { const on = !s.classList.contains('collapsed'); foldSec(s, on); collapsed[key] = on; saveFolds(); };
+      const title = h('div', { class: 'tool-sec-title', role: 'button', tabindex: '0', draggable: 'true', 'aria-expanded': String(!isCol), title: 'Click to open or close. Drag to move this section (or Alt + ↑ / ↓).', onclick: fold,
+        onkeydown: (e) => { const up = e.key === 'ArrowUp'; if (e.key === 'Enter' || e.key === ' ') fold(); else if (e.altKey && (up || e.key === 'ArrowDown')) { const o = up ? s.previousElementSibling : s.nextElementSibling; if (o && o.classList.contains('tool-sec')) { if (up) o.before(s); else o.after(s); saveOrder(); title.focus(); } } else return; e.preventDefault(); e.stopPropagation(); },
+        ondragstart: (e) => { dragSec = s; e.dataTransfer.setData('text/x-ma-section', sec.title); e.dataTransfer.effectAllowed = 'move'; s.classList.add('dragging'); },
+        ondragend: () => { dragSec = null; s.classList.remove('dragging'); secs().forEach((q) => q.classList.remove('drop-before', 'drop-after')); } }, h('span', { class: 'chev' }, '▸'), sec.title);
+      const half = (e) => { const r = s.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; };
+      const s = h('div', { class: 'tool-sec' + (isCol ? ' collapsed' : ''), 'data-title': sec.title, 'data-shut': isCol ? '1' : '0',
+        ondragover: (e) => { if (!dragSec || dragSec === s) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; const b = half(e); s.classList.toggle('drop-before', b); s.classList.toggle('drop-after', !b); },
+        ondragleave: (e) => { if (!s.contains(e.relatedTarget)) s.classList.remove('drop-before', 'drop-after'); },
+        ondrop: (e) => { if (!dragSec || dragSec === s) return; e.preventDefault(); if (half(e)) s.before(dragSec); else s.after(dragSec); saveOrder(); } }, title, body);
       for (const it of sec.items) {
         const b = h('button', { class: 'tool-btn' + (ed.tool === it.id ? ' active' : ''), 'data-tool': it.id, 'data-label': it.label, title: it.label + ' — ' + (it.hint || ''), draggable: it.draggable ? 'true' : null,
           onclick: () => { app.setTool(it.id); },
@@ -110,10 +134,11 @@
         wrap.appendChild(UI.buttons([o.kind === 'river' ? { label: 'Reverse flow', action: () => { ed.checkpoint(); o.points = o.points.slice().reverse(); app.changed(); } } : null, { label: 'Reset colour', action: () => { ed.checkpoint(); o.color = ''; app.changed(); } }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
       } else {
         wrap.appendChild(toolInfo(ed));
-        if (ed.isBrush()) { const flds = [{ label: 'Brush size', type: 'range', min: 0.5, max: 40, step: 0.5, fmt: (v) => +v < 1 ? '1 cell' : String(v), get: () => ed.brush, set: (_, v) => { ed.brush = v; }, noHistory: true }];
+        if (ed.isBrush()) { const flds = [{ label: 'Brush size', type: 'range', min: 0, max: 100, step: 0.5, fmt: (v) => { const R = MA.Water.MIN_BRUSH * Math.pow(40 / MA.Water.MIN_BRUSH, v / 100); return (R < 1 ? (R * 2).toFixed(2) : R < 10 ? (R * 2).toFixed(1) : Math.round(R * 2)) + ' squares wide'; }, get: () => Math.log(ed.brush / MA.Water.MIN_BRUSH) / Math.log(40 / MA.Water.MIN_BRUSH) * 100, set: (_, v) => { ed.brush = MA.Water.MIN_BRUSH * Math.pow(40 / MA.Water.MIN_BRUSH, v / 100); }, noHistory: true }];
+          if (ed.fineBrush && ed.fineBrush() && MA.Water) flds.push({ label: 'Edge', type: 'range', min: 0, max: 1, step: 0.05, fmt: (v) => (v < 0.05 ? 'smooth' : v < 0.3 ? 'slightly rough' : v < 0.6 ? 'uneven' : v < 0.85 ? 'rough' : 'very rough'), get: () => MA.Water.tool.edge, set: (_, v) => { MA.Water.tool.edge = v; }, noHistory: true });
           if (/raise|lower|smooth|roughen/.test(ed.tool)) flds.push({ label: 'Strength', type: 'range', min: 1, max: 10, get: () => ed.strength, set: (_, v) => { ed.strength = v; }, noHistory: true });
           if (ed.tool.startsWith('terrain:')) flds.push({ label: 'Terrain brushes may create new land over water', type: 'checkbox', get: () => ed.createLand, set: (_, v) => { ed.createLand = v; }, noHistory: true });
-          wrap.appendChild(UI.form({}, flds, () => app.requestRender())); wrap.appendChild(h('p', { class: 'hint' }, 'Tip: [ and ] change brush size. The smallest size paints one map cell at a time, for fine detail. The smallest size paints one map cell at a time, for fine detail. Hold Space or use the middle mouse button to pan while painting.')); }
+          wrap.appendChild(UI.form({}, flds, () => app.requestRender())); wrap.appendChild(h('p', { class: 'hint' }, 'Tip: [ and ] change brush size. The smallest sizes paint inside a single map square, so zoom in for fine detail. Hold Space or use the middle mouse button to pan while painting.')); }
         if (ed.tool === 'label') wrap.appendChild(UI.form({}, [{ label: 'Label style', type: 'select', opts: [['region', 'Kingdom / region'], ['water', 'Sea / water'], ['place', 'Place name']], get: () => ed.labelStyle, set: (_, v) => { ed.labelStyle = v; }, noHistory: true }]));
         wrap.appendChild(h('div', { class: 'form-h' }, 'This World'));
         wrap.appendChild(UI.form(w, [{ k: 'name', label: 'World name', noHistory: true }], () => UI.updateBreadcrumb()));

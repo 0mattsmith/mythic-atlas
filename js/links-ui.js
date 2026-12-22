@@ -26,45 +26,48 @@
     else if (P.key === 'gravel') stroke(ctx, pts, 'rgba(90,75,50,0.3)', P.w * 0.7, [P.w * 0.05, P.w * 0.27]);
     else if (P.key === 'dirt') for (const s of [-1, 1]) stroke(ctx, offset(pts, s * P.w * 0.2), 'rgba(90,58,28,0.35)', Math.max(0.5 / z, P.w * 0.07), [P.w * 1.6, P.w * 0.5]);
   };
-  const styled = (ln) => isRoad(ln) && !!(ln.style || ln.link);
+  const styled = (ln) => isRoad(ln) && !!(ln.style || ln.link); const Net = MA.RoadNet;
+  // every visible road, as js/road-net.js wants them
+  const roadSpec = (ed, ln, z, th) => {
+    const pts = D.smoothPts(ln.points), sel = !!(ed.sel && ed.sel.id === ln.id); const w = ed.world;
+    const beats = ln.cross ? Object.keys(ln.cross).filter((k) => ln.cross[k].main === ln.id) : []; for (const k in ln.cross || {}) { const m = ln.cross[k].main; if (m && m !== ln.id) { const o = Links.lineById(w, m); if (o) (S0.beaten[ln.id] = S0.beaten[ln.id] || []).push(m); } }
+    if (!styled(ln)) { const wd = (MA.WORLD_LINES[ln.kind] || MA.WORLD_LINES.road).width * (ln.width || 1), col = ln.color || th.road, lw = Math.max(wd * 0.7, 1.1 / z); return { id: ln.id, ln, pts, sel, beats, rank: 0.5, w: Math.max(wd, 1.6 / z), e: 0, fill: col, edge: col, under: (ctx, p) => stroke(ctx, p, U.rgba(th.paper, 0.6), Math.max(wd * 1.8, 2.5 / z), null, 'round'), thin: (ctx, p) => stroke(ctx, p, col, lw, ln.kind === 'trail' ? [wd * 0.3, wd * 1.4] : [wd * 2.2, wd * 1.1], 'round'), stub: ln.kind === 'trail' ? 0 : lw }; }
+    const P = paint(ln, z), thin = P.key === 'path' || P.key === 'track'; return { id: ln.id, ln, pts, sel, beats, rank: styleOf(ln).rank, w: P.w, e: Math.max(0.8 / z, P.w * 0.1), fill: P.fill, edge: P.edge, thin: thin ? (ctx, p) => body(ctx, p, P, z) : null, detail: thin ? null : (ctx, p) => detail(ctx, p, P, z) };
+  };
+  const S0 = { beaten: {}, nets: new Map() };
+  // the network is worked out again only when a road changes; colours, widths and the selection are refreshed on every draw
+  const netFor = (key, sig, specs, apart) => { let c = S0.nets.get(key); if (!c || c.sig !== sig) { c = { sig, net: Net.build(specs, apart) }; S0.nets.set(key, c); } else { const by = new Map(specs.map((q) => [q.id, q])); for (const r of c.net.roads) { const q = by.get(r.id); if (q) { const { pts, ...rest } = q; Object.assign(r, rest); } } } return c.net; };
+  // roads are drawn together, once, when the first of them comes up; roads on layers of different strength are separate networks
+  const byAlpha = (ed, list) => { const m = new Map(); for (const l of list) { const a = ed.layerAlpha('line', l); (m.get(a) || m.set(a, []).get(a)).push(l); } return m; };
+  const worldRoads = (ed) => ed.world.lines.filter((l) => isRoad(l) && l.points.length > 1 && ed.lineVisible(l) && ed.layerShown('line', l));
+  const drawWorldRoads = (ctx, ed, list, first, th, z) => {
+    const w = ed.world, base = ctx.globalAlpha / (ed.layerAlpha('line', first) || 1); S0.beaten = {};
+    const apart = (a, b) => { const x = Links.getCross(a.ln, b.ln); return !!x && x.mode === 'bridge'; };
+    for (const [a, L] of byAlpha(ed, list)) { const specs = L.map((l) => roadSpec(ed, l, z, th)); for (const q of specs) for (const m of S0.beaten[q.id] || []) { const o = specs.find((k) => k.id === m); if (o) o.beats.push(q.id); }
+      const sig = [Links.roadSig(w), Math.round(Math.log2(z) * 2), L.map((l) => l.id + (l.style || '') + (l.cross ? Object.entries(l.cross).map(([k, c]) => k + c.mode + (c.main || '')).join() : '')).join()].join('|');
+      ctx.save(); ctx.globalAlpha = base * a; Net.draw(ctx, netFor('w' + a, sig, specs, apart), z); ctx.restore(); }
+  };
   wrap(WE, 'drawLine', function (base, ctx, ln, th, z) {
-    if (!isRoad(ln) || !styled(ln)) base(ctx, ln, th, z);
-    else {
-      const pts = D.smoothPts(ln.points), P = paint(ln, z), sel = this.sel && this.sel.id === ln.id; ctx.save(); ctx.lineJoin = 'round';
-      if (sel) stroke(ctx, pts, 'rgba(212,160,23,0.55)', P.w + 9 / z, null, 'round'); body(ctx, pts, P, z);
-      if (sel) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#a07000'; ctx.lineWidth = 1.5 / z; for (const p of ln.points) { ctx.beginPath(); ctx.arc(p[0], p[1], 4 / z, 0, 7); ctx.fill(); ctx.stroke(); } }
-      if (ln.name && z > 3 && D.textPath) D.textPath(ctx, ln.name, pts, { size: 12 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo, offset: P.w * 0.5 + 7 / z, spacing: 0.04 });
-      ctx.restore();
-    }
-    // junctions go on once the last road is down, so they sit on top of every road
-    if (isRoad(ln) && lastRoad(this) === ln) { try { drawJunctions(ctx, this, z); } catch (e) { console.error(e); } }
+    if (!isRoad(ln)) return base(ctx, ln, th, z); const list = worldRoads(this); if (!list.length) return;
+    if (list[0] === ln) { try { drawWorldRoads(ctx, this, list, ln, th, z); } catch (e) { console.error(e); } }
+    const pts = D.smoothPts(ln.points), w = styled(ln) ? paint(ln, z).w : Links.widthOf(ln); ctx.save();
+    if (this.sel && this.sel.id === ln.id) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#a07000'; ctx.lineWidth = 1.5 / z; for (const p of ln.points) { ctx.beginPath(); ctx.arc(p[0], p[1], 4 / z, 0, 7); ctx.fill(); ctx.stroke(); } }
+    if (ln.name && z > 3 && D.textPath) D.textPath(ctx, ln.name, pts, { size: 12 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo, offset: w * 0.5 + 7 / z, spacing: 0.04 });
+    ctx.restore();
+    // bridges go on once the last road is down, so they sit on top of every road
+    if (list[list.length - 1] === ln) { try { drawOverpasses(ctx, this, z); } catch (e) { console.error(e); } }
   });
   // a boathouse pin sits out of the way while the settlement's own icon covers it, and only names itself close up
   wrap(WE, '_drawMarker', function (base, ctx, m, th, z, exporting) { if (m.type !== 'boathouse' || !m.linkOf || (this.sel && this.sel.id === m.id)) return base(ctx, m, th, z, exporting); if (this.world.settlements.some((s) => Math.hypot(s.x - m.x, s.y - m.y) * z < this.stlSize(s) * 0.5 + 22)) return; return base(ctx, z < 40 ? Object.assign({}, m, { name: '' }) : m, th, z, exporting); });
-  const lastRoad = (ed) => { const L = ed.world.lines; for (let i = L.length - 1; i >= 0; i--) if (isRoad(L[i]) && ed.lineVisible(L[i]) && ed.layerShown('line', L[i])) return L[i]; return null; };
   const plainPaint = (ln, z, th) => { const w = Math.max(Links.widthOf(ln) * 1.1, 1.6 / z); return { key: 'plain', fill: ln.color || th.road, edge: U.shade(ln.color || th.road, -0.35), w }; };
-  const drawJunctions = (ctx, ed, z) => {
-    const w = ed.world; const th = ed.renderer.theme; const sel = ed.sel && ed.sel.id;
+  Links.pen = { paint, plainPaint, stroke, offset, body, detail, styled }; // for js/crossings.js
+  const drawOverpasses = (ctx, ed, z) => {
+    const w = ed.world, th = ed.renderer.theme;
     for (const c of Links.crossings(w)) {
-      const x = Links.getCross(c.a, c.b); if (!x) continue; if (![c.a, c.b].every((l) => ed.lineVisible(l) && ed.layerShown('line', l)) || sel === c.a.id || sel === c.b.id && false) { if (!(sel === c.a.id || sel === c.b.id)) continue; }
+      const x = Links.getCross(c.a, c.b); if (!x || x.mode !== 'bridge' || ![c.a, c.b].every((l) => ed.lineVisible(l) && ed.layerShown('line', l))) continue;
       const side = (ln) => { const R = ln === c.a ? c.A : c.B; return { pts: R.pts, cum: R.cum, s: ln === c.a ? c.sa : c.sb, P: styled(ln) ? paint(ln, z) : plainPaint(ln, z, th) }; };
-      if (x.mode === 'bridge') { const top = Links.topOf(w, c.a, c.b); overpass(ctx, side(top), side(top === c.a ? c.b : c.a), z, x.style || 'stone'); }
-      else { const main = Links.mainOf(w, c.a, c.b); junction(ctx, side(main), side(main === c.a ? c.b : c.a), z, x.sign); } }
+      const top = Links.topOf(w, c.a, c.b); overpass(ctx, side(top), side(top === c.a ? c.b : c.a), z, x.style || 'stone'); }
   };
-  const soft = (t) => { t = U.clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-  // two roads knitted together: the main road runs through unbroken and the smaller one opens out into it, its surface blending into the main road's
-  const junction = (ctx, M, N, z) => {
-    const mw = M.P.w, nw = N.P.w, e = Math.max(0.8 / z, mw * 0.08); ctx.save(); ctx.lineJoin = 'round'; const reach = mw / 2 + nw * 2.2; const LN = N.cum[N.cum.length - 1];
-    const trackM = M.P.key === 'path' || M.P.key === 'track';
-    const mp = slice(M.pts, M.cum, M.s - mw / 2 - nw * 1.4, M.s + mw / 2 + nw * 1.4); if (!trackM) { stroke(ctx, mp, M.P.edge, mw + e * 2); stroke(ctx, mp, M.P.fill, mw); }
-    for (const dir of [-1, 1]) {
-      const room = dir > 0 ? LN - N.s : N.s; if (room < mw * 0.5 + nw * 0.3) continue; const R = Math.min(reach, room); const l = [], r = []; const n = 14; let p0, p1;
-      for (let i = 0; i <= n; i++) { const d = mw * 0.2 + (R - mw * 0.2) * i / n; const q = at(N.pts, N.cum, N.s + dir * d); const hw = nw / 2 * (1 + 1.3 * Math.pow(1 - U.clamp((d - mw / 2) / (R - mw / 2 || 1), 0, 1), 2.2)); const nx = -Math.sin(q[2]), ny = Math.cos(q[2]); l.push([q[0] + nx * hw, q[1] + ny * hw, d]); r.push([q[0] - nx * hw, q[1] - ny * hw, d]); if (!i) p0 = q; p1 = q; }
-      const g = ctx.createLinearGradient(p0[0], p0[1], p1[0], p1[1]); const faint = N.P.key === 'path' || N.P.key === 'track'; g.addColorStop(0, M.P.fill); g.addColorStop(U.clamp((mw * 0.3) / (R - mw * 0.2 || 1), 0, 0.5), M.P.fill); g.addColorStop(1, faint ? U.rgba(hex(N.P.fill), 0) : N.P.fill);
-      if (!faint) for (const s of [l, r]) stroke(ctx, s.filter((p) => p[2] > mw / 2 - e), N.P.edge, e * 2); ctx.beginPath(); l.concat(r.slice().reverse()).forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); ctx.fillStyle = g; ctx.fill(); }
-    if (M.P.key !== 'plain' && !trackM) detail(ctx, mp, M.P, z); ctx.restore();
-  };
-  const hex = (c) => (/^#/.test(c) ? c : '#8a5f38');
   // one road carried over another
   const overpass = (ctx, top, low, z, style) => {
     const tw = Math.max(top.P.w * 1.3, 5 / z), lw = low.P.w; ctx.save(); ctx.lineJoin = 'round'; const half = lw / 2 + tw * 1.15; const stone = style !== 'wood';
@@ -75,25 +78,38 @@
     ctx.restore();
   };
 
-  // ---------------------------------------------------------------- the link tool: click one settlement, then another
+  // ---------------------------------------------------------------- the link tool: click where it starts, then where it ends. Either can be a settlement or any spot on the map
   const S = Links.ui = { from: null };
   const linkType = (ed) => (ed && ed.kind === 'world' && ed.tool.startsWith('link:') && TYPES[ed.tool.slice(5)] ? ed.tool.slice(5) : null);
-  Links.start = (type, stl) => { const a = app(); if (a.mode !== 'world') return; a.setTool('link:' + type); S.from = stl ? stl.id : null; hint(); a.requestOverlay(); };
+  Links.start = (type, stl) => { const a = app(); if (a.mode !== 'world') return; a.setTool('link:' + type); S.from = !stl ? null : stl.p ? { p: stl.p } : { id: stl.id }; hint(); a.requestOverlay(); };
   const stop = () => { S.from = null; app().setTool('select'); hint(); };
-  const hint = () => { let e = $('#linkhint'); const st = $('#stage'); if (!e && st) { e = h('div', { id: 'linkhint', class: 'hidden', role: 'status' }); st.appendChild(e); } if (!e) return; const a = app(), t = a && a.ed && linkType(a.ed); e.classList.toggle('hidden', !t); if (!t) return; const s = S.from && Links.stlById(a.world, S.from); e.textContent = s ? `Now click the settlement to link ${s.name} to with ${TYPES[t].hint}. Esc cancels.` : `Click the settlement where ${TYPES[t].hint} should start. Esc cancels.`; };
-  wrap(WE, 'toolSections', function (base) { const sec = base(); const i = sec.findIndex((s) => /Rivers, Roads/.test(s.title)); sec.splice(i < 0 ? sec.length : i, 0, { title: 'Link Settlements', items: Object.entries(TYPES).map(([k, t]) => ({ id: 'link:' + k, label: t.name, icon: t.icon, hint: `Click one settlement, then another, to join them with ${t.hint}. Its settings then open on the right.` })) }); return sec; });
-  wrap(WE, 'setTool', function (base, t) { if (!String(t).startsWith('link:')) S.from = null; const r = base(t); setTimeout(hint, 0); return r; });
+  const isStart = (s) => !!(s && S.from && S.from.id === s.id); const startOf = (w) => (!S.from ? null : S.from.p ? { free: true, p: S.from.p, x: S.from.p[0], y: S.from.p[1], name: 'here' } : Links.stlById(w, S.from.id) || null);
+  // a spot for one end of a route: it takes hold of a road (or, for water, a river) that is already there
+  const spotFor = (ed, type, x, y) => { const water = TYPES[type].kind === 'river'; const L = ed.world.lines.filter((l) => l.points.length > 1 && ed.lineVisible(l) && (water ? l.kind === 'river' : isRoad(l))).map((l) => ({ id: l.id, w: Links.widthOf(l), pts: Links.curve(l) })); const q = Net.snap(x, y, L, 10 / ed.view.cam.z); return q ? q.p : [x, y]; };
+  const hint = () => { let e = $('#linkhint'); const st = $('#stage'); if (!e && st) { e = h('div', { id: 'linkhint', class: 'hidden', role: 'status' }); st.appendChild(e); } if (!e) return; const a = app(), t = a && a.ed && linkType(a.ed); e.classList.toggle('hidden', !t && !S.pick); if (!t && !S.pick) return; if (S.pick) { const ln = Links.lineById(a.world, S.pick.id); e.textContent = `Click the settlement to link ${ln ? Links.nameOf(a.world, ln) : 'this'} to. Esc cancels.`; return; } const s = startOf(a.world); e.textContent = s ? `Now click where ${s.free ? TYPES[t].hint : TYPES[t].hint + ' from ' + s.name} should end: a settlement, or anywhere on the map. Esc cancels.` : `Click where ${TYPES[t].hint} should start: a settlement, or anywhere on the map. Esc cancels.`; };
+  wrap(WE, 'toolSections', function (base) { const sec = base(); const i = sec.findIndex((s) => /Rivers, Roads/.test(s.title)); sec.splice(i < 0 ? sec.length : i, 0, { title: 'Links & Routes', items: Object.entries(TYPES).map(([k, t]) => ({ id: 'link:' + k, label: t.name, icon: t.icon, hint: `Click where it starts, then where it ends, to build ${t.hint}. Each end can be a settlement or anywhere on the map. Its settings then open on the right.` })) }); return sec; });
+  wrap(WE, 'setTool', function (base, t) { if (!String(t).startsWith('link:')) S.from = null; S.pick = null; const r = base(t); setTimeout(hint, 0); return r; });
   // (a link ends in the middle of a town, so with a link selected a click there still means the town)
   wrap(WE, 'pointerDown', function (base, e, wx, wy, sx, sy) {
-    const type = linkType(this); if (!type) { const o = this.tool === 'select' && this.sel && this.sel.type === 'line' && this.getSel(); if (o && o.link && !e.shiftKey && this.stlAt(wx, wy)) this.select(null); return base(e, wx, wy, sx, sy); } this.downAt = [sx, sy]; this.moved = false; const s = this.stlAt(wx, wy);
-    if (!s) { this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam } }; return; }
-    const from = S.from && Links.stlById(this.world, S.from); if (!from) { S.from = s.id; hint(); this.app.requestOverlay(); return; } if (from === s) { S.from = null; hint(); this.app.requestOverlay(); return; }
-    this.checkpoint(); const ln = Links.create(this.world, from, s, type); stop(); if (!ln) return; this.app.changed(); this.select({ type: 'line', id: ln.id }); UI.setTab('props');
-    const wet = !Links.isWater(ln) && ln.points.filter((p) => Links.wet(this.world, p[0], p[1])).length; MA.dom.toast(`${from.name} and ${s.name} are linked by ${TYPES[type].hint}.` + (wet > 2 ? ' Part of it runs over open water: try a less direct route, or a different side to arrive from.' : ' Change how it looks and runs on the right.'), wet > 2 ? 'warn' : undefined);
-    askCrossings(this, Links.crossings(this.world).filter((c) => c.a === ln || c.b === ln), ln);
+    if (S.pick) { const s = this.stlAt(wx, wy), p = S.pick, ln = Links.lineById(this.world, p.id); this.downAt = [sx, sy]; this.moved = false; if (!s || !ln) { this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam } }; return; } S.pick = null; S.hover = null; hint(); attach(this, ln, p.e, s); return; }
+    const type = linkType(this); if (!type) { const o = this.tool === 'select' && this.sel && this.sel.type === 'line' && this.getSel(); this._lkAuto = o && o.link && !Links.isManual(o) ? o.id : null; if (o && o.link && !e.shiftKey && this.stlAt(wx, wy)) this.select(null); return base(e, wx, wy, sx, sy); }
+    this.downAt = [sx, sy]; this.moved = false; const s = this.stlAt(wx, wy); if (!s) { this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam }, spot: type }; return; } // a click without dragging sets the spot (pointerUp)
+    if (isStart(s)) { S.from = null; hint(); this.app.requestOverlay(); return; } endAt(this, type, s);
   });
-  wrap(WE, 'keyDown', function (base, e) { if (e.key === 'Escape' && linkType(this)) { if (S.from) { S.from = null; hint(); this.app.requestOverlay(); } else stop(); return true; } return base(e); });
-  wrap(WE, 'pointerMove', function (base, e, wx, wy, sx, sy) { const r = base(e, wx, wy, sx, sy); if (linkType(this) && !this.drag) { const s = this.stlAt(wx, wy); this.app.canvas.style.cursor = s ? 'pointer' : 'crosshair'; if (S.hover !== (s && s.id) || S.from) { S.hover = s && s.id; this.app.requestOverlay(); } } return r; });
+  // one end of a new route has been chosen
+  const endAt = (ed, type, q) => {
+    const w = ed.world, from = startOf(w); if (!from) { S.from = q.p ? { p: q.p } : { id: q.id }; hint(); ed.app.requestOverlay(); return; }
+    ed.checkpoint(); const ln = Links.create(w, from, q, type); if (!ln) return; stop(); ed.app.changed(); ed.select({ type: 'line', id: ln.id }); UI.setTab('props');
+    const wet = !Links.isWater(ln) && ln.points.filter((p) => Links.wet(w, p[0], p[1])).length; const a = Links.endOf(w, ln.link, 'a'), b = Links.endOf(w, ln.link, 'b'); const said = a.free || b.free ? `${TYPES[type].name} built${a.free && b.free ? '' : (a.free ? ' to ' : ' from ') + (a.free ? b : a).name}.` : `${a.name} and ${b.name} are linked by ${TYPES[type].hint}.`;
+    const mouth = Links.isWater(ln) && (ln.link.flow === 'ba' ? a : b), end = ln.points[ln.points.length - 1]; if (mouth && mouth.free && Math.hypot(end[0] - mouth.x, end[1] - mouth.y) > 1.5 && !Links.wet(w, end[0], end[1])) { MA.dom.toast(`${said} It joins the river it met on the way.`); return; }
+    if (mouth && mouth.free && MA.Water && Links.mouth(w, ln).how === 'open') { MA.dom.toast(`${said} It stops in open country: under Where it ends on the right, you can give it a pool or a lake.`); return; }
+    MA.dom.toast(said + (wet > 2 ? ' Part of it runs over open water: try a less direct route' + (a.free && b.free ? '.' : ', or a different side to arrive from.') : ' Change how it looks and runs on the right.'), wet > 2 ? 'warn' : undefined);
+    const own = (c) => [a, b].some((k) => k.free && Math.hypot(k.x - c.x, k.y - c.y) < 0.8); askCrossings(ed, Links.crossings(w).filter((c) => (c.a === ln || c.b === ln) && !own(c)), ln);
+  };
+  // an existing road or river gets one end tied to a settlement
+  const attach = (ed, ln, e, s) => { const w = ed.world; ed.checkpoint(); const got = Links.attach(w, ln, e, s); if (!got) { MA.dom.toast(`${Links.nameOf(w, ln)} is already linked to ${s.name}.`); return; } const t = Links.townOf(w, s); if (t) { for (const k of ['removedWorldRoads', 'removedWorldRivers']) t[k] = (t[k] || []).filter((q) => q !== ln.id); Links.syncTown(w, s, t); } ed.app.changed(); ed.select({ type: 'line', id: ln.id }); UI.setTab('props'); MA.dom.toast(`Linked to ${s.name}. Choose how it arrives on the right.`); };
+  wrap(WE, 'keyDown', function (base, e) { if (e.key === 'Escape' && S.pick) { S.pick = null; S.hover = null; hint(); this.app.requestOverlay(); return true; } if (e.key === 'Escape' && linkType(this)) { if (S.from) { S.from = null; hint(); this.app.requestOverlay(); } else stop(); return true; } return base(e); });
+  wrap(WE, 'pointerMove', function (base, e, wx, wy, sx, sy) { const r = base(e, wx, wy, sx, sy); if ((linkType(this) || S.pick) && !this.drag) { const s = this.stlAt(wx, wy); this.app.canvas.style.cursor = s ? 'pointer' : 'crosshair'; if (S.hover !== (s && s.id) || S.from) { S.hover = s && s.id; this.app.requestOverlay(); } } return r; });
   // for each road the new link meets: a neat junction, or a bridge
   const askCrossings = (ed, list, ln) => {
     const c = list.shift(); if (!c) return; const other = c.a === ln ? c.b : c.a, w = ed.world, main = Links.mainOf(w, c.a, c.b), minor = main === c.a ? c.b : c.a; const [sx, sy] = ed.view.w2s(c.x, c.y); const go = (f) => () => { ed.checkpoint(); f(); app().changed(); UI.refreshPanel(); askCrossings(ed, list, ln); };
@@ -104,52 +120,101 @@
     { label: `Bridge over ${short(w, main)}`, icon: 'stone-bridge', action: go(() => Links.setCross(c.a, c.b, 'bridge', { top: minor.id, style: 'stone' })) },
   ];
   const short = (w, ln) => (ln.name ? ln.name : 'the ' + (styled(ln) ? styleOf(ln).name : MA.WORLD_LINES[ln.kind].name).toLowerCase());
-  const crossAt = (ed, wx, wy, open) => { const z = ed.view.cam.z; return Links.crossings(ed.world).find((c) => (!open || !Links.getCross(c.a, c.b)) && Math.hypot(c.x - wx, c.y - wy) < Math.max(9 / z, 0.3)); };
+  // only a true crossing, where both roads carry on, leaves anything to decide; a road that ends on another simply joins it
+  const undecided = (w, c) => !Links.getCross(c.a, c.b) && [[c.A, c.sa], [c.B, c.sb]].every(([R, s]) => s > 0.6 && s < R.cum[R.cum.length - 1] - 0.6);
+  const crossAt = (ed, wx, wy, open) => { const z = ed.view.cam.z; return Links.crossings(ed.world).find((c) => (!open || undecided(ed.world, c)) && Math.hypot(c.x - wx, c.y - wy) < Math.max(9 / z, 0.3)); };
   // clicking an undecided crossing of two hand-drawn roads offers the same choice; right-click offers it on any
   wrap(WX, 'crossingClick', function (base, ed, wx, wy, sx, sy) { if (base(ed, wx, wy, sx, sy)) return true; if (!ed.layers.roads || ed.view.cam.z < 3) return false; const c = crossAt(ed, wx, wy, true); if (!c) return false; const w = ed.world, main = Links.mainOf(w, c.a, c.b); const go = (f) => () => { ed.checkpoint(); f(); app().changed(); UI.refreshPanel(); };
     WX.menu(sx, sy, 'TWO ROADS MEET', crossItems(w, c, main, main === c.a ? c.b : c.a, go)); return true; });
   if (MA.Menu) {
+    const routeMenu = (from) => Object.entries(TYPES).map(([k, t]) => ({ label: t.name, icon: t.icon, action: () => Links.start(k, from(k)) }));
+    wrap(MA.Menu, 'groundItems', function (base, ed, wx, wy) { const items = base(ed, wx, wy); if (ed.kind !== 'world') return items; const inside = wx >= 0 && wy >= 0 && wx <= ed.world.W && wy <= ed.world.H; const i = items.findIndex((q) => q.label === 'Add a marker'); items.splice(i < 0 ? 1 : i + 1, 0, { label: 'Create route', icon: 'road', disabled: !inside, tip: 'A road, path, river or stream from here to wherever you click next', sub: routeMenu((k) => ({ p: spotFor(ed, k, wx, wy) })) }); return items; });
     wrap(MA.Menu, 'objectItems', function (base, ed, type, o, locked) {
       const items = base(ed, type, o, locked); if (ed.kind !== 'world') return items; const add = [];
-      if (type === 'settlement') add.push({ label: 'Link to another settlement', icon: 'road', sub: Object.entries(TYPES).map(([k, t]) => ({ label: t.name, icon: t.icon, action: () => Links.start(k, o) })) });
+      if (type === 'settlement') add.push({ label: 'Link to another place', icon: 'road', sub: routeMenu(() => o) });
+      if (type === 'marker') add.push({ label: 'Create route from here', icon: 'road', sub: routeMenu(() => ({ p: [o.x, o.y] })) });
+      if (type === 'line' && o.kind !== 'border' && ed.cursor) { const at0 = ed.cursor.slice(); add.push({ label: 'Create route from here', icon: 'road', sub: routeMenu((k) => ({ p: spotFor(ed, k, at0[0], at0[1]) })) }); }
+      if (type === 'line' && o.kind === 'river' && !o.channelOf && !locked && MA.Water) { const m = Links.mouth(ed.world, o); if (m.how === 'open' || (m.how === 'pool' && m.own)) add.push({ label: 'End it in', icon: 'lily-pads', sub: Object.entries(Links.POOLS).map(([k, v]) => ({ label: v.name, icon: MA.Water.TYPES[v.type].icon, disabled: m.size === k, action: () => setPool(ed, o, k) })).concat(m.how === 'pool' ? [{ label: 'Nothing', action: () => setPool(ed, o, '') }] : []) }); }
       if (type === 'line' && isRoad(o) && ed.cursor) { const c = crossAt(ed, ed.cursor[0], ed.cursor[1]); if (c) { const w = ed.world, main = Links.mainOf(w, c.a, c.b), go = (f) => () => { ed.checkpoint(); f(); app().changed(); UI.refreshPanel(); }; add.push(...crossItems(w, c, main, main === c.a ? c.b : c.a, go)); } }
       const i = items.indexOf('sep'); items.splice(i < 0 ? items.length : i, 0, ...add); return items; });
   }
 
   // ---------------------------------------------------------------- keep links right as things move, arrive or go
   const tidyAfter = (k) => wrap(WE, k, function (base, ...a) { const r = base(...a); tidy(this); return r; });
-  const tidy = (ed) => { try { if (Links.tidy(ed.world)) { if (ed.sel && !ed.getSel()) ed.sel = null; ed.app.changed(); UI.refreshPanel(); } } catch (e) { console.error(e); } };
+  const tidy = (ed) => { try { const moved = Links.tidy(ed.world), box = MA.Water && ed.kind === 'world' ? Links.tidyPools(ed.world) : null; if (box) showPools(ed, box); if (moved || box) { if (ed.sel && !ed.getSel()) ed.sel = null; ed.app.changed(); UI.refreshPanel(); } } catch (e) { console.error(e); } };
   ['deleteSel', 'placeSettlement'].forEach(tidyAfter); if (WE.deleteMulti) tidyAfter('deleteMulti'); if (WE.paste) tidyAfter('paste');
-  wrap(WE, 'pointerUp', function (base, e, wx, wy) { const d = this.drag; const r = base(e, wx, wy); if (d && ((d.kind === 'move' && d.cp) || d.kind === 'gizmo' || d.kind === 'multi' || (d.kind === 'vertex' && d.cp))) { if (d.obj && d.obj.link && (d.kind === 'vertex' || d.kind === 'move')) Links.extras(this.world, d.obj); tidy(this); } return r; });
+  // whatever else changes a river (its settings, its direction, a new link) takes its pool along
+  // js/app.js loads after this file, so wait for the page
+  document.addEventListener('DOMContentLoaded', () => { if (!MA.app || !MA.Water) return; wrap(MA.app, 'changed', function (base, ...a) { const ed = this.worldEd; if (ed && ed.world && !ed.drag && ed.world.lines.some((l) => l.pool)) { try { const box = Links.tidyPools(ed.world); if (box) showPools(ed, box); } catch (e) { console.error(e); } } return base(...a); }); });
+  // making the map bigger or smaller shifts everything on it
+  wrap(WE, 'resize', function (base, nW, nH) { const w = this.world, dx = Math.floor((nW - w.W) / 2), dy = Math.floor((nH - w.H) / 2); for (const ln of w.lines) { const L = ln.link, q = ln.pool; if (L) { for (const k of ['pa', 'pb']) if (L[k]) L[k] = [L[k][0] + dx, L[k][1] + dy]; if (L.at) for (const i of [0, 3]) { L.at[i] += dx; L.at[i + 1] += dy; } if (L.h != null && !Links.isManual(ln)) L.h = Links.fingerprint(ln.points.map((p) => [p[0] + dx, p[1] + dy])); } if (q) { q.at = [q.at[0] + dx, q.at[1] + dy]; q.cells = q.cells.map((c) => [c[0] + dx, c[1] + dy, c[2]]); } } return base(nW, nH); });
+  // roads and rivers follow a settlement while it is being dragged. One undo puts it all back
+  const movers = (ed) => { const d = ed.drag; if (!d) return null; const list = d.kind === 'move' && d.type === 'settlement' ? [d.obj] : (d.kind === 'gizmo' || d.kind === 'multimove') && d.items ? d.items.map((q) => q.o).filter((o) => ed.world.settlements.includes(o)) : []; return list.length ? list : null; };
+  // Planning routes can take a while on a big map. Then the drag only stretches the old ones, and plans properly whenever the pointer rests
+  const follow = (ed, d, last) => { const t = performance.now(); clearTimeout(d.lkLate); const quick = !last && (d.lkCost || 0) > 24; try { Links.follow(ed.world, d.lk, quick); if (Links.joints) Links.joints.live(ed.world, d, last || !quick); } catch (e) { console.error(e); } if (!quick) d.lkCost = performance.now() - t; else d.lkLate = setTimeout(() => { if (ed.drag !== d) return; follow(ed, d, 'rest'); if (MA.Crossings) MA.Crossings.settle(ed.world, true); ed.app.requestRender(); }, 140); };
+  wrap(WE, 'pointerMove', function (base, ...a) { const d = this.drag, m = d && !d.lk && movers(this); if (m) { if (Links.joints) Links.joints.hold(this.world, d); d.lk = Links.hold(this.world, m, new Set((d.items || []).map((q) => q.o.id))); } const r = base(...a); if (d && d.lk && d.cp) follow(this, d); return r; });
+  wrap(WE, 'pointerUp', function (base, ...a) { const d = this.drag; if (d && d.lk && d.cp) { follow(this, d, true); for (const q of d.items || []) if (q.o.link) Links.settled(this.world, q.o, q.orig); } return base(...a); });
+  wrap(WE, 'keyDown', function (base, e) { const ml = String(e.key).startsWith('Arrow') && this.multiList && this.multiList(); const m = ml ? ml.map((q) => q.o).filter((o) => this.world.settlements.includes(o) && !this.posLocked('settlement', o)) : []; if (!m.length) return base(e); const lines = ml.map((q) => q.o).filter((o) => o.points), orig = new Map(lines.map((l) => [l, l.points])), H = Links.hold(this.world, m, new Set(lines.map((l) => l.id))); const r = base(e); Links.follow(this.world, H); for (const l of lines) if (l.link && l.points !== orig.get(l)) Links.settled(this.world, l, orig.get(l)); app().requestRender(); return r; });
+  // Shift + drag an end of a road or river: every point in between is let go, and a new course is planned to wherever the end is.
+  // Letting go of Shift on the way brings the old course back. Dropping it on a settlement links it
+  const planning = (ed, e) => { const d = ed.drag; if (!d || d.kind !== 'vertex' || !e.shiftKey || !d.obj || !ed.world.lines.includes(d.obj) || d.obj.kind === 'border' || d.obj.closed || d.obj.channelOf) return false; if (d.rp) return true; const n = d.obj.points.length; if (n < 2 || (d.vi !== 0 && d.vi !== n - 1)) return false; d.rp = { first: d.vi === 0, vi: d.vi, points: d.obj.points, link: d.obj.link ? JSON.stringify(d.obj.link) : null, style: d.obj.style }; return true; };
+  const replan = (ed, d, last) => { const R = d.rp, t = performance.now(); if (!last && t < (R.next || 0)) return; const w = ed.world, p = [U.clamp(ed.cursor[0], 0.2, w.W - 0.2), U.clamp(ed.cursor[1], 0.2, w.H - 0.2)]; let s = ed.stlAt(p[0], p[1]); const L0 = R.link && JSON.parse(R.link); if (s && L0 && L0[(L0.flow === 'ba') !== R.first ? 'b' : 'a'] === s.id) s = null; S.held = s ? [s.x, s.y] : null; if (Math.hypot(...[0, 1].map((k) => p[k] - R.points[R.first ? R.points.length - 1 : 0][k])) > 0.5) Links.replan(w, d.obj, R, p, s, last); R.on = true; const took = performance.now() - t; R.next = performance.now() + (took > 24 ? took * 2 : 0); };
+  const putBack = (d) => { const R = d.rp; d.obj.points = R.points; if (R.link) d.obj.link = JSON.parse(R.link); else delete d.obj.link; if (R.style === undefined) delete d.obj.style; else d.obj.style = R.style; d.vi = R.vi; d.rp = null; };
+  wrap(WE, 'pointerMove', function (base, e, wx, wy, sx, sy) { const d = this.drag; if (planning(this, e)) { this.cursor = [wx, wy]; if (this.downAt && Math.hypot(sx - this.downAt[0], sy - this.downAt[1]) > 3) this.moved = true; if (!this.moved) return; if (!d.cp) { this.checkpoint(); d.cp = true; } try { replan(this, d); } catch (err) { console.error(err); } MA.setCursor('grabbing'); this.app.requestRender(); return; } if (d && d.rp) putBack(d); return base(e, wx, wy, sx, sy); });
+  wrap(WE, 'pointerUp', function (base, e, wx, wy) { const d = this.drag; if (!d || !d.rp || !d.rp.on) return base(e, wx, wy); const ln = d.obj, w = this.world; this.cursor = [wx, wy]; try { replan(this, d, true); } catch (err) { console.error(err); } S.held = null; this.drag = { kind: 'none' }; const r = base(e, wx, wy); this.drag = null;
+    const s = ln.link && Links.stlById(w, ln.link[(ln.link.flow === 'ba') !== d.rp.first ? 'a' : 'b']), t = s && Links.townOf(w, s); if (t) { for (const k of ['removedWorldRoads', 'removedWorldRivers']) t[k] = (t[k] || []).filter((q) => q !== ln.id); Links.syncTown(w, s, t); }
+    this.app.changed(); tidy(this); UI.refreshPanel(); this.app.requestRender(); MA.setCursor('default'); MA.dom.toast(`Planned a new course${s ? ` to ${s.name}` : ''}. Ctrl+Z brings the old one back.`); return r; });
+  wrap(WE, 'warnRoads', function (base, s) { const all = TR.roadsThrough; TR.roadsThrough = function (w, q, ...x) { return all.call(TR, w, q, ...x).filter((l) => !TR.endsAt(w, q, l.id)); }; try { return base(s); } finally { TR.roadsThrough = all; } }); // roads that end here came along: nothing to warn about
+  // a route still following its settings keeps doing so when only a free end, or the whole of it, is dragged
+  const freeMoved = (w, d) => { const ln = d.obj, L = ln.link; if (d.kind === 'vertex') { const e = ['a', 'b'].find((k) => !L[k] && Links.endPoint(ln, k) === ln.points[d.vi]); if (!e) return false; L['p' + e] = ln.points[d.vi].map((v) => Math.round(v * 100) / 100); Links.retrace(w, ln); return true; } if (d.kind === 'move' && !L.a && !L.b) { for (const e of ['a', 'b']) L['p' + e] = Links.endPoint(ln, e).slice(); L.h = Links.fingerprint(ln.points); L.at = null; return true; } return false; };
+  wrap(WE, 'pointerUp', function (base, e, wx, wy) { const d = this.drag; const r = base(e, wx, wy); if (d && d.spot && !this.moved && linkType(this) === d.spot) { const p = spotFor(this, d.spot, U.clamp(wx, 0, this.world.W), U.clamp(wy, 0, this.world.H)); endAt(this, d.spot, { p }); return r; }
+    if (d && d.cp && d.obj && d.obj.link && this._lkAuto === d.obj.id && freeMoved(this.world, d)) { UI.refreshPanel(); this.app.requestRender(); } if (d && ((d.kind === 'move' && d.cp) || d.kind === 'gizmo' || d.kind === 'multimove' || d.kind === 'multi' || (d.kind === 'vertex' && d.cp))) { if (d.obj && d.obj.link && (d.kind === 'vertex' || d.kind === 'move')) Links.extras(this.world, d.obj); tidy(this); } return r; });
+
+  // a river that ends in a harbour basin beside the middle of a town is drawn on to the settlement's icon, as a road is. This is
+  // only on the picture of the map: the basin itself is where the town plan has it
+  const STUB = new WeakMap(); const stubsOf = (w) => { const out = []; for (const ln of w.lines) { const L = ln.link; if (!L || ln.kind !== 'river' || ln.points.length < 2) continue; for (const e of ['a', 'b']) { const s = L[e] && L['j' + e] === 'centre' && Links.stlById(w, L[e]); if (!s) continue; const P = Links.curve(ln), first = Links.endPoint(ln, e) === ln.points[0], n = P.length, p = first ? P[0] : P[n - 1], q = first ? P[Math.min(n - 1, 3)] : P[Math.max(0, n - 4)]; if (Math.hypot(p[0] - s.x, p[1] - s.y) < 0.02) continue;
+      const share = MA.Water.riverShare(ln, first ? 0 : 1), key = [p[0], p[1], q[0], q[1], s.x, s.y, ln.width, share].join(); let c = STUB.get(ln); if (!c) STUB.set(ln, c = {}); if (!c[e] || c[e].key !== key) c[e] = { key, points: [q.slice(0, 2), p.slice(0, 2), [s.x, s.y]], width: (ln.width || 1) * share }; out.push(Object.assign(c[e].line = c[e].line || {}, ln, { points: c[e].points, width: c[e].width, taper: 1, pool: null })); } } return out; };
+  if (MA.Water && MA.Water.drawRivers) wrap(MA.Water, 'drawRivers', function (base, ctx, ed, th, z, exporting) { const lines = stubsOf(ed.world); if (lines.length) { const W = MA.Water, flows = W.flows, w2 = Object.create(ed.world, { lines: { value: lines } }), e2 = Object.create(ed, { world: { value: w2 } }); W.flows = null; try { base(ctx, e2, th, z, exporting); } catch (e) { console.error(e); } finally { W.flows = flows; } } return base(ctx, ed, th, z, exporting); });
 
   // ---------------------------------------------------------------- side panel: a link, or any road
   const redraw = () => app().requestRender();
   const row = (...k) => h('div', { class: 'lk-row' }, ...k);
   const sel = (opts, val, on, label) => { const s = h('select', { 'aria-label': label || '' }, opts.map((o) => h('option', { value: o[0], selected: o[0] === val }, o[1]))); s.onchange = () => on(s.value); return s; };
   const act = (ed, f) => { ed.checkpoint(); f(); app().changed(); UI.refreshPanel(); };
+  // the lake or pool at the end of a river
+  const showPools = (ed, box) => { if (!box) return; ed.rasterChanged(); ed.renderer.markDirty(box[0], box[1], box[2], box[3]); ed.app.requestRender(); };
+  const setPool = (ed, ln, size) => { const w = ed.world, m = Links.mouth(w, ln); if (m.how === 'pool' && m.size === size) return; ed.checkpoint(); const box = Links.setPool(w, ln, size); if (!box) { UI.refreshPanel(); MA.dom.toast(size ? 'There is no room for that here. Try a smaller one, or drag the end of the river to open ground.' : 'This water has been reshaped by hand, so it stays.', 'warn'); return; } showPools(ed, box); app().changed(); UI.refreshPanel(); };
+  const mouthBox = (ed, ln) => {
+    const w = ed.world, m = Links.mouth(w, ln), box = h('div', { class: 'lk-end' }, h('div', { class: 'form-h' }, 'Where it ends')); const note = (t) => box.appendChild(h('p', { class: 'hint' }, t)); const water = (b) => b.name || 'a ' + MA.Water.TYPES[b.type].name.toLowerCase();
+    const open = (b, label) => box.appendChild(UI.buttons([{ label, icon: 'pencil', action: () => ed.select({ type: 'water', id: b.id }) }]));
+    const src = MA.Water && MA.Water.bodyAt(w, ln.points[0][0], ln.points[0][1]); if (src) note(`It flows out of ${water(src)}.`);
+    if (m.how === 'town') { note(`It runs to ${m.s.name}.`); return box; } if (m.how === 'edge') { note('It runs off the edge of the map.'); return box; } if (m.how === 'river') { note(`It joins ${m.ln.name || 'another river'}.`); return box; } if (m.how === 'water') { note(`It runs into ${water(m.body)}.`); open(m.body, 'Open that water\'s settings'); return box; }
+    if (m.how === 'pool' && !m.own) { note(`It runs into ${water(m.body)}, which you have changed by hand, so it stays as you made it.`); open(m.body, 'Open its settings'); return box; }
+    box.appendChild(h('label', { class: 'fld' }, h('span', {}, 'It ends in'), sel([['', 'Nothing: it just stops']].concat(Object.entries(Links.POOLS).map(([k, v]) => [k, v.name])), m.how === 'pool' ? m.size : '', (v) => setPool(ed, ln, v), 'What the river ends in')));
+    if (m.how === 'pool') { note('It follows the end of the river if you move it.'); open(m.body, 'Name, depth and banks'); } return box;
+  };
   const linePanel = (ed, ln) => {
     const w = ed.world, L = ln.link, water = Links.isWater(ln); const box = h('div', { class: 'lk' });
     const opts = Object.entries(TYPES).filter(([, t]) => L || t.kind !== 'river').map(([k, t]) => [k, t.name]); const plain = !L && !ln.style; if (plain) opts.unshift(['', 'Plain ' + MA.WORLD_LINES[ln.kind].name.toLowerCase()]);
     box.appendChild(h('label', { class: 'fld' }, h('span', {}, 'Type'), sel(opts, plain ? '' : Links.styleKey(ln), (v) => v && act(ed, () => Links.setType(w, ln, v)), 'Type')));
     if (L) {
-      const a = Links.stlById(w, L.a), b = Links.stlById(w, L.b); if (!a || !b) return box; const manual = Links.isManual(ln);
+      const a = Links.endOf(w, L, 'a'), b = Links.endOf(w, L, 'b'); if (!a || !b) return box; const manual = Links.isManual(ln);
       box.appendChild(h('div', { class: 'form-h' }, 'Route'));
-      if (manual) { box.appendChild(h('p', { class: 'hint' }, 'You have reshaped this by hand, so the route settings are resting.')); box.appendChild(UI.buttons([{ label: 'Use the route settings again', icon: 'anticlockwise-rotation', action: () => act(ed, () => Links.retrace(w, ln)) }])); }
+      if (manual) { box.appendChild(h('p', { class: 'hint' }, L.drawn ? 'You drew this by hand, so it keeps its own course.' : 'You have reshaped this by hand, so the route settings are resting.')); box.appendChild(UI.buttons([{ label: L.drawn ? 'Work out a new route instead' : 'Use the route settings again', icon: 'anticlockwise-rotation', action: () => act(ed, () => { delete L.drawn; Links.retrace(w, ln); }) }])); }
       else { const pc = (v) => Math.round(v * 100) + '%';
         box.appendChild(UI.form(L, [
-          { k: 'direct', label: 'How direct', type: 'range', min: 0, max: 1, step: 0.05, fmt: (v) => (+v >= 1 ? 'Dead straight' : +v >= 0.7 ? 'Direct' : +v >= 0.3 ? 'Balanced' : water ? 'Follows low ground' : 'Easiest going') },
+          { k: 'direct', label: 'How direct', type: 'range', min: 0, max: 1, step: 0.05, fmt: (v) => (+v >= 1 ? (water ? 'As straight as the land allows' : 'Dead straight') : +v >= 0.7 ? 'Direct' : +v >= 0.3 ? 'Balanced' : water ? 'Follows low ground' : 'Easiest going') },
           { k: 'wiggle', label: 'How wiggly', type: 'range', min: 0, max: 1, step: 0.05, fmt: pc },
-        ], () => { Links.retrace(w, ln); redraw(); }));
+        ], () => { Links.retrace(w, ln); if (ln.pool) showPools(ed, Links.tidyPools(w)); redraw(); }));
         box.appendChild(UI.buttons([{ label: 'Try another route', icon: 'perspective-dice-six-faces-random', action: () => act(ed, () => { L.seed = (Math.random() * 1e6) | 0; if (!L.wiggle) L.wiggle = 0.25; Links.retrace(w, ln); }) }])); }
-      const re = () => { if (Links.isManual(ln)) Links.extras(w, ln); else Links.retrace(w, ln); };
-      for (const [e, s] of [['a', a], ['b', b]]) box.appendChild(endBox(ed, ln, e, s, re));
+      for (const [e, s] of [['a', a], ['b', b]]) box.appendChild(s.free ? freeBox(ed, ln, e) : endBox(ed, ln, e, s, reworkFor(w, ln, e)));
       if (!water) box.appendChild(h('label', { class: 'fld' }, h('span', {}, 'Crosses rivers by'), sel([['stone', 'Stone bridge'], ['wood', 'Wooden bridge'], ['rope', 'Rope bridge'], ['ford', 'Ford'], ['none', 'Leave the crossing to me']], L.over, (v) => act(ed, () => { L.over = v; Links.extras(w, ln); }))));
       else { box.appendChild(h('label', { class: 'fld' }, h('span', {}, 'Flows'), sel([['ab', `From ${a.name} to ${b.name}`], ['ba', `From ${b.name} to ${a.name}`]], L.flow || 'ab', (v) => act(ed, () => { if (v !== (L.flow || 'ab')) { const m = Links.isManual(ln); ln.points = ln.points.slice().reverse(); L.flow = v; if (!m) L.h = Links.fingerprint(ln.points); } })))); }
-      const j = Links.journeys(w, a, water ? 'boat' : 'road').get(b.id), back = water && Links.journeys(w, b, 'boat').get(a.id);
+      const both = !a.free && !b.free; const j = both && Links.journeys(w, a, water ? 'boat' : 'road').get(b.id), back = both && water && Links.journeys(w, b, 'boat').get(a.id);
       if (j) box.appendChild(h('p', { class: 'lk-time' }, water ? `${Math.round(j.miles)} miles. ${a.name} to ${b.name} takes ${dayText(j.days)} by boat${back ? `, and ${dayText(back.days)} back` : ''}. Open to ${Links.fleetText(j.fits)}.` : `${Math.round(j.miles)} miles: ${dayText(j.days)} on foot, ${dayText(j.days * 0.6)} on horseback.${j.toll ? ` Tolls come to ${j.toll} gp.` : ''}`));
-      else box.appendChild(h('p', { class: 'lk-time' }, water ? 'No boat can get all the way through at the moment.' : 'The way is closed to travellers at the moment.'));
+      else if (both) box.appendChild(h('p', { class: 'lk-time' }, water ? 'No boat can get all the way through at the moment.' : 'The way is closed to travellers at the moment.'));
     }
-    if (water) box.appendChild(boatBox(ed, ln)); else box.appendChild(rulesBox(ed, ln));
+    if (water && MA.Water) box.appendChild(mouthBox(ed, ln)); if (water) box.appendChild(boatBox(ed, ln)); else box.appendChild(rulesBox(ed, ln));
     if (!water) { const X = Links.crossings(w).filter((c) => c.a === ln || c.b === ln); const seen = new Set(); if (X.length) { box.appendChild(h('div', { class: 'form-h' }, 'Where it meets other roads'));
       for (const c of X) { const o = c.a === ln ? c.b : c.a; if (seen.has(o.id)) continue; seen.add(o.id); const x = Links.getCross(ln, o); const mine = x && x.mode === 'bridge' && Links.topOf(w, ln, o) === ln; const val = !x ? '' : x.mode === 'join' ? 'join' : mine ? 'over' : 'under';
         const r = h('div', { class: 'lk-x' }, h('b', {}, Links.nameOf(w, o)), sel([!x ? ['', 'Not decided'] : null, ['join', 'Neat junction'], ['over', 'Bridge over it'], ['under', 'Pass under its bridge']].filter(Boolean), val, (v) => v && act(ed, () => (v === 'join' ? Links.setCross(ln, o, 'join') : Links.setCross(ln, o, 'bridge', { top: v === 'over' ? ln.id : o.id, style: (x && x.style) || 'stone' }))), 'Crossing with ' + Links.nameOf(w, o)));
@@ -158,6 +223,22 @@
         box.appendChild(r); } } }
     return box;
   };
+  const reworkFor = (w, ln, e) => () => { if (Links.isManual(ln)) Links.reend(w, ln, e); else Links.retrace(w, ln); };
+  // an end that is not tied to a settlement yet (e: which one, or null on a line with no links, where the nearer end is used)
+  const freeBox = (ed, ln, e) => {
+    const w = ed.world, L = ln.link, mi = +w.settings.milesPerCell || 5; const from = e ? [Links.endPoint(ln, e)] : [ln.points[0], ln.points[ln.points.length - 1]]; const near = (s) => Math.min(...from.map((p) => Math.hypot(p[0] - s.x, p[1] - s.y)));
+    const list = w.settlements.filter((s) => !L || (L.a !== s.id && L.b !== s.id)).map((s) => [s, near(s)]).sort((p, q) => p[1] - q[1]); const box = h('div', { class: 'lk-end' }, h('div', { class: 'form-h' }, e ? (e === 'a' ? 'At the start' : 'At the end') : 'Link an end to a settlement'));
+    if (!list.length) { box.appendChild(h('p', { class: 'hint' }, 'There is no other settlement to link to yet.')); return box; }
+    box.appendChild(h('label', { class: 'fld' }, h('span', {}, 'Link to'), sel([['', 'Not linked']].concat(list.map(([s, d]) => [s.id, `${s.name} (${d * mi < 1 ? 'here' : Math.round(d * mi) + ' miles'})`])), '', (v) => { const s = v && Links.stlById(w, v); if (s) attach(ed, ln, e, s); }, 'Settlement to link to')));
+    box.appendChild(UI.buttons([{ label: 'Pick on the map', icon: 'position-marker', action: () => { app().setTool('select'); ed.select({ type: 'line', id: ln.id }); S.pick = { id: ln.id, e }; hint(); } }])); return box; };
+  // one click for an end that already touches or stops beside a settlement
+  const quickLinks = (ed, list) => (list.length ? UI.buttons(list.map((q) => ({ label: q.label || `Link to ${q.s.name}`, primary: true, icon: Links.isWater(q.ln) ? 'waves' : 'road', action: () => attach(ed, q.ln, q.e, q.s) }))) : null);
+  // the first thing in the panel of a road or river: which settlements it serves, and where it leads
+  const serveBox = (ed, ln) => {
+    const w = ed.world, L = ln.link, water = Links.isWater(ln), box = h('div', { class: 'lk lk-serve' }, h('div', { class: 'form-h' }, 'Settlements')); const tied = L ? ['a', 'b'].map((e) => L[e] && Links.stlById(w, L[e])).filter(Boolean) : []; const near = Links.loose(w, ln);
+    if (tied.length) { const s = tied[0], to = Links.leads(w, ln, s).filter(([o]) => !o.hidden || app().dmMode), out = Links.leadsTo(w, ln, s); box.appendChild(h('p', { class: 'hint' }, `Linked to ${tied.map((q) => q.name).join(' and ')}.` + (to.length ? ` From ${s.name}, ${water ? 'boats' : 'travellers'} can follow it to ${to.slice(0, 3).map(([o, j]) => `${o.name} (${dayText(j.days)})`).join(', ')}${to.length > 3 ? ` and ${to.length - 3} more` : ''}.` : out ? ` It leads to ${out}.` : ` It does not lead to another settlement yet: link its other end${water ? ', or join it to another river' : ', or join it to another road'}.`))); }
+    else box.appendChild(h('p', { class: 'hint' }, `${near.length ? `This ${water ? 'water' : 'road'} reaches ${near.map((q) => q.s.name).join(' and ')} but is not linked. ` : ''}Link it, and it runs into the town plan and gives ${water ? 'boats' : 'travellers'} a way out along it.`));
+    const b = quickLinks(ed, near); if (b) box.appendChild(b); if (!L) { const f = freeBox(ed, ln, null); f.firstChild.remove(); box.appendChild(f); } return box; };
   // the name of a road: type a new one, or pick a road that already has one to make this part of it
   const nameBox = (ed, ln) => {
     const w = ed.world, names = Links.roadNames(w), NEW = '\u0001', box = h('div', { class: 'lk' }); const share = ln.name ? w.lines.filter((l) => isRoad(l) && l.name === ln.name).length : 0;
@@ -179,32 +260,35 @@
     const L = ln.link, water = Links.isWater(ln), ww = app().world, town = Links.townOf(ww, s); const inside = !['edge', 'gated'].includes(L['j' + e]);
     const f = h('div', { class: 'lk-end' }, h('div', { class: 'form-h' }, 'At ' + s.name)); const set = (k, v) => act(ed, () => { L[k + e] = v; re(); if (town) { if (k === 'j' && v !== 'edge') { town.removedWorldRoads = (town.removedWorldRoads || []).filter((q) => q !== ln.id); town.removedWorldRivers = (town.removedWorldRivers || []).filter((q) => q !== ln.id); } Links.syncTown(ww, s, town); } });
     f.appendChild(h('label', { class: 'fld' }, h('span', {}, water ? 'The water runs' : 'The road runs'), sel(JOINS[water ? 'river' : 'road'], L['j' + e], (v) => set('j', v))));
-    f.appendChild(h('label', { class: 'fld' }, h('span', {}, 'Arrives from'), sel(SIDES, L['s' + e] || '', (v) => set('s', v))));
+    if (!Links.isManual(ln)) f.appendChild(h('label', { class: 'fld' }, h('span', {}, 'Arrives from'), sel(SIDES, L['s' + e] || '', (v) => set('s', v))));
     if (inside) { const kinds = water ? ['river', 'stream', 'canal'] : ['road_main', 'road', 'path']; f.appendChild(h('label', { class: 'fld' }, h('span', {}, water ? 'Inside the town it is' : 'The street inside is'), sel([['', water ? 'The same water' : 'The same as the road']].concat(kinds.map((k) => [k, MA.TOWN_LINES[k].name])), L['l' + e] || '', (v) => set('l', v)))); }
+    f.appendChild(UI.buttons([{ label: 'Unlink from ' + s.name, action: () => act(ed, () => { Links.detach(ww, ln, e); if (town) Links.syncTown(ww, s, town); }) }]));
     return f;
   };
   // every link of a settlement, how each comes in, and where its people can get to
   const settlementPanel = (ed, s, inTown) => {
     const w = app().world, box = h('div', { class: 'lk' }); const links = Links.linksOf(w, s); box.appendChild(h('div', { class: 'form-h' }, 'Links to other places'));
-    if (!inTown) { box.appendChild(h('p', { class: 'hint' }, 'Pick what to build, then click the settlement to link to.')); box.appendChild(h('div', { class: 'lk-types' }, Object.entries(TYPES).map(([k, t]) => h('button', { class: 'btn', type: 'button', onclick: () => Links.start(k, s), html: MA.icon.svg(t.icon) + ' ' + esc(t.name) })))); }
-    for (const ln of links) { const e = ln.link.a === s.id ? 'a' : 'b', o = Links.stlById(w, ln.link[e === 'a' ? 'b' : 'a']); if (!o) continue; const re = () => { if (Links.isManual(ln)) Links.extras(w, ln); else Links.retrace(w, ln); };
-      const d = h('details', { class: 'lk-link', open: S.open === ln.id }, h('summary', {}, h('span', { html: MA.icon.svg(styleOf(ln).icon) }), h('span', {}, `${styleOf(ln).name} to ${o.name}`))); d.addEventListener('toggle', () => { if (d.open) S.open = ln.id; else if (S.open === ln.id) S.open = null; }); const eb = endBox(ed, ln, e, s, re); eb.firstChild.remove(); d.appendChild(eb);
+    if (!inTown) { box.appendChild(h('p', { class: 'hint' }, 'Pick what to build, then click the settlement to link to, or anywhere on the map.')); box.appendChild(h('div', { class: 'lk-types' }, Object.entries(TYPES).map(([k, t]) => h('button', { class: 'btn', type: 'button', onclick: () => Links.start(k, s), html: MA.icon.svg(t.icon) + ' ' + esc(t.name) })))); }
+    if (!inTown) { const near = w.lines.flatMap((l) => Links.loose(w, l, s)).slice(0, 4); if (near.length) { box.appendChild(h('p', { class: 'hint' }, near.length === 1 ? `A ${styleOf(near[0].ln).name.toLowerCase()} already reaches ${s.name} but is not linked to it.` : `These already reach ${s.name} but are not linked to it.`)); box.appendChild(quickLinks(ed, near.map((q) => Object.assign({ label: 'Link ' + (q.ln.name || 'the ' + styleOf(q.ln).name.toLowerCase()) }, q)))); } }
+    for (const ln of links) { const e = ln.link.a === s.id ? 'a' : 'b', o = Links.endOf(w, ln.link, e === 'a' ? 'b' : 'a'); if (!o) continue; const re = reworkFor(w, ln, e);
+      const d = h('details', { class: 'lk-link', open: S.open === ln.id }, h('summary', {}, h('span', { html: MA.icon.svg(styleOf(ln).icon) }), h('span', {}, ln.name || (o.free ? styleOf(ln).name : `${styleOf(ln).name} to ${o.name}`)))); d.addEventListener('toggle', () => { if (d.open) S.open = ln.id; else if (S.open === ln.id) S.open = null; }); const eb = endBox(ed, ln, e, s, re); eb.firstChild.remove(); d.appendChild(eb);
       if (!inTown) d.appendChild(UI.buttons([{ label: 'All its settings', icon: 'pencil', action: () => ed.select({ type: 'line', id: ln.id }) }])); else { const t = ed.town, l = t.lines.find((q) => q.linkOf === ln.id); if (l) d.appendChild(UI.buttons([{ label: Links.isWater(ln) ? 'Select the water' : 'Select the street', action: () => ed.select({ type: 'line', id: l.id }) }, { label: 'Lay it out again', title: 'Forget changes made by hand', action: () => act(ed, () => { t.lines = t.lines.filter((q) => q !== l); Links.syncTown(w, s, t); }) }])); else if (!['edge', 'gated'].includes(ln.link['j' + e])) d.appendChild(UI.buttons([{ label: 'Build it in the town', primary: true, icon: 'road', action: () => act(ed, () => { for (const k of ['removedWorldRoads', 'removedWorldRivers']) t[k] = (t[k] || []).filter((q) => q !== ln.id); Links.syncTown(w, s, t); }) }])); }
       box.appendChild(d); }
-    if (!links.length && inTown) box.appendChild(h('p', { class: 'hint' }, 'Nothing linked yet. On the world map, select this settlement and choose a road or river to build.'));
+    if (!links.length && inTown) box.appendChild(h('p', { class: 'hint' }, 'Nothing linked yet. On the world map, select this settlement and choose a road or river to build, or select a road or river and link it here.'));
     if (inTown && links.length) { const bad = Links.inTheWay(ed.town); if (bad.length) { box.appendChild(h('p', { class: 'hint' }, `${bad.length} ${bad.length === 1 ? 'building stands' : 'buildings stand'} in the way of the linked streets and water.`)); box.appendChild(UI.buttons([{ label: bad.length === 1 ? 'Clear that building' : 'Clear those buildings', action: () => act(ed, () => { const b = new Set(bad); ed.town.objects = ed.town.objects.filter((o) => !b.has(o)); }) }])); } }
     if (!inTown) box.appendChild(goodsBox(w, s));
     const R = [...Links.journeys(w, s, 'road')].map(([id, j]) => [id, j]).concat([...Links.journeys(w, s, 'boat')]).filter(([id]) => { const o = Links.stlById(w, id); return o && (!o.hidden || app().dmMode); }).sort((p, q) => p[1].days - q[1].days);
-    if (R.length) { box.appendChild(h('div', { class: 'form-h' }, 'Where its people can travel')); const ul = h('ul', { class: 'lk-reach' }); for (const [id, j] of R.slice(0, S.all ? 60 : 6)) { const via = j.via.map((v) => (Links.stlById(w, v) || {}).name).filter(Boolean); ul.appendChild(h('li', {}, h('span', { html: MA.icon.svg(j.mode === 'boat' ? 'sailboat' : 'boot-prints') }), h('span', {}, Links.stlById(w, id).name + (via.length ? ` through ${via.slice(0, 3).join(', ')}` : '')), h('b', {}, dayText(j.days)))); } box.appendChild(ul); if (R.length > 6) box.appendChild(UI.buttons([{ label: S.all ? 'Show fewer' : `Show all ${R.length}`, action: () => { S.all = !S.all; UI.refreshPanel(); } }]));
+    if (R.length) { box.appendChild(h('div', { class: 'form-h' }, 'Where its people can travel')); const ul = h('ul', { class: 'lk-reach' }); for (const [id, j] of R.slice(0, S.all ? 60 : 6)) { const via = j.via.map((v) => (Links.stlById(w, v) || {}).name).filter(Boolean); ul.appendChild(h('li', {}, h('span', { html: MA.icon.svg(j.mode === 'boat' ? 'sailboat' : 'boot-prints') }), h('span', {}, Links.stlById(w, id).name + (j.sea ? ' by sea' : '') + (via.length ? ` through ${via.slice(0, 3).join(', ')}` : '')), h('b', {}, dayText(j.days)))); } box.appendChild(ul); if (R.length > 6) box.appendChild(UI.buttons([{ label: S.all ? 'Show fewer' : `Show all ${R.length}`, action: () => { S.all = !S.all; UI.refreshPanel(); } }]));
       if (!inTown) box.appendChild(UI.form(s, [{ k: 'noThrough', label: 'Let travellers pass through', type: 'checkbox', get: (x) => !x.noThrough, set: (x, v) => { if (v) delete x.noThrough; else x.noThrough = true; }, refresh: true }], redraw));
       const cb = h('input', { type: 'checkbox', checked: MA.Prefs.get('traffic') }); cb.onchange = () => { MA.Prefs.set('traffic', cb.checked); app().requestOverlay(); }; box.appendChild(h('label', { class: 'fld chk' }, cb, h('span', {}, 'Show travellers and boats on the map'))); }
+    if (!inTown && MA.SeaRoutes && MA.SeaRoutes.byWater(w, s)) { const hb = h('input', { type: 'checkbox', checked: MA.SeaRoutes.isHarbour(w, s) }); hb.onchange = () => act(ed, () => { s.harbour = hb.checked; }); box.appendChild(h('label', { class: 'fld chk' }, hb, h('span', {}, 'Has a harbour, so boats can sail to and from it'))); const sb = h('input', { type: 'checkbox', checked: MA.Prefs.get('seaRoutes') === true }); sb.onchange = () => { MA.Prefs.set('seaRoutes', sb.checked); app().requestOverlay(); }; box.appendChild(h('label', { class: 'fld chk' }, sb, h('span', {}, 'Always show sea routes on the map'))); }
     return box;
   };
   if (MA.Prefs) MA.Prefs.defaults.traffic = true;
   wrap(UI, 'propsPanel', function (base, ed) {
-    const el = base(ed); try {
+    const el = base(ed); try { for (const q of el.querySelectorAll('p.hint')) if (ed.kind === 'world' && ed.sel && ed.sel.type === 'line' && /Drag the white points/.test(q.textContent) && (ed.getSel() || {}).kind !== 'border') q.textContent += ' Hold Shift while dragging an end point to plan a whole new course to it.';
       const o = ed && ed.sel && !(ed.multiList && ed.multiList()) ? ed.getSel() : null;
-      if (ed.kind === 'world' && o && ed.sel.type === 'line' && (isRoad(o) || o.link)) { const k = el.querySelector('[data-k="kind"]'); const f = k && k.closest('.fld'); if (f) f.remove(); if (isRoad(o)) { const nk = el.querySelector('[data-k="name"]'), nf = nk && nk.closest('.fld'); if (nf) nf.remove(); } if (o.link) for (const b of el.querySelectorAll('button')) if (b.textContent.trim() === 'Reverse flow') b.remove(); el.insertBefore(linePanel(ed, o), el.children[1] || null); if (isRoad(o)) el.insertBefore(nameBox(ed, o), el.children[1]); }
+      if (ed.kind === 'world' && o && ed.sel.type === 'line' && (isRoad(o) || o.link || o.kind === 'river')) { if (o.kind === 'river' && !o.link && !o.channelOf && MA.Water) el.insertBefore(h('div', { class: 'lk' }, mouthBox(ed, o)), el.children[2] || null); if (isRoad(o) || o.link) { const k = el.querySelector('[data-k="kind"]'); const f = k && k.closest('.fld'); if (f) f.remove(); if (isRoad(o)) { const nk = el.querySelector('[data-k="name"]'), nf = nk && nk.closest('.fld'); if (nf) nf.remove(); } if (o.link) for (const b of el.querySelectorAll('button')) if (b.textContent.trim() === 'Reverse flow') b.remove(); el.insertBefore(linePanel(ed, o), el.children[1] || null); if (isRoad(o)) el.insertBefore(nameBox(ed, o), el.children[1]); } if (!o.channelOf) setTimeout(() => { const top = el.querySelector('.lk-serve'); if (top && top !== el.children[1]) el.insertBefore(top, el.children[1]); }, 0); if (!o.channelOf) el.insertBefore(serveBox(ed, o), el.children[1] || null); }
       if (ed.kind === 'world' && o && ed.sel.type === 'marker' && o.type === 'bridge') { const f = el.querySelector('.form'); f && f.after(bridgePanel(ed, o)); }
       if (ed.kind === 'world' && o && ed.sel.type === 'settlement') { const f = el.querySelector('.form'); const sp = settlementPanel(ed, o, false); el.insertBefore(sp, f || null); const g = sp.querySelector('.lk-goods'); if (g && f) { const more = h('div', { class: 'lk' }); while (g.nextSibling) more.appendChild(g.nextSibling); more.prepend(g); f.after(more); } }
       if (ed.kind === 'town' && !ed.sel) el.appendChild(settlementPanel(ed, ed.stl, true));
@@ -223,9 +307,9 @@
     list.sort((a, b) => (MA.TOWN_LINES[a.kind].group === 'water' ? 0 : 1) - (MA.TOWN_LINES[b.kind].group === 'water' ? 0 : 1)); outside = { key, list }; return list;
   };
   // the outside road that runs into each end of a street, so both can be drawn in one stroke with no seam
-  const runOns = (ed, l) => { const id = l.fromWorld || l.fromWorldRiver; if (!id || l.closed || l.points.length < 2) return null; let pre = null, post = null; for (const o of outsideLines(ed)) { if (o.id !== id) continue; for (const pts of [o.points, o.points.slice().reverse()]) { const e = pts[pts.length - 1], a = l.points[0], b = l.points[l.points.length - 1]; if (!pre && Math.hypot(e[0] - a[0], e[1] - a[1]) < 14) { pre = pts; break; } if (!post && Math.hypot(e[0] - b[0], e[1] - b[1]) < 14) { post = pts.slice().reverse(); break; } } } return pre || post ? (pre ? pre.slice(0, -1) : []).concat(l.points, post ? post.slice(1) : []) : null; };
+  const runOns = (ed, l, used) => { const id = l.fromWorld || l.fromWorldRiver; if (!id || l.closed || l.points.length < 2) return null; let pre = null, post = null; for (const o of outsideLines(ed)) { if (o.id !== id) continue; for (const pts of [o.points, o.points.slice().reverse()]) { const e = pts[pts.length - 1], a = l.points[0], b = l.points[l.points.length - 1]; if (!pre && Math.hypot(e[0] - a[0], e[1] - a[1]) < 14) { pre = pts; if (used) used.add(o); break; } if (!post && Math.hypot(e[0] - b[0], e[1] - b[1]) < 14) { post = pts.slice().reverse(); if (used) used.add(o); break; } } } return pre || post ? (pre ? pre.slice(0, -1) : []).concat(l.points, post ? post.slice(1) : []) : null; };
   const inPlan = (ctx, ed, f) => { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, ed.town.W, ed.town.H); ctx.clip(); try { f(); } finally { ctx.restore(); } };
-  wrap(TE, 'drawBackground', function (base, ctx, z, opts) { base(ctx, z, opts); try { inPlan(ctx, this, () => { for (const l of outsideLines(this)) if (this.layerOn(MA.TOWN_LINES[l.kind].group === 'water' ? 'water' : 'roads')) TD.line(ctx, l, z, { pal: this.pal }); }); } catch (e) { console.error(e); } });
+  wrap(TE, 'drawBackground', function (base, ctx, z, opts) { base(ctx, z, opts); try { inPlan(ctx, this, () => { const inNet = townRoads(this).length; for (const l of outsideLines(this)) if (MA.TOWN_LINES[l.kind].group === 'water' ? this.layerOn('water') : !inNet && this.layerOn('roads')) TD.line(ctx, l, z, { pal: this.pal }); }); } catch (e) { console.error(e); } });
 
   // streets that meet are knitted together too
   let tj = null;
@@ -239,10 +323,39 @@
     tj = { sig, out }; return out;
   };
   Links.townJunctions = townJunctions;
-  wrap(TE, 'drawLineFeature', function (base, ctx, l, z) { let long = null; try { long = runOns(this, l); } catch (e) { console.error(e); } if (long) inPlan(ctx, this, () => base(ctx, Object.assign({}, l, { points: long, id: this.sel && this.sel.id === l.id ? '' : l.id }), z)); if (!long || (this.sel && this.sel.id === l.id)) base(ctx, l, z); if (!['road_main', 'road'].includes(l.kind)) return; const L = this.town.lines.filter((q) => ['road_main', 'road'].includes(q.kind) && this.layerShown('line', q)); if (L[L.length - 1] !== l) return;
-    const pal = this.pal; const P = (q) => ({ key: 'plain', w: q.width, fill: hexOf(q.color || (q.kind === 'road_main' ? pal.cobble : pal.dirt)), edge: q.color ? U.shade(q.color, -0.3) : q.kind === 'road_main' ? pal.cobbleEdge : pal.dirtEdge });
-    try { for (const c of townJunctions(this.town)) { const r = (q) => (q.kind === 'road_main' ? 100 : 0) + q.width; const a = { pts: c.A.pts, cum: c.A.cum, s: c.sa, P: P(c.A.l) }, b = { pts: c.B.pts, cum: c.B.cum, s: c.sb, P: P(c.B.l) }; const am = r(c.A.l) >= r(c.B.l); junction(ctx, am ? a : b, am ? b : a, z); } } catch (e) { console.error(e); } });
-  const hexOf = (c) => c;
+  const STREETS = ['road_main', 'road', 'path'];
+  const townRoads = (ed) => ed.town.lines.filter((l) => STREETS.includes(l.kind) && !l.closed && l.points.length > 1 && ed.layerOn(ed.layerKeyForLine(l)) && ed.layerShown('line', l));
+  const streetSpec = (l, pts, z, pal) => {
+    const w = l.width || MA.TOWN_LINES[l.kind].width, main = l.kind === 'road_main', path = l.kind === 'path', fill = l.color || (main ? pal.cobble : pal.dirt); const edge = l.color ? U.shade(l.color, -0.3) : main ? pal.cobbleEdge : pal.dirtEdge;
+    return { id: l.id, l, pts, w, rank: main ? 3 : path ? 1 : 2, fill, edge: path ? U.mix(edge, fill, 0.45) : edge, e: path ? Math.max(0.35, 0.5 / z) : Math.max(0.6, 0.75 / z), detail: (ctx, p) => {
+      if (main && z > 0.6) { stroke(ctx, p, 'rgba(90,70,40,0.22)', w * 0.86, [1.2, 2.4]); stroke(ctx, p, 'rgba(90,70,40,0.22)', w * 0.5, [2.2, 1.6]); }
+      else if (path && z > 0.8) stroke(ctx, p, 'rgba(110,80,40,0.28)', Math.max(0.7, w * 0.16), [0.01, w * 1.1], 'round');
+      else if (!main && !path && z > 0.8) stroke(ctx, p, 'rgba(110,80,40,0.25)', Math.max(0.5, 0.8 / z), [3, 5]); } };
+  };
+  const drawStreets = (ctx, ed, list, first, z) => {
+    const t = ed.town, pal = ed.pal, base = ctx.globalAlpha / (ed.layerAlpha('line', first) || 1), used = new Set(); const bridges = (t.objects || []).filter((o) => o.type === 'bridge');
+    // two streets that both run on past a bridge standing where they cross do not join
+    const goesOn = (r, x, y) => [r.pts[0], r.pts[r.pts.length - 1]].every((p) => Math.hypot(p[0] - x, p[1] - y) > r.w * 1.2); const apart = (a, b, x, y) => goesOn(a, x, y) && goesOn(b, x, y) && bridges.some((o) => Math.hypot(o.x - x, o.y - y) < Math.max(o.w, o.h) * 0.5);
+    const groups = byAlpha(ed, list); let k = 0; for (const [a, L] of groups) {
+      const specs = L.map((l) => { let long = null; try { long = runOns(ed, l, used); } catch (e) { console.error(e); } return streetSpec(l, MA.geom.curvePts(long || l.points), z, pal); });
+      if (++k === groups.size) outsideLines(ed).forEach((o, i) => { if (!used.has(o) && MA.TOWN_LINES[o.kind].group === 'roads') specs.push(streetSpec(Object.assign({}, o, { id: 'out' + i }), MA.geom.curvePts(o.points), z, pal)); });
+      let n = 7; for (const q of specs) { n = (n * 1.003 + q.w * 3 + q.rank) % 1e9; for (const p of q.pts) n = (n * 1.00011 + p[0] * 3.1 + p[1] * 7.7) % 1e9; } for (const o of bridges) n = (n * 1.01 + o.x + o.y * 3 + o.h) % 1e9;
+      ctx.save(); ctx.globalAlpha = base * a; Net.draw(ctx, netFor('t' + a, t.id + n + specs.map((q) => q.id).join(), specs, apart), z); ctx.restore(); }
+  };
+  wrap(TE, 'drawLineFeature', function (base, ctx, l, z) {
+    if (!STREETS.includes(l.kind) || l.closed) { let long = null; try { long = runOns(this, l); } catch (e) { console.error(e); } if (long) inPlan(ctx, this, () => base(ctx, Object.assign({}, l, { points: long, id: this.sel && this.sel.id === l.id ? '' : l.id }), z)); if (!long || (this.sel && this.sel.id === l.id)) base(ctx, l, z); return; }
+    const list = townRoads(this); if (list[0] === l) { try { drawStreets(ctx, this, list, l, z); } catch (e) { console.error(e); } } TD.line(ctx, l, z, { pal: this.pal, roadsDone: true });
+  });
+  // while the end of a road is dragged it takes hold of any road it comes close to (hold Alt to stop it)
+  const others = (ed, ln) => (ed.kind === 'world' ? worldRoads(ed).filter((l) => l !== ln).map((l) => ({ id: l.id, w: Links.widthOf(l), pts: D.smoothPts(l.points) })) : townRoads(ed).filter((l) => l !== ln).map((l) => ({ id: l.id, w: l.width, pts: MA.geom.curvePts(l.points) })));
+  const holdOf = (ed, ln, x, y) => { const road = ed.kind === 'world' ? isRoad(ln) : STREETS.includes(ln.kind) && !ln.closed; if (!road) return null; const w = ed.kind === 'world' ? Links.widthOf(ln) : ln.width || 10; return Net.snap(x, y, others(ed, ln), Math.max(11 / ed.view.cam.z, w * 0.8), w); };
+  const snapEnds = (ed, ln) => { const P = ln.points.map((p) => p.slice()); let did = false; for (const i of [0, P.length - 1]) { const q = holdOf(ed, ln, P[i][0], P[i][1]); if (q && !(i && Math.hypot(q.p[0] - P[0][0], q.p[1] - P[0][1]) < 1e-3)) { P[i] = q.p; did = true; } } if (did) { ln.points = P; ed.app.requestRender(); } };
+  for (const E of [WE, TE]) {
+    wrap(E, 'pointerMove', function (base, e, wx, wy, sx, sy) { const r = base(e, wx, wy, sx, sy); const d = this.drag; if (d && d.rp) return r; S.held = null; if (d && d.kind === 'vertex' && d.cp && !e.altKey && d.obj && d.obj.points && (d.vi === 0 || d.vi === d.obj.points.length - 1)) { const q = holdOf(this, d.obj, d.obj.points[d.vi][0], d.obj.points[d.vi][1]); if (q) { const P = d.obj.points.slice(); P[d.vi] = q.p; d.obj.points = P; S.held = q.p; this.app.requestRender(); } } return r; });
+    wrap(E, 'pointerUp', function (base, ...a) { S.held = null; return base(...a); });
+    wrap(E, E === WE ? 'finishLine' : 'commitDraft', function (base) { const L = E === WE ? this.world.lines : this.scene.lines, n = L.length; const r = base(); if (L.length === n + 1) snapEnds(this, L[n]); return r; });
+    wrap(E, 'renderOverlay', function (base, ctx) { base(ctx); if (!S.held) return; const z = this.view.cam.z; ctx.save(); this.view.apply(ctx); ctx.beginPath(); ctx.arc(S.held[0], S.held[1], 10 / z, 0, 7); ctx.lineWidth = 2.5 / z; ctx.strokeStyle = 'rgba(212,160,23,0.95)'; ctx.stroke(); ctx.restore(); });
+  }
   // right-click where two streets cross: carry one over the other
   if (MA.Menu) wrap(MA.Menu, 'objectItems', function (base, ed, type, o, locked) { const items = base(ed, type, o, locked); if (ed.kind !== 'town' || type !== 'line' || !ed.cursor) return items; const c = townJunctions(ed.town).find((q) => Math.hypot(q.x - ed.cursor[0], q.y - ed.cursor[1]) < 25); if (!c) return items; const top = c.A.l.width <= c.B.l.width ? 'A' : 'B', T0 = c[top], O = c[top === 'A' ? 'B' : 'A']; const g = at(T0.pts, T0.cum, top === 'A' ? c.sa : c.sb)[2];
     items.splice(1, 0, { label: 'Bridge over the bigger street', icon: 'stone-bridge', action: () => { ed.checkpoint(); const b = MA.Town.newBuilding('bridge', c.x, c.y, null, g + Math.PI / 2); b.w = Math.round(T0.l.width + 4); b.h = Math.round(O.l.width + 26); b.style = 'stone'; MA.Lore.fill(b); ed.town.objects.push(b); app().changed(); ed.select({ type: 'obj', id: b.id }); } }); return items; });
@@ -251,7 +364,7 @@
 
   // ---------------------------------------------------------------- travellers and boats
   const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; let trips = null; const t0 = performance.now(); const now = () => (S.clock != null ? S.clock : (performance.now() - t0) / 1000);
-  const legPath = (legs) => { const out = []; for (const e of legs) { const pts = Links.curve(e.ln); let p = slice(pts, cumLen(pts), e.s0, e.s1); if (e.rev) p = p.slice().reverse(); out.push(...p); } return out; };
+  const legPath = (legs) => { const out = []; for (const e of legs) { if (e.sea) { out.push(...e.pts); continue; } const pts = Links.curve(e.ln); let p = slice(pts, cumLen(pts), e.s0, e.s1); if (e.rev) p = p.slice().reverse(); out.push(...p); } return out; };
   const worldTrips = (w) => {
     const net = Links.network(w); if (trips && trips.net === net) return trips.list; const list = []; const ends = w.settlements.filter((s) => !s.hidden);
     for (const s of ends) { const size = (MA.SETTLEMENTS[s.type] || {}).r || 1; for (const mode of ['road', 'boat']) { const J = [...Links.journeys(w, s, mode)].filter(([id]) => ends.some((q) => q.id === id)).sort((p, q) => p[1].days - q[1].days).slice(0, 4); const r = U.rng(U.hashStr(s.id + mode));
@@ -265,7 +378,7 @@
     else { ctx.fillStyle = hue; ctx.beginPath(); ctx.moveTo(-1.6, 0.6); ctx.lineTo(1.6, 0.6); ctx.lineTo(0.7, -3.4); ctx.lineTo(-0.7, -3.4); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(0, -4.4, 1.3, 0, 7); ctx.fillStyle = '#e8c9a0'; ctx.fill(); ctx.stroke(); }
     ctx.restore(); };
   const along = (t, T) => { let s = (t.at + T * t.v) % (2 * t.L); const back = s > t.L; if (back) s = 2 * t.L - s; const p = at(t.pts, t.cum, s); return [p[0], p[1], back ? p[2] + Math.PI : p[2]]; };
-  const trafficOn = () => MA.Prefs && MA.Prefs.get('traffic') !== false;
+  const trafficOn = () => MA.Prefs && MA.Prefs.get('traffic') !== false && !(app().ed && app().ed.drag && app().ed.drag.lk); // travellers step aside while a settlement is being moved
   const drawWorldTraffic = (ctx, ed) => { const z = ed.view.cam.z; if (z < 4 || !ed.layers.settlements) return; const T = now(), k = U.clamp(z / 16, 0.75, 1.5) / z; const v = ed.view, x0 = v.cam.x - v.vw / 2 / z - 1, x1 = v.cam.x + v.vw / 2 / z + 1, y0 = v.cam.y - v.vh / 2 / z - 1, y1 = v.cam.y + v.vh / 2 / z + 1; let n = 0;
     for (const t of worldTrips(ed.world)) { if (t.mode === 'boat' ? !ed.layers.rivers : !ed.layers.roads) continue; const p = along(t, T); if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) continue; if (ed.world.settlements.some((s) => Math.abs(s.x - p[0]) < 1.4 && Math.hypot(s.x - p[0], s.y - p[1]) * z < ed.stlSize(s) * 0.55)) { n++; continue; } sprite(ctx, t.look, p[0], p[1], p[2], k, t.hue); n++; } ed._traffic = n; };
   let tt = null;
@@ -275,10 +388,13 @@
     tt = { key, list }; return list; };
   wrap(WE, 'renderOverlay', function (base, ctx) {
     try { this.view.apply(ctx); if (trafficOn()) drawWorldTraffic(ctx, this); } catch (e) { console.error(e); } base(ctx); const type = linkType(this); this.view.apply(ctx); const z = this.view.cam.z;
-    if (!type) { if (this.tool === 'select' && z > 4 && this.layers.roads) { ctx.save(); ctx.setLineDash([3 / z, 3 / z]); ctx.lineWidth = 1.5 / z; ctx.strokeStyle = 'rgba(139,26,26,0.85)'; for (const c of Links.crossings(this.world)) if (!Links.getCross(c.a, c.b)) { ctx.beginPath(); ctx.arc(c.x, c.y, 7 / z, 0, 7); ctx.stroke(); } ctx.restore(); } return; }
-    const ring = (s, col) => { ctx.beginPath(); ctx.arc(s.x, s.y, this.stlSize(s) / z * 0.68, 0, 7); ctx.lineWidth = 3 / z; ctx.strokeStyle = col; ctx.stroke(); }; ctx.save(); const from = S.from && Links.stlById(this.world, S.from), over = S.hover && Links.stlById(this.world, S.hover);
-    if (from) { ring(from, 'rgba(212,160,23,0.95)'); const to = over && over !== from ? [over.x, over.y] : this.cursor; if (to) { ctx.setLineDash([8 / z, 6 / z]); ctx.lineCap = 'round'; ctx.lineWidth = 5 / z; ctx.strokeStyle = 'rgba(255,248,225,0.8)'; ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to[0], to[1]); ctx.stroke(); ctx.lineWidth = 2.5 / z; ctx.strokeStyle = TYPES[type].kind === 'river' ? '#2f6fa8' : '#8b1a1a'; ctx.stroke(); ctx.setLineDash([]); } }
+    if (!type && !S.pick) { if (this.tool === 'select' && z > 4 && this.layers.roads) { ctx.save(); ctx.setLineDash([3 / z, 3 / z]); ctx.lineWidth = 1.5 / z; ctx.strokeStyle = 'rgba(139,26,26,0.85)'; for (const c of Links.crossings(this.world)) if (undecided(this.world, c)) { ctx.beginPath(); ctx.arc(c.x, c.y, 7 / z, 0, 7); ctx.stroke(); } ctx.restore(); } return; }
+    const ring = (s, col) => { ctx.beginPath(); ctx.arc(s.x, s.y, this.stlSize(s) / z * 0.68, 0, 7); ctx.lineWidth = 3 / z; ctx.strokeStyle = col; ctx.stroke(); }; ctx.save(); const from = type && startOf(this.world), over = S.hover && Links.stlById(this.world, S.hover);
+    if (from) { if (from.free) { ctx.beginPath(); ctx.arc(from.x, from.y, 6 / z, 0, 7); ctx.fillStyle = '#d4a017'; ctx.fill(); ctx.lineWidth = 2 / z; ctx.strokeStyle = '#fff8e1'; ctx.stroke(); } else ring(from, 'rgba(212,160,23,0.95)'); const to = over && over !== from ? [over.x, over.y] : this.cursor && spotFor(this, type, this.cursor[0], this.cursor[1]); if (to) { ctx.setLineDash([8 / z, 6 / z]); ctx.lineCap = 'round'; ctx.lineWidth = 5 / z; ctx.strokeStyle = 'rgba(255,248,225,0.8)'; ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to[0], to[1]); ctx.stroke(); ctx.lineWidth = 2.5 / z; ctx.strokeStyle = TYPES[type].kind === 'river' ? '#2f6fa8' : '#8b1a1a'; ctx.stroke(); ctx.setLineDash([]); } }
     if (over && over !== from) ring(over, 'rgba(212,160,23,0.95)'); ctx.restore(); });
+  // small signs where a linked road or river leaves the town plan, saying where it leads
+  let signs = null; const signList = (ed) => { const w = ed.world, t = ed.town, key = w.id + t.id + (app()._miniVersion || 0); if (signs && signs.key === key) return signs.list; const F = TR.frame(w, ed.stl, t), list = []; for (const ln of Links.linksOf(w, ed.stl)) { const to = Links.leadsTo(w, ln, ed.stl); if (!to) continue; let P = Links.poly.resample(Links.curve(ln), 0.05).map((p) => F.toTown(p[0], p[1])); const c = [F.W / 2, F.H / 2], d = (p) => Math.hypot(p[0] - c[0], p[1] - c[1]); if (d(P[0]) > d(P[P.length - 1])) P = P.reverse(); const i = P.findIndex((p) => p[0] < 0 || p[1] < 0 || p[0] > F.W || p[1] > F.H); if (i < 1) continue; const p = P[i - 1]; list.push({ to, x: p[0], y: p[1], side: p[0] < 4 ? 'l' : p[0] > F.W - 4 ? 'r' : p[1] < 4 ? 't' : 'b' }); } signs = { key, list }; return list; };
+  wrap(TE, 'renderOverlay', function (base, ctx) { base(ctx); try { const list = signList(this); if (!list.length) return; ctx.save(); const d = this.view.dpr || 1; ctx.setTransform(d, 0, 0, d, 0, 0); ctx.font = 'italic 15px "IM Fell English", serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; for (const g of list) { const [x, y] = this.view.w2s(g.x, g.y), text = 'To ' + g.to, tw = ctx.measureText(text).width + 18; const X = x + (g.side === 'l' ? -tw / 2 - 8 : g.side === 'r' ? tw / 2 + 8 : 0), Y = y + (g.side === 't' ? -20 : g.side === 'b' ? 20 : 0); ctx.fillStyle = 'rgba(248,238,212,0.94)'; ctx.strokeStyle = '#5a3b22'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(X - tw / 2, Y - 12, tw, 24, 4); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#3a2817'; ctx.fillText(text, X, Y + 1); } ctx.restore(); } catch (e) { console.error(e); } });
   wrap(TE, 'renderOverlay', function (base, ctx) { try { if (trafficOn() && this.view.cam.z > 0.3) { this.view.apply(ctx); const z = this.view.cam.z, T = now(); for (const t of townTrips(this)) { const p = along(t, T); sprite(ctx, t.look, p[0], p[1], p[2], Math.max(1.3, 0.8 / z), t.hue); } } } catch (e) { console.error(e); } base(ctx); });
   // about 20 frames a second, and only while there is somebody to move
   let last = 0; const tick = (t) => { requestAnimationFrame(tick); const a = app(); if (calm || S.clock != null || t - last < 48 || document.hidden || !a || !a.ed || !trafficOn()) return; const busy = a.mode === 'world' ? a.worldEd.view.cam.z >= 4 && a.world && worldTrips(a.world).length : a.mode === 'town' && a.townEd.town && townTrips(a.townEd).length; if (!busy || document.body.classList.contains('exploring')) return; last = t; a.requestOverlay(); }; requestAnimationFrame(tick);

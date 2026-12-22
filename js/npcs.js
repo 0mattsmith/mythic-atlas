@@ -31,17 +31,18 @@
   const BEAST = ['Lurks in the shadows, waiting.', 'Guards its lair fiercely.', 'Hungry and restless.', 'Sleeps atop a pile of stolen loot.', 'Wounded and dangerous.', 'Can be bargained with, for a price.', 'Serves a darker master.', 'Hates the light.'];
 
   MA.NPCS = {
-    groups: GROUPS, byIcon,
+    groups: GROUPS, byIcon, traits: { LOOK, QUIRK, SECRET }, roles: Object.assign({}, ROLES, MONSTER),
     color(icon) { return (byIcon[icon] && byIcon[icon].group.color) || '#2f5f8a'; },
     isMonster(icon) { return !!(byIcon[icon] && byIcon[icon].group.key === 'monsters'); },
     pickIcon(r, groups = ['folk', 'peoples']) { const ks = Object.keys(byIcon).filter((k) => groups.includes(byIcon[k].group.key)); return r.pick(ks); },
-    // a fresh character: random name, role and description for the portrait
-    make(icon, x, y, r) {
+    // a fresh character: random name, role and description for the portrait. as: a role to use instead of a random one
+    make(icon, x, y, r, as) {
       r = r || U.rng((Math.random() * 1e9) | 0);
       if (!icon || icon === 'random' || !byIcon[icon]) icon = MA.NPCS.pickIcon(r, ['folk', 'peoples', 'nobles', 'arms', 'shady']);
       const mon = MA.NPCS.isMonster(icon); let name, role, description;
       if (mon) { role = r.pick(MONSTER[icon] || [MA.NPC_ICONS[icon]]); name = role; description = r.pick(BEAST); }
       else { role = r.pick(ROLES[icon] || [MA.NPC_ICONS[icon] || 'Character']); name = MA.names.person(r); description = r.pick(LOOK) + '. ' + r.pick(QUIRK); }
+      if (as) { role = as; if (mon) name = as; }
       return { id: U.uid('ob'), kind: 'npc', type: icon, x, y, w: 3.4, h: 3.4, rot: 0, name, role, description, notes: mon ? '' : r.pick(SECRET), hidden: false, color: MA.NPCS.color(icon) };
     },
     // new random name / role / personality for an existing token (undoable)
@@ -60,4 +61,5 @@
       ctx.restore();
     },
   };
+  MA.NPCS.makePlain = MA.NPCS.make; // before species were added (species.js wraps make)
 })(window.MA);

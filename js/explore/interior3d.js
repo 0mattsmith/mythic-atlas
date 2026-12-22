@@ -128,7 +128,8 @@
     if (/wizard|witch|warlock|monk|nun|priest|doctor|pilgrim|elf-face|jester/.test(s)) return 'Mage';
     if (/knight|visored|king|queen|swordwoman|elf-helmet/.test(s)) return 'Knight';
     if (/barbarian|dwarf|viking|blacksmith|farmer|cook|orc|troll|ogre|giant|minotaur/.test(s)) return 'Barbarian';
-    if (/hood|cowl|bandit|assassin|executioner|robin/.test(s)) return 'Rogue_Hooded';
+    if (/robin/.test(s)) return 'Rogue'; // hunters and rangers show their faces
+    if (/hood|cowl|bandit|assassin|executioner/.test(s)) return 'Rogue_Hooded';
     return 'Rogue';
   };
   const GREET = ['Welcome, friend.', 'What brings you here?', "Don't mind the mess.", 'Can I help you with something?', 'Hm? Oh, hello.', 'Make yourself at home. Within reason.', 'Mind the cat.'];

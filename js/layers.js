@@ -38,7 +38,7 @@
           box.appendChild(h('div', { class: 'lyr-obj' + (selected ? ' sel' : '') + (o.hidden ? ' dm' : '') },
             h('button', { class: 'lyr-name', title: 'Select and go to it', onclick: () => goTo(ed, it.type, o) }, nameOf(ed, it.type, o)),
             'hidden' in o || it.type === 'settlement' || it.type === 'marker' || it.type === 'obj' ? h('button', { class: 'lyr-ico sm' + (o.hidden ? ' on' : ''), title: o.hidden ? 'Hidden from players (click to show to players)' : 'Shown to players (click to hide from players)', html: MA.icon.svg(o.hidden ? 'hidden' : 'eye-target'), onclick: () => { ed.checkpoint(); o.hidden = !o.hidden; save(); } }) : null,
-            lockBtn(o.lock, () => { ed.checkpoint(); const n = nextLock(o.lock); if (n) o.lock = n; else delete o.lock; if (n === 'sel' && ed.sel && ed.sel.id === o.id) ed.sel = null; save(); }, true))); }
+            lockBtn(MA.Lock.own(ed, it.type, o), () => { ed.checkpoint(); const n = nextLock(MA.Lock.own(ed, it.type, o)); ed._fresh = null; MA.Lock.write(it.type, o, n); if (n === 'sel' && ed.sel && ed.sel.id === o.id) ed.sel = null; save(); }, true))); }
         if (items.length > lim) box.appendChild(h('button', { class: 'btn lyr-more', onclick: () => { showAll[key] = true; UI.refreshPanel(); } }, `Show all ${items.length}`));
         return box;
       };
@@ -61,7 +61,7 @@
           items: (byGroup[k] || []).filter((it) => !it.o.layer || !ed.customOf(it.o)),
           shown: () => L[k] !== false,
           toggle: (solo) => { if (solo) { const only = list.every(([q]) => (q === k) === (L[q] !== false)); for (const [q] of list) L[q] = only ? true : q === k || q === 'grid' && L.grid !== false; } else L[k] = L[k] === false; if (ed.renderer && ed.renderer.renderAll && (k === 'terrain' || k === 'symbols')) { /* baked sheet is re-used */ } save(); },
-          lock: () => st.layerLocks[k] || null, setLock: (v) => { if (v) st.layerLocks[k] = v; else delete st.layerLocks[k]; if (v === 'sel' && ed.sel) ed.sel = null; save(); },
+          lock: () => ed.groupLock(k), setLock: (v) => { ed.setGroupLock(k, v); if (v === 'sel' && ed.sel) ed.sel = null; save(); },
           lockable: !NO_ALPHA.has(k),
           alpha: NO_ALPHA.has(k) ? null : () => (st.layerAlpha[k] == null ? 1 : +st.layerAlpha[k]), setAlpha: (v) => { st.layerAlpha[k] = v; },
         }));

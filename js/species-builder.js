@@ -32,9 +32,11 @@
     if (!THREE || !root || !L) return; L = Object.assign({}, S.LOOK0, L);
     const base = root.userData.spBase || (root.userData.spBase = root.scale.clone());
     const hgt = U.clamp(+L.height || 1, 0.3, 2), bld = U.clamp(+L.build || 1, 0.5, 2); root.scale.set(base.x * bld, base.y * hgt, base.z * bld);
-    const old = []; root.traverse((o) => { if (o.userData.spPart) old.push(o); }); for (const o of old) { o.parent.remove(o); o.traverse((q) => { if (q.geometry) q.geometry.dispose(); if (q.material) q.material.dispose(); }); }
+    const old = []; root.traverse((o) => { if (o.userData.spPart) old.push(o); }); for (const o of old) { o.parent.remove(o); if (!o.userData.spShared) o.traverse((q) => { if (q.geometry) q.geometry.dispose(); if (q.material) q.material.dispose(); }); }
+    if (S.undrawBody) S.undrawBody(root);
     root.traverse((o) => { if (/_(Helmet|Hat)$/.test(o.name)) o.visible = L.headwear !== false; if (o.isMesh && o.material && o.material.map) { const t = skinTex(THREE, o.material.map, L.skin || '#f6c09c'); if (t !== o.material.map) { o.material.map = t; o.material.needsUpdate = true; } } });
     root.updateMatrixWorld(true);
+    if (L.fromDrawing && L.art && S.drawBody) { try { if (S.drawBody(THREE, root, L)) return; } catch (e) { console.warn('drawn body', e); } }
     const headBone = root.getObjectByName('head'); const headMesh = findMesh(root, /_Head(_Hooded)?$/); if (!headBone || !headMesh) return;
     const hb = boxOf(THREE, root, headMesh); if (!hb) return;
     const W = hb.max.x - hb.min.x, H = hb.max.y - hb.min.y, D = hb.max.z - hb.min.z, cx = (hb.min.x + hb.max.x) / 2, cz = (hb.min.z + hb.max.z) / 2;
@@ -144,7 +146,7 @@
     drawGuide() { const c = this.guide.getContext('2d'); c.clearRect(0, 0, this.W, this.H); c.strokeStyle = 'rgba(120,95,60,.35)'; c.lineWidth = 1.5; c.setLineDash([5, 5]); const cx = this.W / 2; c.beginPath(); c.ellipse(cx, 92, 52, 56, 0, 0, 7); c.stroke(); c.beginPath(); c.roundRect(cx - 50, 152, 100, 110, 18); c.stroke(); c.beginPath(); c.roundRect(cx - 82, 160, 28, 100, 12); c.roundRect(cx + 54, 160, 28, 100, 12); c.stroke(); c.beginPath(); c.roundRect(cx - 44, 262, 38, 120, 12); c.roundRect(cx + 6, 262, 38, 120, 12); c.stroke(); c.setLineDash([]); c.fillStyle = 'rgba(120,95,60,.45)'; c.font = '11px Georgia'; c.fillText('front view', 8, 16); }
     push() { this.hist.push(this.ctx.getImageData(0, 0, this.W, this.H)); if (this.hist.length > 30) this.hist.shift(); }
     undo() { const s = this.hist.pop(); if (s) { this.ctx.putImageData(s, 0, 0); this.changed(); } }
-    changed() { this.dirty = true; }
+    changed() { this.dirty = true; if (this.onChange) this.onChange(); }
     empty() { const a = this.ctx.getImageData(0, 0, this.W, this.H).data; for (let i = 3; i < a.length; i += 16) if (a[i] > 10) return false; return true; }
     data() { return this.empty() ? '' : this.c.toDataURL('image/png'); }
   }
@@ -165,7 +167,8 @@
         const body = h('div', { class: 'modal-body sp-b-body' }); box.appendChild(body);
         const L = h('div', { class: 'sp-b-left form' }), R = h('div', { class: 'sp-b-right' }); body.append(L, R);
         let preview = null, pad = null;
-        const refresh3D = U.debounce ? U.debounce(() => preview && preview.show(def.look), 120) : (() => { clearTimeout(refresh3D.t); refresh3D.t = setTimeout(() => preview && preview.show(def.look), 120); });
+        const curLook = () => { const l = Object.assign({}, def.look); if (l.fromDrawing) l.art = pad ? pad.data() : def.art; return l; };
+        const refresh3D = U.debounce(() => preview && preview.show(curLook()), 150);
         const fld = (label, inp, cls) => h('label', { class: 'fld' + (cls ? ' ' + cls : '') }, h('span', {}, label), inp);
         const txt = (k, ph, obj = def) => h('input', { type: 'text', value: obj[k] || '', placeholder: ph || '', oninput: (e) => { obj[k] = e.target.value; } });
         const area = (k, rows, ph, obj = def) => h('textarea', { rows, placeholder: ph || '', oninput: (e) => { obj[k] = e.target.value; } }, obj[k] || '');
@@ -200,13 +203,17 @@
 
         // --- right: look ---
         const tabs = h('div', { class: 'sp-b-tabs' }); const pane3 = h('div', { class: 'sp-b-pane' }), paneD = h('div', { class: 'sp-b-pane hidden' }); R.append(h('div', { class: 'form-h' }, 'Appearance'), tabs, pane3, paneD);
-        const setTab = (t) => { pane3.classList.toggle('hidden', t !== '3d'); paneD.classList.toggle('hidden', t !== 'draw'); tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.t === t)); if (t === 'draw' && !pad) pad = new Pad(paneD.querySelector('.sp-pad-host'), def.art); };
-        tabs.append(h('button', { type: 'button', 'data-t': '3d', class: 'on', onclick: () => setTab('3d') }, 'Preset 3D model'), h('button', { type: 'button', 'data-t': 'draw', onclick: () => setTab('draw') }, 'Draw it'));
+        const setTab = (t) => { pane3.classList.toggle('hidden', t !== '3d'); paneD.classList.toggle('hidden', t !== 'draw'); tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.t === t)); if (t === 'draw' && !pad) { pad = new Pad(paneD.querySelector('.sp-pad-host'), def.art); pad.onChange = () => { if (def.look.fromDrawing) refresh3D(); }; } drawMake(); };
+        const make = h('div', { class: 'sp-b-make' });
+        const drawMake = () => { make.innerHTML = ''; const on = !!def.look.fromDrawing; make.append(h('button', { type: 'button', class: 'btn' + (on ? '' : ' primary'), onclick: () => { if (on) { def.look.fromDrawing = false; } else { if (pad && pad.empty()) { MA.dom.toast('Draw something first: a front view, standing, arms down. Use the dashed body guide.', 'error'); return; } def.look.fromDrawing = true; } drawMake(); drawLook(); refresh3D(); }, html: MA.icon.svg('sparkles') + (on ? ' Back to the preset body' : ' Make it 3D') }), h('span', { class: 'hint' }, on ? 'The 3D body above is built from your drawing and moves with every animation. It updates as you draw.' : 'Turns your drawing into a puffy 3D body that walks, runs and fights in 3D Explore.')); };
+        tabs.append(h('button', { type: 'button', 'data-t': '3d', class: 'on', onclick: () => setTab('3d') }, 'Preset model'), h('button', { type: 'button', 'data-t': 'draw', onclick: () => setTab('draw') }, 'Draw it'));
         const cv = h('canvas', { class: 'sp-b-cv' }); const info = h('div', { class: 'sp-b-cvinfo' }); const lookBox = h('div', { class: 'sp-b-look form' });
-        pane3.append(h('div', { class: 'sp-b-stage' }, cv, info), lookBox);
-        paneD.append(h('p', { class: 'hint' }, 'Draw your species, or load a photo of a drawing. It becomes the species portrait in the Species book and on characters. Turning a drawing into a 3D model is on the way; for now the 3D look comes from the Preset 3D model tab.'), h('div', { class: 'sp-pad-host' }));
+        R.insertBefore(h('div', { class: 'sp-b-stage' }, cv, info), tabs); pane3.append(lookBox);
+        paneD.append(h('p', { class: 'hint' }, 'Draw your species from the front, standing, arms hanging down, roughly inside the dashed body guide. Close the outlines and use Fill to colour clothes, fur or scales; anything left blank gets the skin colour. Ears, horns, hair and wings drawn around the guide come along too. The drawing is also the species portrait.'), make, h('div', { class: 'sp-pad-host' }));
         const drawLook = () => {
           const l = def.look; lookBox.innerHTML = ''; const ch = () => refresh3D();
+          if (l.fromDrawing) lookBox.appendChild(h('div', { class: 'sp-b-drawn' }, h('span', { html: MA.icon.svg('pencil') + ' The 3D body comes from your drawing. Skin, height and build still apply; ears, horns and the other extras come from the drawing instead.' }), h('button', { type: 'button', class: 'btn', onclick: () => { l.fromDrawing = false; drawMake(); drawLook(); ch(); } }, 'Use the preset body')));
+          else if (def.art || (pad && !pad.empty())) lookBox.appendChild(h('div', { class: 'sp-b-drawn' }, h('span', {}, 'You have a drawing of this species.'), h('button', { type: 'button', class: 'btn primary', onclick: () => { l.fromDrawing = true; drawMake(); drawLook(); ch(); } }, 'Use it as the 3D body')));
           lookBox.appendChild(h('div', { class: 'sp-b-outfits' }, OUTFITS.map(([k, n]) => h('button', { type: 'button', class: 'sp-chip' + (l.model === k ? ' on' : ''), title: 'Preview in this outfit (in 3D Explore the outfit comes from the hero class)', onclick: () => { l.model = k; drawLook(); ch(); } }, n))));
           const presets = h('select', { onchange: (e) => { const b = S.get(e.target.value); e.target.value = ''; if (!b) return; const m = l.model; Object.assign(l, S.LOOK0, JSON.parse(JSON.stringify(b.look || {})), { model: m }); l.skins = l.skins || []; drawLook(); ch(); } }, h('option', { value: '' }, 'Copy a look from…'), S.all().filter((s) => s.id !== def.id).map((s) => h('option', { value: s.id }, s.name)));
           const col = (k, title) => h('input', { type: 'color', value: l[k] || '#888888', title, oninput: (e) => { l[k] = e.target.value; ch(); } });
@@ -226,7 +233,7 @@
             chk('headwear', 'Show helmets and hats'));
         };
         drawLeft(); drawLook();
-        preview = Builder._preview = new Preview(cv, info); preview.show(def.look);
+        preview = Builder._preview = new Preview(cv, info); preview.show(curLook()); drawMake();
 
         // --- buttons ---
         const close = (v) => { if (preview) preview.dispose(); back.remove(); document.removeEventListener('keydown', key, true); resolve(v); };
@@ -234,7 +241,7 @@
         const save = () => {
           if (!String(def.name || '').trim()) { MA.dom.toast('Give your species a name first.', 'error'); const n = L.querySelectorAll('input[type=text]')[0]; if (n) n.focus(); return; }
           def.name = def.name.trim(); def.traits = def.traits.filter((t) => (t.name || '').trim()); def.subraces = def.subraces.filter((s) => (s.name || '').trim()).map((s, i) => Object.assign(s, { id: s.id || U.hashStr(s.name + i).toString(36) }));
-          if (pad) def.art = pad.data(); delete def.look._eyes; if (!def.look.skins.length) def.look.skins = [def.look.skin];
+          if (pad) def.art = pad.data(); if (!def.art) def.look.fromDrawing = false; delete def.look._eyes; if (!def.look.skins.length) def.look.skins = [def.look.skin];
           const saved = S.save(def); MA.dom.toast(`Saved "${saved.name}". Find it in Species, on any character, and in 3D Explore's hero select.`); close(saved);
         };
         box.appendChild(h('div', { class: 'modal-buttons' }, h('button', { class: 'btn', onclick: () => close(null) }, 'Cancel'), h('button', { class: 'btn primary', onclick: save }, 'Save species')));
@@ -266,6 +273,8 @@
 .sp-chip:hover{border-color:#8a6a24}.sp-chip.on{background:#8a6a24;color:#fff8e6;border-color:#5a3b22}
 .sp-b-tabs{display:flex;gap:4px;margin:2px 0 8px}.sp-b-tabs button{flex:1;padding:6px;border:1px solid #a88a50;background:#fffaf0;border-radius:4px;cursor:pointer;font-family:var(--serif);font-size:14px;color:var(--ink)}.sp-b-tabs button.on{background:#8a6a24;color:#fff8e6;border-color:#5a3b22}
 .sp-b-pane.hidden{display:none}
+.sp-b-stage{margin-bottom:8px}.sp-b-make{display:flex;gap:10px;align-items:center;margin:6px 0 8px}.sp-b-make .btn{white-space:nowrap}.sp-b-make .hint{margin:0;font-size:12px}
+.sp-b-drawn{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 8px;border:1px dashed #a88a50;border-radius:5px;background:rgba(255,250,235,.7);font-size:12.5px}.sp-b-drawn svg{width:14px;height:14px;vertical-align:-2px}.sp-b-drawn .btn{white-space:nowrap}
 .sp-b-stage{position:relative;height:340px;border:1px solid #c9b07a;border-radius:6px;background:radial-gradient(ellipse at 50% 35%,#fdf6e3,#d9c08c);overflow:hidden}
 .sp-b-cv{width:100%;height:100%;display:block;cursor:grab}
 .sp-b-cvinfo{position:absolute;left:8px;bottom:6px;font-size:11.5px;color:#6b5338;pointer-events:none}
@@ -280,4 +289,145 @@
 @media (max-width:820px){.sp-b-body{grid-template-columns:1fr;overflow:auto}.sp-b-left,.sp-b-right{max-height:none}}
 `));
   }
+})(window.MA);
+
+/* ---------- Drawing to 3D: a species drawing (front view, body guide) becomes a puffy, skinned 3D body ----------
+   The drawing is filled into a silhouette, split into head / body / arms / legs by the body guide, each part is
+   inflated into a rounded shape (deep in the middle, thin at the edges), front and back are stitched together,
+   and the result is bound to the character's own skeleton so every existing animation works. Arms are drawn
+   hanging down and are swung up onto the T-pose arm bones. Built on the fly from the saved drawing (cached). */
+(function (MA) {
+  const U = MA.util; const S = MA.Species; if (!S) return;
+  const W = 300, H = 400, GRID = 3;
+  // the body guide in the drawing pad (see Pad.drawGuide)
+  const GUIDE = {
+    head: { e: [150, 92, 52, 56] }, torso: { r: [100, 152, 200, 262] },
+    armR: { r: [68, 160, 96, 260] }, armL: { r: [204, 160, 232, 260] },
+    legR: { r: [106, 262, 144, 382] }, legL: { r: [156, 262, 194, 382] },
+  };
+  const PARTS = Object.keys(GUIDE);
+  const gdist = (g, x, y) => { if (g.e) { const [cx, cy, rx, ry] = g.e; return (Math.hypot((x - cx) / rx, (y - cy) / ry) - 1) * Math.min(rx, ry); } const [x0, y0, x1, y1] = g.r; const dx = Math.max(x0 - x, 0, x - x1), dy = Math.max(y0 - y, 0, y - y1); if (dx || dy) return Math.hypot(dx, dy); return -Math.min(x - x0, x1 - x, y - y0, y1 - y); };
+
+  // chamfer distance to the outside of a mask
+  function distField(mask) {
+    const d = new Float32Array(W * H); const INF = 1e6; for (let i = 0; i < W * H; i++) d[i] = mask[i] ? INF : 0;
+    const A = 1, B = 1.4142;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!d[i]) continue; let v = d[i]; if (x > 0) v = Math.min(v, d[i - 1] + A); else v = Math.min(v, A); if (y > 0) { v = Math.min(v, d[i - W] + A); if (x > 0) v = Math.min(v, d[i - W - 1] + B); if (x < W - 1) v = Math.min(v, d[i - W + 1] + B); } else v = Math.min(v, A); d[i] = v; }
+    for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const i = y * W + x; if (!d[i]) continue; let v = d[i]; if (x < W - 1) v = Math.min(v, d[i + 1] + A); else v = Math.min(v, A); if (y < H - 1) { v = Math.min(v, d[i + W] + A); if (x < W - 1) v = Math.min(v, d[i + W + 1] + B); if (x > 0) v = Math.min(v, d[i + W - 1] + B); } else v = Math.min(v, A); d[i] = v; }
+    return d;
+  }
+  // local thickness: the largest distance value nearby (so limbs stay round and the torso stays deep)
+  function maxFilter(src, r) {
+    const tmp = new Float32Array(W * H), out = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let m = 0; for (let k = Math.max(0, x - r); k <= Math.min(W - 1, x + r); k++) m = Math.max(m, src[y * W + k]); tmp[y * W + x] = m; }
+    for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) { let m = 0; for (let k = Math.max(0, y - r); k <= Math.min(H - 1, y + r); k++) m = Math.max(m, tmp[k * W + x]); out[y * W + x] = m; }
+    return out;
+  }
+
+  // read the drawing: silhouette, part of every pixel, colour texture (front + back)
+  function analyse(img, skin) {
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, W, H); const px = ctx.getImageData(0, 0, W, H).data;
+    const ink = new Uint8Array(W * H); let n = 0; for (let i = 0; i < W * H; i++) if (px[i * 4 + 3] > 24) { ink[i] = 1; n++; } if (n < 60) return null;
+    // close small gaps in outlines, then everything the outside can't reach is inside
+    const R = 2; const dil = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (!ink[y * W + x]) continue; for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H) dil[yy * W + xx] = 1; } }
+    const out = new Uint8Array(W * H); const st = []; for (let x = 0; x < W; x++) st.push(x, 0, x, H - 1); for (let y = 0; y < H; y++) st.push(0, y, W - 1, y);
+    while (st.length) { const y = st.pop(), x = st.pop(); if (x < 0 || y < 0 || x >= W || y >= H) continue; const i = y * W + x; if (out[i] || dil[i]) continue; out[i] = 1; st.push(x + 1, y, x - 1, y, x, y + 1, x, y - 1); }
+    // undo the gap-closing growth so the edge sits on the outer edge of the ink line
+    const sil = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) if (!out[i]) sil[i] = 1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!out[i]) continue; for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && !ink[yy * W + xx]) sil[yy * W + xx] = 0; } }
+    let area = 0; for (let i = 0; i < W * H; i++) if (sil[i]) area++; if (area < 400) return null;
+    // part of each silhouette pixel: the nearest guide shape
+    const part = new Int8Array(W * H).fill(-1); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!sil[i]) continue; let best = 0, bd = 1e9; for (let k = 0; k < PARTS.length; k++) { const d = gdist(GUIDE[PARTS[k]], x, y); if (d < bd) { bd = d; best = k; } } part[i] = best; }
+    // texture: skin fill under the drawing on the front; the back is a softer, mirrored copy
+    const tc = document.createElement('canvas'); tc.width = W * 2; tc.height = H; const t = tc.getContext('2d'); const sc = document.createElement('canvas'); sc.width = W; sc.height = H; const s2 = sc.getContext('2d'); const sd = s2.createImageData(W, H); const [r0, g0, b0] = U.hexToRgb(skin || '#e0ac85');
+    for (let i = 0; i < W * H; i++) if (sil[i]) { sd.data[i * 4] = r0; sd.data[i * 4 + 1] = g0; sd.data[i * 4 + 2] = b0; sd.data[i * 4 + 3] = 255; } s2.putImageData(sd, 0, 0);
+    t.fillStyle = skin || '#e0ac85'; t.fillRect(0, 0, W * 2, H); t.drawImage(sc, 0, 0); t.drawImage(img, 0, 0, W, H);
+    // back: the same colours (shirts stay shirts) but no face: the inside of the head guide is plain skin
+    const bk = document.createElement('canvas'); bk.width = W; bk.height = H; const bx = bk.getContext('2d'); bx.drawImage(sc, 0, 0); bx.drawImage(img, 0, 0, W, H); const bd = bx.getImageData(0, 0, W, H); const [hx, hy, hrx, hry] = GUIDE.head.e;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!sil[i] || PARTS[part[i]] !== 'head' || Math.hypot((x - hx) / hrx, (y - hy) / hry) > 0.92) continue; bd.data[i * 4] = r0; bd.data[i * 4 + 1] = g0; bd.data[i * 4 + 2] = b0; bd.data[i * 4 + 3] = 255; }
+    bx.putImageData(bd, 0, 0); t.save(); t.translate(W * 2, 0); t.scale(-1, 1); t.drawImage(bk, 0, 0); t.restore();
+    return { sil, part, tex: tc };
+  }
+
+  // bone rest positions in the bind space of the body mesh (independent of the current animation pose)
+  function restBones(THREE, body) {
+    const sk = body.skeleton; const out = {}; const bi = new THREE.Matrix4().copy(body.bindMatrixInverse); const m = new THREE.Matrix4();
+    sk.bones.forEach((b, i) => { m.copy(sk.boneInverses[i]).invert(); const p = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().multiplyMatrices(bi, m)); out[b.name] = { p, i }; });
+    return out;
+  }
+
+  function buildGeometry(THREE, A, bones) {
+    const B = (n) => bones[n] || bones[n.replace(/\./g, '')]; const need = ['root', 'hips', 'spine', 'chest', 'head', 'upperarm.l', 'lowerarm.l', 'wrist.l', 'upperarm.r', 'lowerarm.r', 'wrist.r', 'upperleg.l', 'lowerleg.l', 'foot.l', 'upperleg.r', 'lowerleg.r', 'foot.r'];
+    for (const n of need) if (!B(n)) return null;
+    const ground = B('root').p.y, shoulderY = B('upperarm.l').p.y; const s = (shoulderY - ground) / 230; const cx0 = B('hips').p.x, cz0 = B('hips').p.z;
+    const toBody = (x, y) => [cx0 + (x - 150) * s, ground + (382 - y) * s];
+    const { sil, part } = A; const P = (n) => PARTS.indexOf(n);
+    // blobs: the body (head, torso, legs together so they join smoothly) and each arm on its own
+    const blobs = [{ key: 'body', parts: [P('head'), P('torso'), P('legL'), P('legR')] }, { key: 'armL', parts: [P('armL')], side: 1 }, { key: 'armR', parts: [P('armR')], side: -1 }];
+    const pos = [], uv = [], si = [], sw = [], idx = [];
+    const weightsBody = (k, y) => {
+      const blend = (a, b, t) => [[a, 1 - t], [b, t]]; const sm = (e0, e1, v) => U.clamp((v - e0) / (e1 - e0), 0, 1);
+      const pn = PARTS[k];
+      if (pn === 'head') return [['head', 1]];
+      if (pn === 'legL' || pn === 'legR') { const sd = pn === 'legL' ? 'l' : 'r'; const knee = B('lowerleg.' + sd).p.y, foot = B('foot.' + sd).p.y, top = B('upperleg.' + sd).p.y; if (y > top) return blend('upperleg.' + sd, 'hips', sm(top, top + 0.12, y)); if (y > knee) return blend('lowerleg.' + sd, 'upperleg.' + sd, sm(knee - 0.05, knee + 0.05, y)); return blend('foot.' + sd, 'lowerleg.' + sd, sm(foot - 0.06, foot + 0.04, y)); }
+      const sp = B('spine').p.y, ch = B('chest').p.y; if (y < sp) return blend('hips', 'spine', sm(sp - 0.06, sp + 0.06, y)); if (y < ch) return blend('spine', 'chest', sm(ch - 0.08, ch + 0.04, y)); const hd = B('head').p.y; return blend('chest', 'head', sm(hd - 0.02, hd + 0.08, y));
+    };
+    for (const bl of blobs) {
+      const mask = new Uint8Array(W * H); let any = 0; for (let i = 0; i < W * H; i++) if (sil[i] && bl.parts.includes(part[i])) { mask[i] = 1; any++; } if (any < 40) continue;
+      const d = distField(mask); const rl = maxFilter(d, 14);
+      let place, weights;
+      if (bl.side) {
+        const sd = bl.side > 0 ? 'l' : 'r'; let minY = H, sx = 0, cnt = 0; for (let i = 0; i < W * H; i++) if (mask[i]) { minY = Math.floor(i / W); break; }
+        for (let y = minY; y < minY + 12; y++) for (let x = 0; x < W; x++) if (mask[y * W + x]) { sx += x; cnt++; } sx /= Math.max(1, cnt);
+        const sh = B('upperarm.' + sd).p, wr = B('wrist.' + sd).p; const a = new THREE.Vector3().subVectors(wr, sh); const len = a.length(); a.normalize(); const up = new THREE.Vector3(0, 1, 0); const nrm = up.clone().sub(a.clone().multiplyScalar(a.dot(up))).normalize();
+        place = (x, y) => { const dy = (y - minY) * s, dx = (x - sx) * s * bl.side; return [sh.x + a.x * dy + nrm.x * dx, sh.y + a.y * dy + nrm.y * dx, sh.z]; };
+        weights = (x, y) => { const t = (y - minY) * s / len; const sm = U.clamp((t - 0.38) / 0.24, 0, 1); if (t > 1.02) return [['wrist.' + sd, 1]]; return [['upperarm.' + sd, 1 - sm], ['lowerarm.' + sd, sm]]; };
+      } else {
+        place = (x, y) => { const p = toBody(x, y); return [p[0], p[1], cz0]; };
+        weights = (x, y) => weightsBody(part[y * W + x], toBody(x, y)[1]);
+      }
+      // grid points
+      const gw = Math.floor((W - 1) / GRID) + 1, gh = Math.floor((H - 1) / GRID) + 1; const fi = new Int32Array(gw * gh).fill(-1), bi = new Int32Array(gw * gh).fill(-1);
+      const pushV = (x, y, z, u, v, w) => { const p = place(x, y); pos.push(p[0], p[1], p[2] + z); uv.push(u, v); const ws = w.filter((q) => q[1] > 0.001).slice(0, 4); const ids = [0, 0, 0, 0], wt = [0, 0, 0, 0]; let tot = 0; ws.forEach((q, k) => { ids[k] = B(q[0]).i; wt[k] = q[1]; tot += q[1]; }); for (let k = 0; k < 4; k++) wt[k] /= tot || 1; if (!tot) { ids[0] = B('hips').i; wt[0] = 1; } si.push(...ids); sw.push(...wt); return pos.length / 3 - 1; };
+      for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { const x = i * GRID, y = j * GRID; const k = y * W + x; if (!mask[k]) continue; const dd = d[k], r = Math.max(rl[k], dd); const hgt = Math.sqrt(Math.max(0, r * r - (r - dd) * (r - dd))) * 1.15 * s + 0.004; const w = weights(x, y);
+        fi[j * gw + i] = pushV(x, y, hgt, x / (2 * W), y / H, w); bi[j * gw + i] = pushV(x, y, -hgt, 1 - x / (2 * W), y / H, w); }
+      const tris = []; const tri = (a, b, c) => { tris.push([a, b, c]); };
+      for (let j = 0; j < gh - 1; j++) for (let i = 0; i < gw - 1; i++) { const a = j * gw + i, b = a + 1, c = a + gw, dd = c + 1; const ia = fi[a] >= 0, ib = fi[b] >= 0, ic = fi[c] >= 0, id = fi[dd] >= 0; const n = ia + ib + ic + id;
+        if (n === 4) { tri(a, c, b); tri(b, c, dd); } else if (n === 3) { if (!id) tri(a, c, b); else if (!ia) tri(b, c, dd); else if (!ib) tri(a, c, dd); else tri(a, dd, b); } }
+      const edges = new Map(); const ek = (p, q) => (p < q ? p + ',' + q : q + ',' + p);
+      for (const [a, b, c] of tris) { idx.push(fi[a], fi[b], fi[c], bi[a], bi[c], bi[b]); for (const [p, q] of [[a, b], [b, c], [c, a]]) { const k = ek(p, q); const e = edges.get(k); if (e) e.n++; else edges.set(k, { n: 1, p, q }); } }
+      // rim: own vertices with the front colours (sharing the back's would smear the whole texture across it)
+      const dup = (v, uu, vv) => { pos.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]); uv.push(uu, vv); si.push(si[v * 4], si[v * 4 + 1], si[v * 4 + 2], si[v * 4 + 3]); sw.push(sw[v * 4], sw[v * 4 + 1], sw[v * 4 + 2], sw[v * 4 + 3]); return pos.length / 3 - 1; };
+      const rim = new Map(); const rv = (g) => { let r = rim.get(g); if (!r) { // colour of the rim: a few pixels inside the outline, past the ink line
+          let x = (g % gw) * GRID, y = Math.floor(g / gw) * GRID; const D = (xx, yy) => (xx < 0 || yy < 0 || xx >= W || yy >= H ? 0 : d[yy * W + xx]);
+          for (let k = 0; k < 7; k++) { const gx = D(x + 1, y) - D(x - 1, y), gy = D(x, y + 1) - D(x, y - 1); const l = Math.hypot(gx, gy) || 1; x = U.clamp(Math.round(x + gx / l), 0, W - 1); y = U.clamp(Math.round(y + gy / l), 0, H - 1); }
+          const uu = x / (2 * W), vv = y / H; r = [dup(fi[g], uu, vv), dup(bi[g], uu, vv)]; rim.set(g, r); } return r; };
+      for (const e of edges.values()) if (e.n === 1) { const [pf, pb] = rv(e.p), [qf, qb] = rv(e.q); idx.push(pf, pb, qf, qf, pb, qb); }
+    }
+    if (!idx.length) return null;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
+    return g;
+  }
+
+  const imgCache = new Map(), geoCache = new Map(), texCache = new Map();
+  const decode = (art) => { let e = imgCache.get(art); if (!e) { e = { img: new Image(), ok: false, cbs: [] }; e.img.onload = () => { e.ok = true; e.cbs.splice(0).forEach((f) => f()); }; e.img.src = art; imgCache.set(art, e); } return e; };
+  const ORIG = /_(Head|Head_Hooded|Body|ArmLeft|ArmRight|LegLeft|LegRight|Helmet|Hat|Cape)$/;
+
+  // show the original body again (when a look no longer uses a drawing)
+  S.undrawBody = (root) => { root.traverse((o) => { if (o.userData.spHid) { o.visible = true; delete o.userData.spHid; } }); };
+  // replace the character's body with the drawing; returns false if the drawing can't be used
+  S.drawBody = function (THREE, root, L) {
+    const art = L.art; if (!art) return false; const key = U.hashStr(art) + ':' + (L.skin || ''); root.userData.spDraw = key;
+    const e = decode(art); if (!e.ok) { e.cbs.push(() => { if (root.userData.spDraw === key) S.drawBody(THREE, root, L); }); return true; }
+    let body = null; root.traverse((o) => { if (!body && o.isSkinnedMesh && /_Body/.test(o.name + (o.parent ? o.parent.name : ''))) body = o; }); if (!body) root.traverse((o) => { if (!body && o.isSkinnedMesh) body = o; }); if (!body) return false;
+    const bones = restBones(THREE, body); const wl = bones['wrist.l'] || bones.wristl; const bkey = Math.round(bones.head ? bones.head.p.y * 1000 : 0) + ':' + Math.round(wl ? wl.p.x * 1000 : 0);
+    const ak = U.hashStr(art) + ':' + (L.skin || '');
+    let A = texCache.get(ak); if (!A) { const an = analyse(e.img, L.skin); if (!an) return false; const t = new THREE.CanvasTexture(an.tex); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; A = { an, tex: t }; if (texCache.size > 24) texCache.delete(texCache.keys().next().value); texCache.set(ak, A); }
+    const gk = U.hashStr(art) + '|' + bkey; let g = geoCache.get(gk); if (g === undefined) { g = buildGeometry(THREE, A.an, bones); if (geoCache.size > 24) geoCache.delete(geoCache.keys().next().value); geoCache.set(gk, g); } if (!g) return false;
+    root.traverse((o) => { if (o.userData.spDrawn) { o.parent && o.parent.remove(o); } });
+    const mesh = new THREE.SkinnedMesh(g, new THREE.MeshLambertMaterial({ map: A.tex })); mesh.name = 'Drawn_Body'; mesh.userData.spPart = true; mesh.userData.spShared = true; mesh.userData.spDrawn = true; mesh.castShadow = true; mesh.frustumCulled = false;
+    let host = body.parent; mesh.position.copy(body.position); mesh.quaternion.copy(body.quaternion); mesh.scale.copy(body.scale); while (host && host !== root && ORIG.test(host.name)) { mesh.updateMatrix(); mesh.applyMatrix4(host.matrix); host = host.parent; } host.add(mesh); mesh.bind(body.skeleton, body.bindMatrix);
+    root.traverse((o) => { if (o !== mesh && ORIG.test(o.name) && o.visible) { o.visible = false; o.userData.spHid = true; } });
+    return true;
+  };
 })(window.MA);

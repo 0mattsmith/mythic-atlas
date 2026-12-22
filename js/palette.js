@@ -33,6 +33,7 @@
     const stlName = (s) => s.name || (MA.SETTLEMENTS[s.type] || {}).name || 'Settlement';
     for (const s of w.settlements) { if (s.hidden && !a.dmMode) continue; const d = MA.SETTLEMENTS[s.type] || {}; out.push({ kind: 'Place', label: stlName(s), sub: d.name, icon: s.icon || d.icon, go: async () => { await toWorld(); a.worldEd.flyTo(s, 'settlement'); } }); }
     for (const m of w.markers) { if (m.hidden && !a.dmMode) continue; const d = MA.MARKERS[m.type] || {}; out.push({ kind: 'Place', label: m.name || d.name, sub: d.name, icon: m.icon || d.icon, go: async () => { await toWorld(); a.worldEd.flyTo(m, 'marker'); } }); }
+    if (MA.Leaders) out.push(...MA.Leaders.searchItems());
     for (const l of w.labels) out.push({ kind: 'Label', label: l.text, sub: 'Map label', icon: 'quill', go: async () => { await toWorld(); a.worldEd.flyTo(l, 'label'); } });
     for (const ln of w.lines) if (ln.name) { const d = MA.WORLD_LINES[ln.kind] || {}; out.push({ kind: 'Place', label: ln.name, sub: d.name, icon: d.icon, go: async () => { await toWorld(); const p = ln.points[Math.floor(ln.points.length / 2)]; a.animateCam(a.worldEd.view, { x: p[0], y: p[1], z: Math.max(a.worldEd.view.cam.z, 8) }, 600); a.worldEd.select({ type: 'line', id: ln.id }); } }); }
     for (const s of w.settlements) {
@@ -62,7 +63,9 @@
       c('Toggle grid', 'hexes', () => a.cycleGrid(), 'G'), c('Move arrows on / off', 'arrow-cursor', () => MA.Gizmo && MA.Gizmo.toggle(), 'T'), c('Day / night', 'moon', () => a.toggleNight(), 'N'), c('DM view / Player view', 'eye-target', () => $('#btn-dm').click()), c('Parchment / colourful style', 'paint-bucket', () => $('#btn-theme').click(), '', 'theme'),
       c('Fit to screen', 'compass', () => a.ed.fit(true), '0'), c('Zoom in', 'magnifying-glass', () => a.zoomBy(1.3), '+'), c('Zoom out', '', () => a.zoomBy(1 / 1.3), '-'), c('Show / hide minimap', '', () => $('#btn-minimap').click()),
       c('Layers', 'stack', () => MA.ui.setTab('layers')), c('Settings', 'cog', () => MA.ui.setTab('map')), c('Help & shortcuts', 'info', () => a.help(), '?'), c('Take the tour', 'direction-sign', () => MA.Tour && MA.Tour.start()),
+      MA.Globe ? c('Globe: planets and their maps', 'world', () => MA.Globe.open(), '', 'planet earth spin sphere') : null,
       MA.Explore ? c('Explore in 3D', 'mountain-road', () => $('#btn-explore').click()) : null,
+      MA.WarUI && a.mode === 'world' ? c('Run / pause time (armies march and fight)', 'crossed-swords', () => MA.WarUI.toggle(), 'P', 'war simulation play') : null, MA.WarUI && a.mode === 'world' ? c('War log and realms', 'scroll-unfurled', () => MA.WarUI.open('log'), '', 'battle history relations') : null,
       a.mode === 'interior' ? c('Back to the town', 'medieval-village-01', () => a.exitToTown(), 'Esc') : null, a.mode !== 'world' ? c('Back to the world map', 'treasure-map', () => toWorld(), '') : null,
     ];
     return list.filter(Boolean);

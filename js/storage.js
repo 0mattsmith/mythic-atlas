@@ -34,7 +34,7 @@
     const db = await openDB(); return new Promise((res, rej) => { const out = []; const t = db.transaction('index', 'readonly'); const rq = t.objectStore('index').openCursor(); rq.onsuccess = () => { const c = rq.result; if (c) { out.push(c.value); c.continue(); } else res(out.sort((a, b) => b.updated - a.updated)); }; rq.onerror = () => rej(rq.error); });
   };
   S.save = async (w, thumb) => {
-    w.updated = Date.now(); const data = S.serialize(w); const meta = { id: w.id, name: w.name, W: w.W, H: w.H, updated: w.updated, created: w.created, thumb: thumb || '', settlements: w.settlements.length, towns: Object.keys(w.towns).length };
+    w.updated = Date.now(); const data = S.serialize(w); const meta = { id: w.id, name: w.name, W: w.W, H: w.H, updated: w.updated, created: w.created, thumb: thumb || '', settlements: w.settlements.length, towns: Object.keys(w.towns).length, mpc: w.settings.milesPerCell, preset: w.preset || '' };
     if (S.mode === 'ls') { LS.set('w:' + w.id, data); const idx = JSON.parse(LS.get('index') || '[]').filter((m) => m.id !== w.id); idx.unshift(meta); LS.set('index', JSON.stringify(idx)); return; }
     await tx('worlds', 'readwrite', (st) => st.put({ id: w.id, data })); await tx('index', 'readwrite', (st) => st.put(meta));
   };

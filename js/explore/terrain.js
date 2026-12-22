@@ -171,8 +171,14 @@ vec3 terrainColor() {
         #include <common>
         #include <fog_pars_fragment>
         uniform float uTime; uniform vec3 sunDir, sunCol, skyCol, zenCol, deepCol, shallowCol; uniform sampler2D heightTex, detailTex; uniform vec2 hScale; uniform float night;
+        uniform highp sampler2D lakeTex;
         varying vec3 vW; varying vec2 vUv; varying float vFlow;
         void main() {
+          #if defined(RIVER) && !defined(CANAL)
+          { vec2 lq = vW.xz * hScale; if (lq.x >= 0.0 && lq.y >= 0.0 && lq.x <= 1.0 && lq.y <= 1.0) { float ll = texelFetch(lakeTex, ivec2(floor(lq * vec2(textureSize(lakeTex, 0) - 1) + 0.5)), 0).r;
+          if (abs(vW.y - ll) < 0.35) discard; // the lake is already there
+          } }
+          #endif
           float th = texture2D(heightTex, vW.xz * hScale).r; float depth = max(0.0, vW.y - th);
           #ifdef CANAL
           depth = 1.6;
@@ -226,6 +232,10 @@ vec3 terrainColor() {
           float alpha = clamp(0.38 + dd * 0.75 + fres * 0.35 + fo * 0.3, 0.0, 0.97) * smoothstep(0.0, 0.7, depth + 0.03);
           #ifdef RIVER
           alpha *= smoothstep(0.0, 0.07, vUv.x) * smoothstep(1.0, 0.93, vUv.x);
+          #ifndef CANAL
+          // down at sea level the sea already covers the bed, so the river fades out into it
+          alpha *= mix(1.0, smoothstep(0.08, 0.5, vW.y), smoothstep(-0.02, -0.25, th)); if (alpha < 0.01) discard;
+          #endif
           #endif
           #ifdef CANAL
           alpha = 0.94;
@@ -245,12 +255,15 @@ vec3 terrainColor() {
     // sea: a grid that is fine near the land and extends far beyond the map edge
     { const ext = 30000; const g = new THREE.PlaneGeometry(G.sizeX + ext * 2, G.sizeZ + ext * 2, 64, 64); g.rotateX(-Math.PI / 2); g.translate(G.sizeX / 2, 0, G.sizeZ / 2); const add = new Float32Array(g.attributes.position.count); g.setAttribute('flow', new THREE.BufferAttribute(add, 1)); const m = new THREE.Mesh(g, seaMat); m.renderOrder = 1; group.add(m); E.sea = m; }
     // lakes: the flooded ground and one ring that ends under the bank. Runs break at fixed places, so rows of ripples meet
+    // where a lake surface lies, and how high: a river that runs into it is not drawn a second time on top
+    const over = new Float32Array(G.NX * G.NZ).fill(-1e4); const overTex = new THREE.DataTexture(over, G.NX, G.NZ, THREE.RedFormat, THREE.FloatType); overTex.minFilter = overTex.magFilter = THREE.NearestFilter; rivMat.uniforms.lakeTex = { value: overTex };
     const sheet = (samples, level) => {
       const NXc = G.NX, SPc = G.SP; const rows = new Map(); for (const k of samples) { const i = k % NXc, j = (k / NXc) | 0; for (let dj = -1; dj <= 1; dj++) { let s = rows.get(j + dj); if (!s) rows.set(j + dj, s = new Set()); s.add(i - 1).add(i).add(i + 1); } }
-      const pos = [], idx = []; let v = 0; for (const [j, s] of rows) { const a = [...s].sort((p, q) => p - q); for (let q = 0; q < a.length;) { let e = q; while (e + 1 < a.length && a[e + 1] === a[e] + 1 && (a[e + 1] & 7)) e++; const x0 = (a[q] - 0.5) * SPc, x1 = (a[e] + 0.5) * SPc, z0 = (j - 0.5) * SPc, z1 = z0 + SPc; pos.push(x0, level, z0, x1, level, z0, x0, level, z1, x1, level, z1); idx.push(v, v + 2, v + 1, v + 1, v + 2, v + 3); v += 4; q = e + 1; } }
+      const pos = [], idx = []; let v = 0; for (const [j, s] of rows) { const a = [...s].sort((p, q) => p - q); for (let q = 0; q < a.length;) { let e = q; while (e + 1 < a.length && a[e + 1] === a[e] + 1 && (a[e + 1] & 7)) e++; if (j >= 0 && j < G.NZ) for (let i = Math.max(0, a[q]); i <= Math.min(NXc - 1, a[e]); i++) over[j * NXc + i] = level; const x0 = (a[q] - 0.5) * SPc, x1 = (a[e] + 0.5) * SPc, z0 = (j - 0.5) * SPc, z1 = z0 + SPc; pos.push(x0, level, z0, x1, level, z0, x0, level, z1, x1, level, z1); idx.push(v, v + 2, v + 1, v + 1, v + 2, v + 3); v += 4; q = e + 1; } }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(v * 2), 2)); g.setAttribute('flow', new THREE.Float32BufferAttribute(new Float32Array(v), 1)); g.setIndex(idx); const m = new THREE.Mesh(g, seaMat); m.renderOrder = 1; group.add(m);
     };
     for (const L of G.lakes) {
+      if (L.open) continue; // the sea covers it
       if (MA.Water && L.samples && L.samples.length) { sheet(L.samples, L.level); continue; }
       const cellSet = new Set(); const W = G.world.W, H = G.world.H; for (const c of L.cells) { const x = c % W, y = (c / W) | 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H) cellSet.add(yy * W + xx); } }
       const pos = [], idx = []; const C = G.CELL; let v = 0;
@@ -275,10 +288,16 @@ vec3 terrainColor() {
       if (MA.Water && MA.Water.shoreOf) { const WA = MA.Water, w = G.world, wt = WA.of(w), S = WA.shoreOf(w); for (const [id, b] of Object.entries(wt.bodies)) { const p = b && WA.props(b, w); if (!p || p.bank.style !== 'wall') continue; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; for (let i = 0; i < wt.mask.length; i++) if (wt.mask[i] === +id) { const x = i % w.W, y = (i / w.W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } if (x1 < 0) continue; x0 -= 2; y0 -= 2; x1 += 3; y1 += 3; const c = Math.max(0.09, Math.max(x1 - x0, y1 - y0) / 900), gw = Math.ceil((x1 - x0) / c), gh = Math.ceil((y1 - y0) / c); const m = new Uint8Array(gw * gh); for (let y = 1; y < gh - 1; y++) for (let x = 1; x < gw - 1; x++) { const X0 = x0 + (x + 0.5) * c, Y0 = y0 + (y + 0.5) * c; if (X0 > 0 && Y0 > 0 && X0 < w.W && Y0 < w.H && S.wet(X0, Y0) && S.body(X0, Y0) === +id) m[y * gw + x] = 1; }
           for (const r of WA.trace(m, gw, gh)) if (Math.abs(r.area) * c * c > 0.05) { let q = MA.draw.smoothClosed(WA.ringPoints(r, c, c * 0.45), 1).map((k) => [(x0 + k[0]) * G.CELL, (y0 + k[1]) * G.CELL]); if (r.area < 0) q = q.reverse(); ringWall(q, p.bank.wall); } } }
       if (MA.Water && MA.Water.holesOf) for (const T0 of G.towns) for (const wp of T0.water || []) { if (wp.world || !wp.pts) continue; const p = MA.Water.props(wp.poly, G.world); if (p.bank.style === 'wall') ringWall(wp.pts, p.bank.wall); }
+      // where rivers meet, no quay crosses the other river: the quay follows the rounded corner instead
+      const fills = (G.corners || []).filter((c) => c.pts && !c.calm).map((c) => c.pts.map((q) => [q.x, q.z]));
+      const others = (R) => { const near = []; if (R.town) return () => false; for (const Q of G.rivers) { if (Q === R || Q.town) continue; const end = Math.min(Q.pts.length, Q.drawTo || 1e9); for (let i = 0; i < end; i++) near.push(Q.pts[i]); } const cells = new Map(), C = 40; for (const q of near) { const k = Math.floor(q.x / C) + ',' + Math.floor(q.z / C); (cells.get(k) || cells.set(k, []).get(k)).push(q); }
+        return (x, z) => { const i = Math.floor(x / C), j = Math.floor(z / C); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of cells.get((i + a) + ',' + (j + b)) || []) if (Math.hypot(q.x - x, q.z - z) < q.w / 2 - 0.4) return true; return fills.some((f) => MA.geom.pointInPoly(x, z, f)); }; };
+      for (const c of G.corners || []) { if (!c.edge || c.edge.length < 2) continue; const R = G.rivers.find((q) => q.line && q.line.id === c.line); const walls = R && R.bank ? R.bank.style === 'wall' : inTown(c.edge[0].x, c.edge[0].z); if (!walls) continue; const col = R && R.bank ? wallCol(R.bank.wall) : [stone, cap]; const m = c.edge.length >> 1; const wetAt = (s) => { const [x, z] = side(c.edge, m, s * 2.5); return G.waterAt(x, z) > G.heightAt(x, z) || fills.some((f) => MA.geom.pointInPoly(x, z, f)); }; const sgn = wetAt(1) ? -1 : 1;
+        const T = c.edge.map((q, i) => { const [ex, ez] = side(c.edge, i, sgn * G.SP * 0.8), [x, z] = side(c.edge, i, sgn * 0.25); return { x, z, y: U.clamp(G.heightAt(ex, ez), q.y + 0.3, q.y + 3.2) + 0.08 }; }); banks.push(strip(THREE, T, 0, 0.5, -3.8, 0, col[0])); banks.push(strip(THREE, T, 0, 0.7, 0, 0.12, col[1])); banks.push(strip(THREE, T, sgn * 1.4, 2.4, -1.6, 0.02, col[0])); }
       for (const R of G.rivers) {
-        const P = R.pts; if (P.length < 3) continue; const falls = new Set(); for (const f of R.fallInfo || []) for (let d = -2; d <= 2; d++) falls.add(f.i + d);
+        const P = R.pts; if (P.length < 3) continue; const inOther = others(R); const falls = new Set(); for (const f of R.fallInfo || []) for (let d = -2; d <= 2; d++) falls.add(f.i + d);
         const col = R.bank && R.bank.style === 'wall' ? wallCol(R.bank.wall) : [stone, cap]; const town = P.map((q, i) => (R.bank ? R.bank.style === 'wall' : inTown(q.x, q.z)) && !falls.has(i)); // the bank chosen for this river, or quays in towns
-        for (const sgn of [-1, 1]) for (const run of runs(P, (i) => town[i] && !(R.drawTo != null && i > R.drawTo) && !openWater(P[i]))) {
+        for (const sgn of [-1, 1]) for (const run of runs(P, (i) => town[i] && !(R.drawTo != null && i > R.drawTo) && !openWater(P[i]) && !inOther(...side(P, i, sgn * (P[i].w / 2 + 0.25))))) {
                     // the wall follows the street level along the bank: never a parapet towering over the ground
           const T = run.map((q) => { const i = P.indexOf(q); q.walled = true; const [ex, ez] = side(P, i, sgn * (q.w / 2 + G.SP * 0.8)), [wx, wz] = side(P, i, sgn * (q.w / 2 + 0.25)); return { x: wx, z: wz, y: U.clamp(G.heightAt(ex, ez), q.y + 0.3, q.y + 3.2) + 0.08 }; });
           for (let k = 1; k < T.length - 1; k++) T[k].y = (T[k - 1].y + T[k].y * 2 + T[k + 1].y) / 4;
@@ -329,6 +348,11 @@ vec3 terrainColor() {
       const pos = [], idx = []; let v = 0; const L = wpoly.level; for (const k of set) { const x = (k % NXc) * SPc - SPc / 2, z = ((k / NXc) | 0) * SPc - SPc / 2; pos.push(x, L, z, x + SPc, L, z, x, L, z + SPc, x + SPc, L, z + SPc); idx.push(v, v + 2, v + 1, v + 1, v + 2, v + 3); v += 4; }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(v * 2), 2)); g.setAttribute('flow', new THREE.Float32BufferAttribute(new Float32Array(v), 1)); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere(); const m = new THREE.Mesh(g, seaMat); m.renderOrder = 1; group.add(m);
     }
+    overTex.needsUpdate = true;
+    // the corners where rivers meet
+    let nth = 0; for (const c of G.corners || []) { if (!c.pts) continue; const up6 = nth++ % 8; let area = 0; const n = c.pts.length; for (let i = 0; i < n; i++) { const a = c.pts[i], b = c.pts[(i + 1) % n]; area += a.x * b.z - b.x * a.z; } const sg = area > 0 ? 1 : -1; const V = c.pts.map((p, i) => { const a = c.pts[(i + n - 1) % n], b = c.pts[(i + 1) % n], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1; return { x: p.x + dz / l * sg * 0.8, z: p.z - dx / l * sg * 0.8, y: p.y + 0.24 - up6 * 0.015 }; });
+      const tri = THREE.ShapeUtils.triangulateShape(V.map((p) => new THREE.Vector2(p.x, p.z)), []); const idx = []; for (const t of tri) { const [a, b, d] = t.map((i) => V[i]); const up = (b.z - a.z) * (d.x - a.x) - (b.x - a.x) * (d.z - a.z) > 0; idx.push(...(up ? t : [t[0], t[2], t[1]])); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(V.flatMap((p) => [p.x, p.y, p.z]), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(V.flatMap((p) => [0.5, p.z / 12]), 2)); g.setAttribute('flow', new THREE.Float32BufferAttribute(new Float32Array(n), 1)); g.setIndex(idx); g.computeBoundingSphere(); const m = new THREE.Mesh(g, rivMat); m.renderOrder = 1.5 + up6 * 0.01; group.add(m); } // drawn first and a touch higher, so the rivers under it are hidden and the water never doubles up
     // rivers: ribbons with flow speed from slope
     for (const R of G.rivers) {
       // waterfalls: hold the upper pool level right up to the lip, then drop straight down
@@ -337,7 +361,10 @@ vec3 terrainColor() {
       const n = P.length; if (n < 2) continue; const pos = [], uv = [], flow = [], idx = []; let dist = 0;
       const toEnd = new Float32Array(n); for (let i = n - 2; i >= 0; i--) toEnd[i] = toEnd[i + 1] + Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z); // a joining river ends in a rounded mouth
       // inside the sea or a lake there is water already
-      const under = (i) => { if (!G.wet || R.town) return false; for (let q = -1; q <= 1; q++) { const p = P[U.clamp(i + q, 0, n - 1)]; const k = G.sampleIndex(p.x, p.z); if (!G.wet[k] || Math.abs((G.wet[k] === 1 ? 0 : G.wl[k]) - p.y) > 0.4) return false; } return true; };
+      const under = (i) => { if (!G.wet || R.town) return false; return openAt(P[i].x, P[i].z, P[i].y); };
+      const openAt = (x, z, y) => { const k = G.sampleIndex(x, z); return !!G.wet[k] && Math.abs((G.wet[k] === 1 ? 0 : G.wl[k]) - y) <= 0.4; };
+      // where a side of the river lies out in open water, its surface stops just past the last bit of shore, so no edge shows in the sea
+      const reachOf = (p, nx, nz, hw) => { if (!G.wet || R.town || !openAt(p.x + nx * hw, p.z + nz * hw, p.y)) return hw; let d = hw; while (d > 0 && openAt(p.x + nx * d, p.z + nz * d, p.y)) d -= G.SP * 0.5; return Math.min(hw, Math.max(0, d) + G.SP * 0.6); };
       // flow speed from the slope, smoothed along the river: near-still on the flat, rushing on steep stretches
       const raw = new Float32Array(n); for (let i = 0; i < n - 1; i++) raw[i] = P[i + 1].plunge || P[i + 1].lip ? 0 : U.clamp((P[i].y - P[i + 1].y) / Math.max(0.1, Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z)) * 5, 0, 1); raw[n - 1] = raw[Math.max(0, n - 2)];
       const flowAt = new Float32Array(n); for (let i = 0; i < n; i++) { let sum = 0, c = 0; for (let q = -6; q <= 6; q++) { const j = i + q; if (j < 0 || j >= n) continue; sum += raw[j]; c++; } flowAt[i] = R.town ? Math.min(0.25, sum / c) : sum / c; }
@@ -348,7 +375,7 @@ vec3 terrainColor() {
         if (i > 0) dist += Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z, P[i].y - P[i - 1].y);
         const hw = (P[i].w / 2 + (P[i].walled ? 0.3 : 1.2)) * (R.joins && toEnd[i] < P[i].w / 2 ? Math.sqrt(Math.max(0.04, 1 - (1 - toEnd[i] / (P[i].w / 2)) ** 2)) : 1); const drop = i < n - 1 ? (P[i].y - P[i + 1].y) / Math.max(0.1, Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z)) : 0;
         const y = P[i].y + 0.05;
-        pos.push(P[i].x + nx * hw, y, P[i].z + nz * hw, P[i].x - nx * hw, y, P[i].z - nz * hw); uv.push(0, dist / Math.max(4, P[i].w), 1, dist / Math.max(4, P[i].w)); const f = flowAt[i]; flow.push(f, f);
+        const hl = reachOf(P[i], nx, nz, hw), hr = reachOf(P[i], -nx, -nz, hw); pos.push(P[i].x + nx * hl, y, P[i].z + nz * hl, P[i].x - nx * hr, y, P[i].z - nz * hr); uv.push(0, dist / Math.max(4, P[i].w), 1, dist / Math.max(4, P[i].w)); const f = flowAt[i]; flow.push(f, f);
         if (i < n - 1 && !(under(i) && under(i + 1))) { const v = i * 2; idx.push(v, v + 2, v + 1, v + 1, v + 2, v + 3); }
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('flow', new THREE.Float32BufferAttribute(flow, 1)); g.setIndex(idx); g.computeBoundingSphere();

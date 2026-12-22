@@ -26,7 +26,14 @@
       this.setWorld(world);
     }
     setWorld(world) {
-      this.world = world; this.renderer = new MA.WorldRenderer(world); this.rasterCache = null; this.history.clear(); this.sel = null;
+      this.world = world; this.renderer = new MA.WorldRenderer(world, { live: this.livePaint() }); this.rasterCache = null; this.history.clear(); this.sel = null;
+    }
+    // how the map sheet shows itself while it is still being painted (see startPass in world-render.js)
+    livePaint() {
+      const app = this.app;
+      return { current: (r) => this.renderer === r, centre: () => (this.view && this.view.cam && this.view.cam.z ? [this.view.cam.x, this.view.cam.y] : null),
+        painted: (rect) => { if (app.ed === this) app.requestRender(rect || undefined); },
+        done: () => { app._miniVersion = (app._miniVersion || 0) + 1; if (this._thumbEarly) { this._thumbEarly = false; app.dirty = true; app.autosave(); } } }; // saved while half painted: save again for a proper thumbnail
     }
     get layers() { return this.world.settings.layers; }
     bounds() { return { x: 0, y: 0, w: this.world.W, h: this.world.H }; }
@@ -127,7 +134,7 @@
       const st = L.settlements ? this.stlAt(wx, wy, mode) : null; if (st) return { type: 'settlement', id: st.id };
       if (L.markers) for (let i = w.markers.length - 1; i >= 0; i--) { const m = w.markers[i]; if (m.hidden && !dm) continue; if (!this.hitOk('marker', m, mode)) continue; if (MA.WorldExtras && MA.WorldExtras.isSpecial(m)) { if (MA.WorldExtras.hit(m, wx, wy, z)) return { type: 'marker', id: m.id }; continue; } const s = 24 * (m.scale || 1) / z; if (Math.abs(wx - m.x) < s * 0.55 && wy < m.y + 2 / z && wy > m.y - s * 1.5) return { type: 'marker', id: m.id }; }
       if (L.labels) for (let i = w.labels.length - 1; i >= 0; i--) { const l = w.labels[i]; if (!this.hitOk('label', l, mode)) continue; const ctx = this.app.ctx; ctx.save(); ctx.font = this.labelFont(l, l.size); const tw = ctx.measureText(l.text).width * (1 + (l.style === 'region' ? 0.25 : 0.05)); ctx.restore(); const [lx, ly] = G.toLocal(wx, wy, { x: l.x, y: l.y, rot: l.angle || 0 }); if (Math.abs(lx) < tw / 2 && Math.abs(ly) < l.size * 0.6) return { type: 'label', id: l.id }; }
-      for (let i = w.lines.length - 1; i >= 0; i--) { const ln = w.lines[i]; if (!this.lineVisible(ln) || !this.hitOk('line', ln, mode)) continue; const tol = Math.max(6 / z, (MA.WORLD_LINES[ln.kind].width * (ln.width || 1)) / 2 + 2 / z); if (G.distToPolyline(wx, wy, ln.points) < tol) return { type: 'line', id: ln.id }; }
+      for (let i = w.lines.length - 1; i >= 0; i--) { const ln = w.lines[i]; if (!this.lineVisible(ln) || !this.hitOk('line', ln, mode)) continue; const tol = Math.max(6 / z, (MA.WORLD_LINES[ln.kind].width * (ln.width || 1)) / 2 + 2 / z); if (G.distToPolyline(wx, wy, ln.kind === 'river' && MA.Water && MA.Water.riverPath ? MA.Water.riverPath(ln) : ln.points) < tol) return { type: 'line', id: ln.id }; }
       return null;
     }
     lineVisible(ln) { const L = this.layers; return ln.kind === 'river' ? L.rivers : ln.kind === 'border' ? L.borders : L.roads; }
@@ -147,7 +154,7 @@
       if (t === 'select') {
         if (this.lockButtonDown(sx, sy)) return;
         if (this.sel && this.lockOf(this.sel.type, this.getSel()) === 'sel' && MA.geom.pointInPoly(wx, wy, this.outlineOf(this.sel.type, this.getSel()))) { this.drag = { kind: 'locked' }; return; }
-        if (this.lockHover) { if (this.sel) this.select(null); this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam } }; return; }
+        if (this.lockHover) { if (this.sel) this.select(null); if (this.lockHover.type === 'label' && MA.WorldExtras && MA.WorldExtras.crossingClick(this, wx, wy, sx, sy)) return; this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam } }; return; }
         const ln = this.sel && this.sel.type === 'line' ? this.getSel() : null;
         if (ln && !this.posLocked('line', ln)) { const z = this.view.cam.z; const vi = ln.points.findIndex((p) => Math.hypot(p[0] - wx, p[1] - wy) < 7 / z); if (vi >= 0) { this.drag = { kind: 'vertex', obj: ln, vi }; return; } }
         const hit = this.hitTest(wx, wy);
@@ -181,7 +188,7 @@
       else if (d.kind === 'measure') { this.measurePts[this.measurePts.length - 1] = [wx, wy]; }
       else if (d.kind === 'erase') this.eraseAt(wx, wy);
       else if (d.kind === 'carve') d.b = [wx, wy];
-      else if (d.kind === 'brush') { const [lx, ly] = d.last; const L = Math.hypot(wx - lx, wy - ly); const step = this.brush < 1 ? 0.3 : Math.max(0.5, this.brush * 0.3); if (L >= step) { const n = Math.ceil(L / step); for (let k = 1; k <= n; k++) this.dab(lx + (wx - lx) * k / n, ly + (wy - ly) * k / n, this.tool); d.last = [wx, wy]; } }
+      else if (d.kind === 'brush') { const [lx, ly] = d.last; const L = Math.hypot(wx - lx, wy - ly); const step = this.fineBrush && this.fineBrush() ? Math.max(0.03, this.brush * 0.35) : this.brush < 1 ? 0.3 : Math.max(0.5, this.brush * 0.3); if (L >= step) { const n = Math.ceil(L / step); for (let k = 1; k <= n; k++) this.dab(lx + (wx - lx) * k / n, ly + (wy - ly) * k / n, this.tool); d.last = [wx, wy]; } }
       if (d.kind === 'pan' || d.kind === 'measure' || d.kind === 'carve' || (d.kind === 'brush' && !this.renderer.dirty)) this.app.requestOverlay(); else if (d.kind === 'brush') { const r = this.renderer.dirty; this.app.requestRender([r[0] - 9, r[1] - 9, r[2] + 9, r[3] + 9]); } else this.app.requestRender();
     }
     pointerUp(e, wx, wy) {
@@ -207,18 +214,18 @@
       if (e.key === 'Escape') { if (this.lineDraft) { this.lineDraft = null; this.app.requestRender(); return true; } if (this.measurePts) { this.measurePts = null; this.app.requestRender(); return true; } if (this.sel) { this.select(null); return true; } }
       if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel) { this.deleteSel(); return true; }
       if (e.key === 'Enter' && this.sel && this.sel.type === 'settlement') { this.app.enterTown(this.getSel()); return true; }
-      if (e.key === '[') { this.brush = Math.max(0.5, this.brush <= 3 ? this.brush - 0.5 : this.brush - 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
-      if (e.key === ']') { this.brush = Math.min(40, this.brush < 3 ? this.brush + 0.5 : Math.floor(this.brush) + 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
+      if (e.key === '[') { this.brush = Math.max((MA.Water && MA.Water.MIN_BRUSH) || 0.5, this.brush <= 1 ? this.brush / 1.3 : this.brush <= 3 ? this.brush - 0.5 : this.brush - 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
+      if (e.key === ']') { this.brush = Math.min(40, this.brush < 0.8 ? this.brush * 1.3 : this.brush < 3 ? this.brush + 0.5 : Math.floor(this.brush) + 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
       return false;
     }
-    eraseAt(wx, wy) { const hit = this.hitTest(wx, wy); if (!hit || this.posLocked(hit.type, this.getSel(hit))) return; this.sel = hit; this.deleteSel(); }
+    eraseAt(wx, wy) { const hit = this.hitTest(wx, wy); if (!hit) { const lk = !this.moved && this.hitTest(wx, wy, 'locked'); if (lk && MA.Lock.isLabel(lk.type, this.getSel(lk))) MA.dom.toast('That label is locked. Hover it with the Select tool to unlock it, or unlock all labels in the Layers tab.'); return; } if (this.posLocked(hit.type, this.getSel(hit))) return; this.sel = hit; this.deleteSel(); }
     placeSettlement(type, wx, wy) {
       if (wx < 0 || wy < 0 || wx > this.world.W || wy > this.world.H) return; this.checkpoint(); const r = U.rng((Math.random() * 1e9) | 0);
       const s = { id: U.uid('stl'), name: MA.names.place(r), type, x: wx, y: wy, townId: null, notes: '', hidden: false };
       this.world.settlements.push(s); this.app.changed(); this.select({ type: 'settlement', id: s.id }); MA.dom.toast(`${MA.SETTLEMENTS[type].name} "${s.name}" founded. Double-click it to open the town editor.`);
     }
     placeMarker(type, wx, wy) { if (wx < 0 || wy < 0 || wx > this.world.W || wy > this.world.H) return; this.checkpoint(); const m = { id: U.uid('mk'), type, name: MA.MARKERS[type].name, x: wx, y: wy, notes: '', color: '#8b1a1a', hidden: false }; if (MA.WorldExtras && MA.WorldExtras.isSpecial(m)) MA.WorldExtras.init(m, this); this.world.markers.push(m); this.app.changed(); this.select({ type: 'marker', id: m.id }); }
-    async addLabel(wx, wy) { const txt = await MA.dom.prompt('New Label', 'Label text', this.labelStyle === 'water' ? 'The Silent Sea' : this.labelStyle === 'region' ? 'KINGDOM OF ELDORAN' : 'Old Forest'); if (!txt) return; this.checkpoint(); const W = this.world.W; const size = this.labelStyle === 'region' ? Math.max(4, W / 70) : this.labelStyle === 'water' ? Math.max(3, W / 100) : Math.max(1.6, W / 200); const l = { id: U.uid('lbl'), x: wx, y: wy, text: txt, size: Math.round(size * 10) / 10, style: this.labelStyle, angle: 0, color: '' }; this.world.labels.push(l); this.app.changed(); this.select({ type: 'label', id: l.id }); }
+    async addLabel(wx, wy) { const txt = await MA.dom.prompt('New Label', 'Label text', this.labelStyle === 'water' ? 'The Silent Sea' : this.labelStyle === 'region' ? 'KINGDOM OF ELDORAN' : 'Old Forest'); if (!txt) return; this.checkpoint(); const W = this.world.W; const size = this.labelStyle === 'region' ? Math.max(4, W / 70) : this.labelStyle === 'water' ? Math.max(3, W / 100) : Math.max(1.6, W / 200); const l = { id: U.uid('lbl'), x: wx, y: wy, text: txt, size: Math.round(size * 10) / 10, style: this.labelStyle, angle: 0, color: '' }; this.world.labels.push(l); this.app.changed(); this.markFresh([l.id]); this.select({ type: 'label', id: l.id }); }
     dropItem(id, wx, wy) { if (id.startsWith('army:') && MA.WorldExtras) MA.WorldExtras.placeArmy(this, id.slice(5), wx, wy); else if (id.startsWith('settle:')) this.placeSettlement(id.slice(7), wx, wy); else if (id.startsWith('marker:')) this.placeMarker(id.slice(7), wx, wy); }
     // ---------- rendering ----------
     labelFont(l, size) { return l.style === 'region' ? `700 ${size}px "Cinzel", serif` : l.style === 'water' ? `italic ${size}px "IM Fell English", serif` : `${size}px "MedievalSharp", serif`; }
@@ -235,6 +242,7 @@
       if (w.sketch && !exporting && MA.SketchLayer) MA.SketchLayer.draw(ctx, w); // the hand drawing this world was built from (sketch-import.js)
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w.W, w.H); ctx.clip();
       if (th.rhumb && MA.Carto) MA.Carto.rhumb(ctx, w, th);
+      if (MA.WarUI) MA.WarUI.territory(ctx, w); // land held by each realm (war-ui.js)
       // lines
       if (MA.Water) MA.Water.drawRivers(ctx, this, th, z, exporting); // all river water in one pass; the loop below adds river names and handles
       for (const ln of w.lines) if (this.lineVisible(ln) && this.layerShown('line', ln)) this.withAlpha(ctx, 'line', ln, () => this.drawLine(ctx, ln, th, z));
@@ -302,7 +310,7 @@
       if (this.lineDraft) { const ld = this.lineDraft; const pts = ld.points.concat(c && !ld.free ? [c] : []); ctx.save(); ctx.strokeStyle = '#8b1a1a'; ctx.lineWidth = 2 / z; ctx.setLineDash([6 / z, 4 / z]); ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke(); ctx.restore(); }
       if (this.measurePts) D.measure(ctx, this.view, this.measurePts, (L) => { const mi = L * this.world.settings.milesPerCell; return `${mi.toFixed(mi < 10 ? 1 : 0)} miles · ${(mi / 24).toFixed(1)} days on foot · ${(mi / 40).toFixed(1)} days riding`; });
       if (this.drag && this.drag.kind === 'carve') { const d = this.drag; ctx.save(); ctx.strokeStyle = this.tool === 'coast:bay' ? '#1f5f8b' : '#5b7a1f'; ctx.lineWidth = this.brush * 2 * 0.6; ctx.globalAlpha = 0.3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(d.a[0], d.a[1]); ctx.lineTo(d.b[0], d.b[1]); ctx.stroke(); ctx.restore(); }
-      if (c && this.isBrush() && this.tool !== 'coast:bay' && this.tool !== 'coast:peninsula') { const R = this.tool === 'coast:archipelago' ? this.brush * 2.4 : this.brush; ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); if (R < 1) ctx.rect(Math.floor(c[0]), Math.floor(c[1]), 1, 1); else ctx.arc(c[0], c[1], R, 0, 7); ctx.stroke(); ctx.strokeStyle = 'rgba(40,20,0,0.9)'; ctx.lineWidth = 1 / z; ctx.stroke(); ctx.restore(); }
+      if (c && this.isBrush() && this.tool !== 'coast:bay' && this.tool !== 'coast:peninsula') { const R = this.tool === 'coast:archipelago' ? this.brush * 2.4 : this.brush; ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); if (R < 1 && !(this.fineBrush && this.fineBrush())) ctx.rect(Math.floor(c[0]), Math.floor(c[1]), 1, 1); else ctx.arc(c[0], c[1], R, 0, 7); ctx.stroke(); ctx.strokeStyle = 'rgba(40,20,0,0.9)'; ctx.lineWidth = 1 / z; ctx.stroke(); ctx.restore(); }
     }
     popup() {
       if (this.sel && this.sel.type === 'marker' && !this.drag && MA.CAVE_MARKERS) { const m = this.getSel(); if (m && MA.CAVE_MARKERS.includes(m.type)) { const [sx, sy] = this.view.w2s(m.x, m.y); return { x: sx, y: sy - 22, title: m.name || MA.MARKERS[m.type].name, sub: MA.MARKERS[m.type].name, button: 'Enter Cave ▸', action: () => this.app.enterCave(m) }; } }
@@ -322,6 +330,7 @@
     flyTo(o, type) { this.app.animateCam(this.view, { x: o.x, y: o.y, z: Math.max(this.view.cam.z, 10) }, 650); this.select({ type, id: o.id }); }
     layerList() { return [['terrain', 'Terrain'], ['symbols', 'Mountains & forests'], ['rivers', 'Rivers'], ['roads', 'Roads & trails'], ['borders', 'Borders'], ['settlements', 'Settlements'], ['labels', 'Labels'], ['markers', 'Markers'], ['grid', 'Grid']]; }
     exportCanvas(maxSide = 4096) {
+      this.renderer.flush(); this.renderer.finish();
       const w = this.world; const sc = Math.min(maxSide / Math.max(w.W, w.H), this.renderer.S * 1.25); const cw = Math.round(w.W * sc), ch = Math.round(w.H * sc);
       const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const ctx = cv.getContext('2d');
       const v = new MA.View(); v.vw = cw; v.vh = ch; v.dpr = 1; v.cam = { x: w.W / 2, y: w.H / 2, z: sc }; const saved = this.view, savedSel = this.sel; this.view = v; this.sel = null;
@@ -334,7 +343,7 @@
       for (let y = 0; y < nH; y++) for (let x = 0; x < nW; x++) { const ox = x - dx, oy = y - dy; if (ox >= 0 && oy >= 0 && ox < oW && oy < oH) { t[y * nW + x] = w.terrain[oy * oW + ox]; e[y * nW + x] = w.elev[oy * oW + ox]; } }
       w.W = nW; w.H = nH; w.terrain = t; w.elev = e;
       const mv = (o) => { o.x += dx; o.y += dy; }; w.settlements.forEach(mv); w.markers.forEach(mv); w.labels.forEach(mv); w.lines.forEach((l) => { l.points = l.points.map((p) => [p[0] + dx, p[1] + dy]); });
-      this.renderer = new MA.WorldRenderer(w); this.history.clear(); this.rasterCache = null; this.fit(); this.app.changed(); this.app.ui.buildToolbar();
+      this.renderer = new MA.WorldRenderer(w, { live: this.livePaint() }); this.history.clear(); this.rasterCache = null; this.fit(); this.app.changed(); this.app.ui.buildToolbar();
     }
   }
   MA.WorldEditor = WorldEditor;
