@@ -27,6 +27,7 @@
       await new Promise((r) => setTimeout(r, 30));
       if (opt.random) w = MA.WorldGen.generate({ name: opt.name || 'New World', W, H, seed: opt.seed || (Math.random() * 1e9) | 0, landType: opt.landType, landPct: opt.landPct, settlements: opt.settlements, rivers: opt.rivers, roads: opt.roads, labels: opt.labels, climate: opt.climate });
       else { w = MA.World.create(opt.name || 'New World', W, H); if (opt.blank === 'land') { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const e = Math.min(x, y, W - 1 - x, H - 1 - y); w.elev[y * W + x] = e > 6 ? 12 : -20; } } }
+      if (opt.random && MA.Forge) MA.Forge.relink(w); // rivers and roads as the editor makes them
       if (opt.nameLand || opt.nameFeatures) { const r = U.rng(((opt.seed || w.seed || 1) * 31 + 7) >>> 0); try { if (opt.nameLand) MA.Naming.landmasses(w, r); if (opt.nameFeatures) MA.Naming.features(w, r); } catch (e) { console.error(e); } }
       if (opt.theme) w.settings.theme = opt.theme;
       this.setWorld(w); await this.saveNow(); return w;

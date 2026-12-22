@@ -139,7 +139,7 @@
   W.forget = (id) => { if (id) routes.delete(id); else { routes.clear(); grid = null; } };
   const hash = (t) => { let k = 7; for (let i = 0; i < t.length; i++) k = (Math.imul(k, 31) + t.charCodeAt(i)) | 0; return k; };
   const signature = (w) => { let a = w.W * 31 + w.H, i; const t = w.terrain, e = w.elev; for (i = 0; i < t.length; i++) a = (Math.imul(a, 33) ^ (t[i] + (e[i] > 0 ? 64 : 0))) | 0; let n = 0;
-    for (const l of w.lines) if (l.kind !== 'border') for (const p of l.points) n = (n * 1.0000117 + p[0] * 3.1 + p[1] * 7.7 + (l.width || 1)) % 1e9; for (const m of w.markers) if (m.type === 'bridge' || m.type === 'ford' || m.type === 'dock') n += m.x * 1.3 + m.y * 5.9 + (m.type === 'ford' ? 0.5 : 0); for (const s of w.settlements) if (isPort(s)) n += s.x * 2.3 + s.y; else n += s.x * 1.7 + s.y * 4.3; const kinds = hash(JSON.stringify(w.settings.waterDepth || 0) + JSON.stringify(w.lines.map((l) => [l.kind, l.width, l.taper, l.body, l.water, l.style, l.barred]).concat(w.markers.filter((m) => m.type === 'bridge').map((m) => [m.style, m.clear, m.draw, m.shut, m.barred])))); return a + ':' + kinds + ':' + n.toFixed(3) + ':' + cellMiles(w); };
+    for (const l of w.lines) if (l.kind !== 'border') for (const p of l.points) n = (n * 1.0000117 + p[0] * 3.1 + p[1] * 7.7 + (l.width || 1)) % 1e9; for (const m of w.markers) if (m.type === 'bridge' || m.type === 'ford' || m.type === 'dock') n += m.x * 1.3 + m.y * 5.9 + (m.type === 'ford' ? 0.5 : 0); for (const s of w.settlements) if (isPort(s)) n += s.x * 2.3 + s.y; else n += s.x * 1.7 + s.y * 4.3; const kinds = hash(JSON.stringify(w.settings.waterDepth || 0) + JSON.stringify(w.lines.map((l) => [l.kind, l.width, l.taper, l.body, l.water, l.style, l.barred]).concat(w.markers.filter((m) => m.type === 'bridge').map((m) => [m.style, m.clear, m.draw, m.shut, m.barred])))); return a + ':' + kinds + ':' + n.toFixed(3) + ':' + cellMiles(w) + (MA.Seasons ? MA.Seasons.travelSig(w) : ''); };
   // how deep a river is, in feet, from its source (t = 0) to its mouth (t = 1); streams carry no boats
   const riverDepth = (l, w) => {
     const props = MA.Water && MA.Water.props ? MA.Water.props(l, w) : null; if ((props && props.type === 'stream') || (l.water && l.water.type === 'stream') || l.body === 'stream') return () => 0;
@@ -150,11 +150,12 @@
     const ver = MA.app ? MA.app._miniVersion : 0; if (grid && grid.w === w && grid.ver === ver && ver) return grid;
     const sig = signature(w); if (grid && grid.w === w && grid.sig === sig) { grid.ver = ver; return grid; }
     const N = w.W * w.H, mi = cellMiles(w); const cost = new Float32Array(N), sea = new Uint8Array(N), river = new Float32Array(N), harbour = new Uint8Array(N), rx = new Float32Array(N).fill(-1), ry = new Float32Array(N);
-    for (let i = 0; i < N; i++) { const wet = w.elev[i] <= 0 || w.terrain[i] === T.lake; sea[i] = wet ? 1 : 0; cost[i] = wet ? mi / SAIL : mi / (MARCH * GROUND_BY_ID[w.terrain[i]][0]); }
+    const SE = MA.Seasons, ice = SE && SE.ice(w), slow = SE && SE.ground(w), sail = SAIL * (SE ? SE.seaSpeed(w) : 1); // snow and mud slow a march; a frozen lake is marched across
+    for (let i = 0; i < N; i++) { const wet = w.elev[i] <= 0 || w.terrain[i] === T.lake, iced = wet && ice && ice[i]; sea[i] = wet && !iced ? 1 : 0; cost[i] = sea[i] ? mi / sail : mi / (MARCH * (iced ? 0.6 : GROUND_BY_ID[w.terrain[i]][0]) * (slow ? slow(i) : 1)); }
     const now = Object.assign(Object.create(w), { markers: w.markers.slice() }); // MA.Links keeps its list of bridges for a moment per marker list: a fresh list makes it look again
     // walks along a line, visiting every cell it touches with no diagonal gaps
     const walk = (pts, f) => { let pi = -1, px = 0, py = 0; const L = pts.length; for (let k = 1; k < L; k++) { const [ax, ay] = pts[k - 1], [bx, by] = pts[k]; const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.3)); for (let q = 0; q <= n; q++) { const x = ax + (bx - ax) * q / n, y = ay + (by - ay) * q / n; const cx = Math.floor(x), cy = Math.floor(y); if (cx < 0 || cy < 0 || cx >= w.W || cy >= w.H) continue; const i = cy * w.W + cx; if (pi >= 0 && cx !== px && cy !== py) f(py * w.W + cx, x, y, (k - 1 + q / n) / (L - 1), true); f(i, x, y, (k - 1 + q / n) / (L - 1), false); pi = i; px = cx; py = cy; } } };
-    for (const l of w.lines) if (l.kind === 'river') walk(D.smoothPts(l.points), (i, x, y, t) => { if (!sea[i]) river[i] = Math.max(river[i], 0.6 * (0.2 + 0.8 * t) * Math.min(2, l.width || 1)); });
+    for (const l of w.lines) if (l.kind === 'river') { const hard = SE && SE.riverFrozen(w, l) ? 0.06 : 0.6; walk(D.smoothPts(l.points), (i, x, y, t) => { if (!sea[i]) river[i] = Math.max(river[i], hard * (0.2 + 0.8 * t) * Math.min(2, l.width || 1)); }); }
     const plain = river.slice(); // crossing times before roads and bridges help
     for (const l of w.lines) if (l.kind === 'road' || l.kind === 'trail') { const info = MA.Links && MA.Links.roadInfo ? MA.Links.roadInfo(w, l) : null; if (info ? info.blocked : l.barred) continue; const c = mi / (MARCH * ((info && info.speed) || (l.kind === 'road' ? 1 : 0.9))); walk(D.smoothPts(l.points), (i, x, y, t, corner) => { if (sea[i]) return; if (c < cost[i]) cost[i] = c; river[i] *= 0.35; if (!corner && (rx[i] < 0 || Math.hypot(x - (i % w.W) - 0.5, y - Math.floor(i / w.W) - 0.5) < Math.hypot(rx[i] - (i % w.W) - 0.5, ry[i] - Math.floor(i / w.W) - 0.5))) { rx[i] = x; ry[i] = y; } }); }
     // rivers deep enough for boats: depth, which river, how far along it, the point to steer for, and where boats can change to other water
@@ -169,12 +170,12 @@
         const at = deep(cum[Math.round(t * (pts.length - 1))] / (cum[pts.length - 1] || 1)); const d = fits && !MA.Water ? Math.max(3, at) : at; if (lane[i] >= 0 && lane[i] !== li) { joint[i] = 1; if (nav[i] >= d) return; lane[i] = -1; }
         const mx = (i % w.W) + 0.5, my = Math.floor(i / w.W) + 0.5; if (lane[i] < 0 || Math.hypot(x - mx, y - my) < Math.hypot(bx[i] - mx, by[i] - my)) { bx[i] = x; by[i] = y; } if (lane[i] < 0) along[i] = step; lane[i] = li; nav[i] = Math.max(d, 0.01); }); });
     const around = (o, R, f) => { for (let y = Math.max(0, Math.floor(o.y - R)); y <= Math.min(w.H - 1, o.y + R); y++) for (let x = Math.max(0, Math.floor(o.x - R)); x <= Math.min(w.W - 1, o.x + R); x++) if (Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) <= R) f(y * w.W + x); };
-    for (const m of w.markers) if (m.type === 'bridge' || m.type === 'ford') around(m, 1.3, (i) => { if (m.barred) river[i] = plain[i]; else river[i] *= m.type === 'bridge' ? 0 : 0.25; }); else if (m.type === 'dock') around(m, 2.5, (i) => { harbour[i] = quay[i] = 1; });
+    for (const m of w.markers) if (m.type === 'bridge' || m.type === 'ford') around(m, 1.3, (i) => { if (m.barred || (SE && SE.flooded(w, m))) river[i] = plain[i]; else river[i] *= m.type === 'bridge' ? 0 : 0.25; }); else if (m.type === 'dock') around(m, 2.5, (i) => { harbour[i] = quay[i] = 1; });
     for (const s of w.settlements) if (isPort(s)) around(s, 3.5, (i) => { harbour[i] = 1; });
     for (const s of w.settlements) around(s, 2, (i) => { quay[i] = 1; }); // any riverside settlement has boats to hire
     grid = { w, ver, sig, cost, sea, river, harbour, rx, ry, nav, lane, along, bx, by, joint, quay }; routes.clear(); return grid;
   };
-  W.atSea = (w, m) => { const x = clamp(Math.floor(m.x), 0, w.W - 1), y = clamp(Math.floor(m.y), 0, w.H - 1); const i = y * w.W + x; return (w.elev[i] <= 0 || w.terrain[i] === T.lake) && !flies(m); };
+  W.atSea = (w, m) => { const x = clamp(Math.floor(m.x), 0, w.W - 1), y = clamp(Math.floor(m.y), 0, w.H - 1); const i = y * w.W + x, ice = MA.Seasons && MA.Seasons.ice(w); return (w.elev[i] <= 0 || w.terrain[i] === T.lake) && !(ice && ice[i]) && !flies(m); };
   // true while an army is travelling by river boat
   W.aboard = (w, m) => { if (!m.aboard || flies(m)) return false; const g = marchMap(w); return g.nav[cellIndex(w, m)] >= 0.01; };
   const groundAt = (w, o) => { const x = clamp(Math.floor(o.x), 0, w.W - 1), y = clamp(Math.floor(o.y), 0, w.H - 1); return MA.TERRAIN[w.terrain[y * w.W + x]].key; };
@@ -196,7 +197,7 @@
     const s = g.sea[s0] || (m && a === m && m.aboard && g.nav[s0] >= need) ? s0 + N : s0, e = g.sea[e0] ? e0 + N : e0;
     if (!scratch || scratch.N !== N) scratch = { N, d: new Float32Array(2 * N), from: new Int32Array(2 * N), done: new Uint8Array(2 * N) };
     const best = scratch.d.fill(Infinity), from = scratch.from, done = scratch.done.fill(0); const heap = new Heap(); const ex = e0 % WW, ey = Math.floor(e0 / WW); const hk = mi / SAIL;
-    const sail = mi / SAIL, down = mi / DOWNSTREAM, up = mi / UPSTREAM;
+    const SE = MA.Seasons, flow = SE ? SE.riverSpeed(w) : [1, 1], sail = mi / SAIL / (SE ? SE.seaSpeed(w) : 1), down = mi / DOWNSTREAM / flow[0], up = mi / UPSTREAM / flow[1];
     // days per cell between two neighbouring cells by boat, or 0 where no boat can pass
     const boat = (c, n) => {
       if (g.sea[c] && g.sea[n]) return sail; if (g.sea[c]) return g.nav[n] >= need && g.joint[n] ? up : 0; if (g.sea[n]) return g.joint[c] ? down : 0; if (g.nav[n] < need) return 0;
@@ -450,7 +451,7 @@
   const upkeep = (w, m) => { // four times a day
     const q = 0.25, un = share(m, 'undead'); const S = W.state(w); if (m.status === 'routed') { if ((m.safe || 0) <= S.hours && m.morale >= 40) { m.status = m.orders.length ? 'marching' : 'camped'; W.log(w, 'rally-the-troops', `${m.name} rallies.`, m, tag(m)); } }
     const s = resupply(w, m); if (un < 0.5 && m.status !== 'battle') { if (s) m.supply = Math.min(W.CARRY, m.supply + 4 * q); else { const near = haven(w, m); const wagons = near ? 0.5 * clamp(1.5 - dist(m, near) * cellMiles(w) / 120, 0, 1) : 0; // supply wagons reach about 60 miles in full, 180 at most
-      const f = W.atSea(w, m) ? 0.3 : Math.max(0, Math.min(1.1, GROUND_BY_ID[MA.T[groundAt(w, m)]][1] * Math.min(1, 1500 / Math.max(1, total(m))) + wagons)); m.supply = clamp(m.supply + (f - 1) * q, 0, W.CARRY); } m.supply = +m.supply.toFixed(3); }
+      const f = W.atSea(w, m) ? 0.3 : Math.max(0, Math.min(1.1, GROUND_BY_ID[MA.T[groundAt(w, m)]][1] * (MA.Seasons ? MA.Seasons.forage(w, m.x, m.y) : 1) * Math.min(1, 1500 / Math.max(1, total(m))) + wagons)); m.supply = clamp(m.supply + (f - 1) * q, 0, W.CARRY); } m.supply = +m.supply.toFixed(3); }
     if (m.supply === 0 && un < 0.5) { m.morale = clamp(m.morale - 5 * q, 0, 100); const n = wound(w, m, hp(m.units) * 0.02 * q); m.record.fallen += n; if (!m.hungry) { m.hungry = 1; W.log(w, 'meat', `${m.name} has run out of food. Soldiers begin to desert.`, m, tag(m)); } if (total(m) < 15 && hp(m.units) < 60) { W.log(w, 'tattered-banner', `${m.name} starves and disbands.`, m, tag(m)); removeArmy(w, m); return; } }
     else { if (m.supply > 3) delete m.hungry; const rest = m.status === 'garrison' ? 8 : m.status === 'camped' ? 6 : m.status === 'battle' ? 0 : m.status === 'besieging' ? 1 : 3; const base = baseMorale(m); if (m.morale < base) m.morale = Math.min(base, m.morale + rest * q); else m.morale = Math.max(base, m.morale - 2 * q); }
     // recruits fill the ranks in the army's own towns, up to its full muster

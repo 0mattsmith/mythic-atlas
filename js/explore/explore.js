@@ -1,7 +1,7 @@
 /* D&D Map Builder - 3D Explore: entry point. Loads the 3D engine on demand (works offline from file://). */
 'use strict';
 (function (MA) {
-  const FILES = ['js/vendor/three.min.js', 'js/explore/assets.js', 'js/explore/gen.js', 'js/explore/terrain.js', 'js/explore/nature.js', 'js/explore/aquatic.js', 'js/explore/towns.js', 'js/explore/village.js', 'js/explore/engine.js', 'js/explore/player.js', 'js/explore/cave.js', 'js/explore/interior3d.js', 'js/explore/hud.js'];
+  const FILES = ['js/vendor/three.min.js', 'js/explore/assets.js', 'js/explore/gen.js', 'js/explore/terrain.js', 'js/explore/nature.js', 'js/explore/aquatic.js', 'js/explore/towns.js', 'js/explore/village.js', 'js/explore/engine.js', 'js/explore/player.js', 'js/explore/cave.js', 'js/explore/interior3d.js', 'js/explore/hud.js', 'js/explore/seasons3d.js'];
   const TIPS = ['Hold Shift to sprint. Watch the stamina wheel.', 'Jump off a cliff and press Space again to glide.', 'Press E near a building to read everything you wrote about it.', 'Dungeon / Cave markers on your map become caves you can explore.', 'Press M for the map: fast travel to any place you have discovered.', 'Wizards and Rangers shoot with the left mouse button.', 'Press N to let a few hours pass and watch the sunset.', 'Rivers you draw are carved into the land, with bridges where roads cross.', 'Change graphics quality from the Esc menu if it runs slowly.'];
   let loading = null;
   const loadScript = (src) => new Promise((res, rej) => { if (document.querySelector(`script[data-x="${src}"]`)) return res(); const s = document.createElement('script'); s.src = src; s.async = false; s.dataset.x = src; s.onload = () => res(); s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s); });

@@ -70,7 +70,7 @@
         g.fillStyle = gcol; g.fillRect(0, 0, s.W, s.H); const pat = TD.groundPattern(g); if (pat.setTransform) pat.setTransform(new DOMMatrix().scale(0.8)); g.fillStyle = pat; g.fillRect(0, 0, s.W, s.H); if (gk) MA.TownGround.detail(g, s.W, s.H, gk, pal.paper);
         if (pal.paper) { const gr = g.createRadialGradient(s.W / 2, s.H / 2, Math.min(s.W, s.H) * 0.3, s.W / 2, s.H / 2, Math.max(s.W, s.H) * 0.75); gr.addColorStop(0, 'rgba(90,60,20,0)'); gr.addColorStop(1, 'rgba(90,60,20,0.25)'); g.fillStyle = gr; g.fillRect(0, 0, s.W, s.H); }
         this._ground = { key, c }; }
-      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(this._ground.c, 0, 0, s.W, s.H);
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(this._ground.c, 0, 0, s.W, s.H); if (pal.season) MA.Seasons.townGround(ctx, this);
     }
     drawPoly(ctx, p, z) { TD.poly(ctx, p, z, { pal: this.pal, waterDone: !!MA.Water }); }
     drawLineFeature(ctx, l, z) { TD.line(ctx, l, z, { pal: this.pal, waterDone: !!MA.Water }); }
@@ -98,7 +98,7 @@
       return { x: sx, y: sy - Math.max(o.w, o.h) * 0.5 * this.view.cam.z - 10, title: o.name || MA.BUILDINGS[o.type].name, sub: MA.BUILDINGS[o.type].name, button: 'Open Interior ▸', action: () => this.app.enterBuilding(o) };
     }
     drawMinimap(ctx, mw, mh) {
-      const s = this.town; const sc = Math.min(mw / s.W, mh / s.H); const ox = (mw - s.W * sc) / 2, oy = (mh - s.H * sc) / 2; ctx.save(); ctx.translate(ox, oy); ctx.scale(sc, sc); ctx.fillStyle = this.pal.ground; ctx.fillRect(0, 0, s.W, s.H);
+      const s = this.town; const sc = Math.min(mw / s.W, mh / s.H); const ox = (mw - s.W * sc) / 2, oy = (mh - s.H * sc) / 2; ctx.save(); ctx.translate(ox, oy); ctx.scale(sc, sc); ctx.fillStyle = this.pal.mini || this.pal.ground; ctx.fillRect(0, 0, s.W, s.H);
       for (const p of s.polys) { if (p.kind !== 'water' && p.kind !== 'woods') continue; ctx.fillStyle = p.kind === 'water' ? this.pal.water : this.pal.treeDark; ctx.beginPath(); p.points.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.fill(); }
       for (const l of s.lines) { const g = (MA.TOWN_LINES[l.kind] || {}).group; ctx.strokeStyle = g === 'water' ? this.pal.water : g === 'walls' ? '#555' : '#9a7a4e'; ctx.lineWidth = Math.max(l.width, 3 / sc); ctx.beginPath(); l.points.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); if (l.closed) ctx.closePath(); ctx.stroke(); }
       for (const o of s.objects) { if (o.kind !== 'building' || (o.hidden && !this.app.dmMode)) continue; ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.rot || 0); ctx.fillStyle = o.color || MA.BUILDINGS[o.type].roof; ctx.fillRect(-o.w / 2, -o.h / 2, o.w, o.h); ctx.restore(); }

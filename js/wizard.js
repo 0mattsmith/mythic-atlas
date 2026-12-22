@@ -38,6 +38,17 @@
   const terrainDef = (k) => MA.TERRAIN.find((t) => t.key === k) || { name: k, icon: 'grass' };
   const SIZES = [['192x128', 'Small', '192 × 128 cells · a single kingdom'], ['320x220', 'Medium', '320 × 220 cells · a region of realms'], ['480x320', 'Large', '480 × 320 cells · a continent'], ['640x440', 'Huge', '640 × 440 cells · a whole world']];
   const STEPS = [['The Realm', 'scroll-unfurled'], ['Draw the Land', 'quill'], ['Shape & Climate', 'sun'], ['Places & Names', 'castle'], ['Forge the World', 'crown']];
+  const RIVERS_ROADS = ['river', 'stream', 'road', 'trail', 'border'];
+  const surfaces = (kind) => Object.entries(MA.Links.TYPES).filter(([, t]) => t.kind === kind);
+
+  // ---------------------------------------------------------------- unfinished maps, kept in this browser until they are forged
+  const Drafts = { KEEP: 3,
+    store(mode, f) { return new Promise((res, rej) => { const q = indexedDB.open('dnd-map-builder-wizard', 1); q.onupgradeneeded = () => q.result.createObjectStore('drafts', { keyPath: 'id' }); q.onerror = () => rej(q.error);
+      q.onsuccess = () => { const db = q.result, tx = db.transaction('drafts', mode), r = f(tx.objectStore('drafts')); tx.oncomplete = () => { db.close(); res(r && r.result); }; tx.onerror = tx.onabort = () => { db.close(); rej(tx.error); }; }; }); },
+    async list() { try { return (await this.store('readonly', (s) => s.getAll())).sort((a, b) => b.t - a.t); } catch (e) { return []; } },
+    async save(d) { await this.store('readwrite', (s) => s.put(d)); for (const o of (await this.list()).slice(this.KEEP)) await this.remove(o.id); },
+    async remove(id) { try { await this.store('readwrite', (s) => { s.delete(id); }); } catch (e) { console.warn(e); } } };
+  const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
   const SHAPES = [['continent', 'One great continent'], ['continents', 'Several continents'], ['pangaea', 'Supercontinent'], ['islands', 'Large islands'], ['archipelago', 'Archipelago']];
 
   class Wizard {
@@ -48,13 +59,24 @@
       if (this.el) return;
       const r0 = U.rng((Math.random() * 1e9) | 0);
       this.st = { name: preset.name || 'The Realm of ' + MA.names.place(r0), size: preset.size || '320x220', theme: preset.theme || 'parchment', seed: (Math.random() * 1e9) >>> 0,
-        rough: 0.55, climate: 0, autoBiomes: true, autoRelief: true, rivers: 4, extraStl: 0, roads: true, autoNames: true, compass: true, frame: true };
+        rough: 0.55, climate: 0, autoBiomes: true, autoRelief: true, rivers: 4, extraStl: 0, roads: true, autoNames: true, compass: true, frame: true, realms: 0, owners: true, rulers: false, nameWater: true, noPeoples: [], finSeed: 0 };
+      this.draftId = 'd' + Date.now().toString(36) + ((Math.random() * 1e6) | 0); this.fin = null; this.finKey = ''; this.surface = { road: 'cobbled', trail: 'path' }; this.pHist = []; this.pRedo = []; this.pLast = '[]';
       this.step = 0; this.maxStep = 0; this.places = []; this.lines = []; this.sel = null; this.prev = null; this.prevKey = '';
       this.tool = 'land'; this.brush = 28; this.mirror = false; this.guide = null; this.sketchLayer = null; this.guideAlpha = 0.45; this.hist = []; this.redoSt = []; this.placeTool = 'select';
-      this.view = new MA.View(); this.makeSketch(); this.buildDom(); this.go(0);
+      this.view = new MA.View(); this.makeSketch(); this.buildDom(); this.go(0); this.draftT = setInterval(() => this.saveDraft(), 5000);
     }
-    close() { if (!this.el) return; this.el.remove(); this.el = null; this.ro && this.ro.disconnect(); document.removeEventListener('keydown', this._key, true); cancelAnimationFrame(this._raf); this.prev = null; }
-    async cancel() { if (this.hasWork() && !(await MA.dom.confirm('Leave the Map Wizard?', 'Your drawing and places will be lost.', 'Leave'))) return; this.close(); }
+    close() { if (!this.el) return; clearInterval(this.draftT); clearTimeout(this._pt); clearTimeout(this._ft); this.fin = null; this.el.remove(); this.el = null; this.ro && this.ro.disconnect(); document.removeEventListener('keydown', this._key, true); cancelAnimationFrame(this._raf); this.prev = null; }
+    async cancel() {
+      if (!this.hasWork()) return this.close(); const kept = await this.saveDraft();
+      if (!kept && !(await MA.dom.confirm('Leave the Map Wizard?', 'This browser could not keep a copy, so your drawing and places will be lost.', 'Leave'))) return; const n = this.st.name; this.close(); if (kept) MA.dom.toast(`“${n}” is kept as it is. Open the Map Wizard again to carry on with it.`, 'info', 4200); }
+    // everything needed to carry on later. Returns whether it is safely stored
+    async saveDraft() {
+      if (!this.el || this.step === 0 && !this.hasWork() || !this.hasWork() || this.drag) return false; const sig = JSON.stringify([this.st, this.places, this.lines, this.step, this.landVer || 0]); if (sig === this._draftSig) return true;
+      try { await Drafts.save({ id: this.draftId, t: Date.now(), name: this.st.name, st: JSON.parse(JSON.stringify(this.st)), step: this.step, maxStep: this.maxStep, places: JSON.parse(JSON.stringify(this.places)), lines: JSON.parse(JSON.stringify(this.lines)), land: this.land.toDataURL(), paint: this.paint.toDataURL(), sketchLayer: this.sketchLayer, guideAlpha: this.guideAlpha }); this._draftSig = sig; return true; } catch (e) { console.warn(e); return false; } }
+    async resume(d) {
+      try { const [land, paint] = await Promise.all([loadImg(d.land), loadImg(d.paint)]); Object.assign(this.st, d.st); this.draftId = d.id; this.places = d.places; this.lines = d.lines; this.makeSketch(); this.land.getContext('2d').drawImage(land, 0, 0); this.paint.getContext('2d').drawImage(paint, 0, 0);
+        this.sketchLayer = d.sketchLayer || null; this.guideAlpha = d.guideAlpha || 0.45; this.guide = this.sketchLayer ? await loadImg(this.sketchLayer.src) : null; this.hist = []; this.redoSt = []; this.pHist = []; this.pRedo = []; this.pLast = JSON.stringify(this.places); this.landVer = 1; this.maxStep = d.maxStep; this.changedSketch(); this.go(Math.max(1, d.step));
+      } catch (e) { console.error(e); MA.dom.toast('That unfinished map could not be opened.', 'warn'); } }
     hasWork() { return this.places.length || this.lines.length || this.landCoverage() > 0.002; }
 
     // ---------- sketch canvases ----------
@@ -66,7 +88,13 @@
     undo() { if (!this.hist.length) return; this.redoSt.push({ land: copyCanvas(this.land), paint: copyCanvas(this.paint), lines: JSON.stringify(this.lines) }); this.restore(this.hist.pop()); this.updateUndo(); }
     redo() { if (!this.redoSt.length) return; this.hist.push({ land: copyCanvas(this.land), paint: copyCanvas(this.paint), lines: JSON.stringify(this.lines) }); this.restore(this.redoSt.pop()); this.updateUndo(); }
     updateUndo() { const u = this.el && this.el.querySelector('#wz-undo'), r = this.el && this.el.querySelector('#wz-redo'); if (u) u.disabled = !this.hist.length; if (r) r.disabled = !this.redoSt.length; }
-    changedSketch() { this.compDirty = true; this.prevKey = ''; this.redraw(); }
+    changedSketch() { this.compDirty = true; this.prevKey = ''; this.landVer = (this.landVer || 0) + 1; this.redraw(); }
+
+    // ---------- undo for places ----------
+    // called after anything that may have changed a place; remembers how things were before
+    notePlaces() { const now = JSON.stringify(this.places); if (now === this.pLast) return; this.pHist.push(this.pLast); if (this.pHist.length > 80) this.pHist.shift(); this.pRedo = []; this.pLast = now; this.markPlaceUndo(); }
+    markPlaceUndo() { const u = this.el && this.el.querySelector('#wz-pundo'), r = this.el && this.el.querySelector('#wz-predo'); if (u) u.disabled = !this.pHist.length; if (r) r.disabled = !this.pRedo.length; }
+    stepPlacesBack(from, to) { this.notePlaces(); if (!from.length) return; to.push(this.pLast); this.pLast = from.pop(); this.places = JSON.parse(this.pLast); if (!this.places.some((p) => p.id === this.sel)) this.sel = null; this.placesPanel(); this.redraw(); }
 
     // ---------- DOM ----------
     buildDom() {
@@ -105,7 +133,7 @@
       this.el.classList.toggle('wz-basics', i === 0);
       [this.stepBasics, this.stepDraw, this.stepShape, this.stepPlaces, this.stepFinish][i].call(this, L, R);
       if (this._needFit || from === i) { this._needFit = false; this.fit(); }
-      if (i >= 2) await this.ensurePreview();
+      if (i >= 2) await this.ensurePreview(); if (i === 4 && this.step === 4) { try { await this.ensureFinish(); } catch (e) { console.error(e); MA.dom.toast('Could not finish the map: ' + e.message, 'warn', 5000); } }
       this.redraw();
     }
     tip(t) { this.el.querySelector('.wz-tip').innerHTML = t; }
@@ -121,25 +149,34 @@
     stepBasics(L, R) {
       this.tip('Name your realm, choose how big it is and pick a map style. You can change these later in the editor.');
       const card = h('div', { class: 'wz-card' });
+      const drafts = h('div', { class: 'wz-drafts' }); card.appendChild(drafts); const el0 = this.el;
+      Drafts.list().then((list) => { if (this.el !== el0 || this.step !== 0) return; for (const d of list) { if (d.id === this.draftId) continue; const row = h('div', { class: 'wz-draft' }, h('span', { html: MA.icon.svg('quill') }), h('div', { class: 'grow' }, h('b', {}, d.name || 'Unnamed map'), h('br'), h('span', {}, 'Not finished yet · last changed ' + U.fmtTime(d.t))),
+        h('button', { type: 'button', class: 'btn primary', onclick: () => this.resume(d) }, 'Carry on'), h('button', { type: 'button', class: 'btn', onclick: async () => { if (!(await MA.dom.confirm('Delete this unfinished map?', `“${d.name}” cannot be brought back.`, 'Delete'))) return; await Drafts.remove(d.id); row.remove(); } }, 'Delete')); drafts.appendChild(row); } });
       const name = h('input', { type: 'text', value: this.st.name }); name.addEventListener('input', () => (this.st.name = name.value));
       const dice = h('button', { class: 'btn', type: 'button', title: 'Suggest a name', html: MA.icon.svg('dice-twenty-faces-twenty') }); dice.onclick = () => { const r = U.rng((Math.random() * 1e9) | 0); let k = MA.names.kingdom(r); if (!/^The /.test(k)) k = 'The ' + k; name.value = this.st.name = k; };
       card.appendChild(h('div', { class: 'wz-hero' }, h('div', { class: 'wz-hero-ico', html: MA.icon.svg('treasure-map') }), h('div', {}, h('h2', {}, 'Every legend begins with a map'), h('p', {}, 'Sketch your coastline by hand, paint mountains and forests, trace rivers and roads, then name your kingdoms, cities and secret places. D&D Map Builder turns your sketch into a fully illustrated, editable world.'))));
       card.appendChild(h('div', { class: 'wz-row' }, h('label', { class: 'fld grow' }, h('span', {}, 'Name of your world'), name), dice));
       if (MA.SketchImport) card.appendChild(h('button', { type: 'button', class: 'wz-drawing-offer', html: MA.icon.svg('scroll-quill') + '<div><b>Already drawn your map on paper?</b><br><span>Load a photo or scan of it and I\'ll build the world from your drawing: coastline, islands, forests, mountains, rivers, roads and towns. Pick the size and style below first.</span></div>', onclick: async () => { const img = await MA.SketchImport.pickImage(); if (img) MA.SketchImport.open(img, this); } }));
-      const sizes = h('div', { class: 'wz-choices' }); for (const [v, t, d] of SIZES) sizes.appendChild(h('button', { type: 'button', class: 'wz-choice' + (this.st.size === v ? ' active' : ''), onclick: (e) => { this.st.size = v; this.resizeSketch(); sizes.querySelectorAll('.wz-choice').forEach((b) => b.classList.remove('active')); e.currentTarget.classList.add('active'); this.prevKey = ''; } }, h('b', {}, t), h('span', {}, d)));
-      card.appendChild(h('div', { class: 'fld' }, h('span', {}, 'Map size'), sizes));
-      const themes = h('div', { class: 'wz-choices two' }); for (const [v, t, d] of [['parchment', 'Traditional parchment', 'Aged paper, ink and sepia, like an explorer\'s chart'], ['colour', 'Colourful fantasy', 'Rich greens and blues, like a storybook atlas']]) themes.appendChild(h('button', { type: 'button', class: 'wz-choice theme-' + v + (this.st.theme === v ? ' active' : ''), onclick: (e) => { this.st.theme = v; themes.querySelectorAll('.wz-choice').forEach((b) => b.classList.remove('active')); e.currentTarget.classList.add('active'); this.prevKey = ''; } }, h('b', {}, t), h('span', {}, d)));
-      card.appendChild(h('div', { class: 'fld' }, h('span', {}, 'Map style'), themes));
-      card.appendChild(h('ol', { class: 'wz-plan' }, ...STEPS.slice(1).map(([t, ic], k) => h('li', { html: MA.icon.svg(ic) + ` <b>${t}</b> · ` + ['draw your coastline, terrain, rivers and roads (or start from a random shape)', 'roughen the coast, set the climate and preview your illustrated map', 'place settlements, kingdoms, seas and landmarks, with custom icons, colours and sizes', 'add roads and finishing touches, then open it in the editor'][k] }))));
+      const known = SIZES.some(([v]) => v === this.st.size); const sizes = h('div', { class: 'wz-choices five' }); const pick = (v, b) => { this.st.size = v; this.resizeSketch(); sizes.querySelectorAll('.wz-choice').forEach((q) => q.classList.toggle('active', q === b)); this.prevKey = ''; };
+      const [cw, ch] = this.WH; const wi = h('input', { type: 'number', min: 64, max: 1000, value: cw, 'aria-label': 'Width in cells' }), hi = h('input', { type: 'number', min: 48, max: 1000, value: ch, 'aria-label': 'Height in cells' }); const own = h('div', { class: 'row2' + (known ? ' hidden' : '') }, this.fld('Width (64 to 1000)', wi), this.fld('Height (48 to 1000)', hi));
+      for (const [v, t, d] of SIZES) sizes.appendChild(h('button', { type: 'button', class: 'wz-choice' + (this.st.size === v ? ' active' : ''), onclick: (e) => { own.classList.add('hidden'); pick(v, e.currentTarget); } }, h('b', {}, t), h('span', {}, d)));
+      const cb = h('button', { type: 'button', class: 'wz-choice' + (known ? '' : ' active') }, h('b', {}, 'Custom'), h('span', {}, 'your own width and height')); const custom = () => { const n = (i, lo, d) => U.clamp(Math.round(+i.value) || d, lo, 1000); wi.value = n(wi, 64, 320); hi.value = n(hi, 48, 220); pick(wi.value + 'x' + hi.value, cb); }; cb.onclick = () => { own.classList.remove('hidden'); custom(); wi.focus(); }; wi.onchange = hi.onchange = custom; sizes.appendChild(cb);
+      card.appendChild(h('div', { class: 'fld' }, h('span', {}, 'Map size'), sizes, own));
+      card.appendChild(h('div', { class: 'fld' }, h('span', {}, 'Map style'), this.themePicker(() => { this.prevKey = ''; })));
+      card.appendChild(h('ol', { class: 'wz-plan' }, ...STEPS.slice(1).map(([t, ic], k) => h('li', { html: MA.icon.svg(ic) + ` <b>${t}</b> · ` + ['draw your coastline, terrain, rivers and roads (or start from a random shape)', 'roughen the coast, set the climate and preview your illustrated map', 'place settlements, kingdoms, seas and landmarks, with custom icons, colours and sizes', 'add settlements, roads, realms and peoples, and see the finished map before you open it'][k] }))));
       this.el.querySelector('.wz-center').appendChild(card);
     }
+
+    // every map style the editor has, each shown in its own colours
+    themePicker(on) { const box = h('div', { class: 'wz-choices three' }); for (const [v, t] of Object.entries(MA.THEMES)) { const c = t.terrain; box.appendChild(h('button', { type: 'button', class: 'wz-choice wz-theme' + (this.st.theme === v ? ' active' : ''), onclick: (e) => { this.st.theme = v; box.querySelectorAll('.wz-choice').forEach((b) => b.classList.toggle('active', b === e.currentTarget)); on(); } }, h('span', { class: 'wz-swatch', style: `background:linear-gradient(90deg,${t.deep} 0 18%,${t.shallow} 18% 32%,${c.grass} 32% 50%,${c.forest} 50% 66%,${c.hills} 66% 82%,${c.desert} 82%)` }), h('b', {}, t.name))); } return box; }
 
     // ---------------------------------------------------------------- step 2: draw
     stepDraw(L) {
       this.tip('<b>Left-drag</b> to draw · <b>wheel</b> to zoom · <b>right-drag</b> to pan · <b>Ctrl+Z</b> undo. Paint land first, then terrain on top. Unpainted land is filled in naturally later.');
       const t = (id, ic, lb, sw) => this.toolBtn(id, ic, lb, this.tool === id, () => { this.tool = id; this.markTools(); this.redraw(); }, sw);
       L.appendChild(this.sec('Land & sea', h('div', { class: 'tool-grid' }, t('land', 'large-paint-brush', 'Land Brush'), t('sea', 'waves', 'Sea Brush'), t('landShape', 'island', 'Land Shape (lasso)'), t('seaShape', 'big-wave', 'Sea Shape (lasso)'), t('stamp', 'palm-tree', 'Island Stamp'), t('lineErase', 'trash-can', 'Erase River / Road'))));
-      L.appendChild(this.sec('Rivers & roads', h('div', { class: 'tool-grid' }, t('river', 'waterfall', 'River'), t('road', 'road', 'Road'), t('trail', 'stone-path', 'Trail'), t('border', 'knight-banner', 'Border'))));
+      L.appendChild(this.sec('Rivers & roads', h('div', { class: 'tool-grid' }, t('river', 'waterfall', 'River'), t('stream', 'splashy-stream', 'Stream'), t('road', 'road', 'Road'), t('trail', 'stone-path', 'Trail'), t('border', 'knight-banner', 'Border')),
+        ...['road', 'trail'].map((k) => { const s = h('select', {}, ...surfaces(k).map(([v, d]) => h('option', { value: v, selected: v === this.surface[k] }, d.name))); s.onchange = () => { this.surface[k] = s.value; this.tool = k; this.markTools(); }; return this.fld(k === 'road' ? 'Road surface' : 'Trail surface', s); })));
       const tg = h('div', { class: 'tool-grid' }); for (const [k, c] of HINTS) { const d = terrainDef(k); tg.appendChild(t('paint:' + k, d.icon, d.name, c)); } tg.appendChild(t('paintErase', 'magic-broom', 'Erase Terrain'));
       L.appendChild(this.sec('Terrain', tg));
       const R = this.el.querySelector('.wz-right');
@@ -155,7 +192,7 @@
       R.appendChild(this.sec('Use a drawing', h('p', { class: 'hint' }, 'Load a scan or photo of a hand-drawn map. Trace it yourself, or let me build the map from it: I find the coastline, terrain, rivers, roads and towns, and you check them before anything is built.'), file,
         h('div', { class: 'btn-row' }, h('button', { class: 'btn', html: MA.icon.svg('scroll-unfurled') + ' Load drawing…', onclick: () => file.click() }), h('button', { class: 'btn', html: 'Remove', onclick: () => { this.guide = null; this.sketchLayer = null; this.redraw(); } })),
         this.range('Guide opacity', 0.05, 1, 0.05, this.guideAlpha, (v) => Math.round(v * 100) + '%', (v) => { this.guideAlpha = v; this.redraw(); })));
-      R.appendChild(this.sec('Legend', h('p', { class: 'hint' }, 'Blue is sea, parchment is land. Coloured patches are painted terrain (only shown on land). Blue lines are rivers, brown dashes are roads and trails, red dashes are borders. Draw rivers from the source (mountains) to the mouth (sea): they widen as they flow.')));
+      R.appendChild(this.sec('Legend', h('p', { class: 'hint' }, 'Blue is sea, parchment is land. Coloured patches are painted terrain (only shown on land). Blue lines are rivers, brown dashes are roads and trails, red dashes are borders. Draw rivers from the source (mountains) to the mouth (sea): they widen as they flow, and one that stops short finds its own way to the water. Roads get their bridges, and link up with settlements placed at their ends.')));
       this.updateUndo();
     }
     randomShape(type, pct, withTerrain) {
@@ -180,15 +217,15 @@
     openFromWorld(w) {
       if (this.el) this.close();
       this.open({ name: w.name, size: w.W + 'x' + w.H, theme: (w.settings && w.settings.theme) || 'parchment' });
-      const st = this.st; Object.assign(st, { seed: w.seed != null ? w.seed : st.seed, rough: 0.1, autoBiomes: false, autoRelief: false, rivers: 0, roads: false, autoNames: false });
+      const st = this.st; Object.assign(st, { seed: w.seed != null ? w.seed : st.seed, rough: 0.1, autoBiomes: false, autoRelief: false, rivers: 0, roads: false, autoNames: false, nameWater: false, nameLand: false, nameFeat: false, owners: false });
       this.loadWorldShape(w, true);
       const W = w.W, H = w.H;
-      this.lines = (w.lines || []).filter((l) => l.points && l.points.length > 1).map((l) => ({ kind: l.kind, pts: l.points.map(([x, y]) => [x / W, y / H]) }));
+      this.lines = (w.lines || []).filter((l) => l.points && l.points.length > 1).map((l) => ({ kind: l.kind, name: l.name || '', style: l.style, stream: !!(l.water && l.water.type === 'stream'), width: l.kind === 'river' ? l.width : undefined, pts: l.points.map(([x, y]) => [x / W, y / H]) }));
       this.places = [];
       for (const s of w.settlements || []) { const p = { id: U.uid('wp'), kind: 'settlement', type: s.type, x: s.x, y: s.y, name: s.name, scale: s.scale || 1, notes: s.notes || '', hidden: !!s.hidden }; if (s.icon) p.icon = s.icon; if (s.color) p.color = s.color; if (s.labelColor) p.labelColor = s.labelColor; this.places.push(p); }
       for (const m of w.markers || []) { const p = { id: U.uid('wp'), kind: 'marker', type: m.type, x: m.x, y: m.y, name: m.name, scale: m.scale || 1, notes: m.notes || '', hidden: !!m.hidden }; if (m.icon) p.icon = m.icon; if (m.color) p.color = m.color; this.places.push(p); }
       for (const l of w.labels || []) this.places.push({ id: U.uid('wp'), kind: 'label', style: l.style || 'place', x: l.x, y: l.y, name: l.text, size: l.size, angle: l.angle || 0, color: l.color || '', scale: 1 });
-      this.hist = []; this.redoSt = []; this.changedSketch(); this.maxStep = STEPS.length - 1; this.go(1);
+      this.hist = []; this.redoSt = []; this.pLast = JSON.stringify(this.places); this.changedSketch(); this.maxStep = STEPS.length - 1; this.go(1);
       MA.dom.toast('Loaded “' + w.name + '”. Redraw the land, move places, then forge your own version.');
     }
     // stroke / shapes in sketch pixels
@@ -218,19 +255,22 @@
       const mc = mk(W, H), mx = mc.getContext('2d'); mx.imageSmoothingEnabled = true; mx.imageSmoothingQuality = 'high'; mx.drawImage(this.land, 0, 0, W, H); const md = mx.getImageData(0, 0, W, H).data; const mask = new Float32Array(W * H); for (let i = 0; i < W * H; i++) mask[i] = md[i * 4 + 3] / 255;
       const pc = mk(W, H), px = pc.getContext('2d'); px.imageSmoothingEnabled = false; px.drawImage(this.paint, 0, 0, W, H); const pd = px.getImageData(0, 0, W, H).data; const hints = new Uint8Array(W * H).fill(255);
       for (let i = 0; i < W * H; i++) { if (pd[i * 4 + 3] < 110) continue; let best = 255, bd = 1e9; for (const [id, c] of HINT_RGB) { const d = (c[0] - pd[i * 4]) ** 2 + (c[1] - pd[i * 4 + 1]) ** 2 + (c[2] - pd[i * 4 + 2]) ** 2; if (d < bd) { bd = d; best = id; } } hints[i] = best; }
-      const lines = this.lines.map((l) => ({ kind: l.kind, points: l.pts.map(([u, v]) => [u * W, v * H]) }));
+      const lines = this.lines.map((l) => ({ kind: l.kind, style: l.style, stream: l.stream, name: l.name, width: l.width, points: l.pts.map(([u, v]) => [u * W, v * H]) }));
       return { name: st.name, W, H, seed: seedOverride != null ? seedOverride : st.seed, mask, hints, lines, rough: st.rough, climate: st.climate, autoBiomes: st.autoBiomes, autoRelief: st.autoRelief, rivers: st.rivers };
     }
     previewKey() { return JSON.stringify([this.st.size, this.st.seed, this.st.rough, this.st.climate, this.st.autoBiomes, this.st.autoRelief, this.st.rivers, this.st.theme, this._sketchVer || 0]); }
     async ensurePreview(force) {
       if (!force && this.prev && this.prevKey === this.previewKey()) return;
       const busy = this.el.querySelector('.wz-busy'); busy.classList.remove('hidden'); await new Promise((r) => setTimeout(r, 30));
-      try { const opt = this.sketchOpts(); const res = MA.WorldGen.fromSketch(opt); res.world.settings.theme = this.st.theme; const R = new MA.WorldRenderer(res.world, { maxPx: 1800 }); this.prev = { world: res.world, renderer: R, theme: R.theme }; this.prevKey = this.previewKey();
+      try { const opt = this.sketchOpts(); const res = MA.WorldGen.fromSketch(opt); Object.assign(res.world.settings, { theme: this.st.theme, compass: false, scaleBar: false }); MA.Forge.lines(res.world); this.prev = { world: res.world, dOcean: res.dOcean, ed: MA.Forge.viewer(res.world, () => this.redraw()), theme: MA.World.theme(res.world) }; this.prevKey = this.previewKey(); this.finKey = '';
         // keep places inside the map
-        for (const p of this.places) { p.x = U.clamp(p.x, 0, res.world.W); p.y = U.clamp(p.y, 0, res.world.H); }
+        for (const p of this.places) { p.x = U.clamp(p.x, 0, res.world.W); p.y = U.clamp(p.y, 0, res.world.H); if (p.kind === 'settlement') this.ashore(p); }
+        this.pLast = JSON.stringify(this.places);
       } catch (e) { console.error(e); MA.dom.toast('Could not build the preview: ' + e.message, 'warn'); }
       busy.classList.add('hidden'); this.redraw(); if (this.step === 2) this.updateStats();
     }
+    // a settlement that ended up in the water goes to the nearest shore; false if there is none within reach
+    ashore(p, reach) { if (!this.prev) return true; const q = MA.Forge.shore(this.prev.world, p.x, p.y, reach); if (!q) return false; [p.x, p.y] = q; return true; }
     schedulePreview() { clearTimeout(this._pt); this._pt = setTimeout(() => this.ensurePreview(), 380); }
 
     // ---------------------------------------------------------------- step 3: shape & climate
@@ -243,7 +283,7 @@
         this.check('Natural hills and mountains inland', st.autoRelief, (v) => { st.autoRelief = v; upd(); })));
       L.appendChild(this.sec('Rivers', this.range('Extra rivers', 0, 24, 1, st.rivers, (v) => (v ? String(v) : 'Only mine'), (v) => { st.rivers = v; upd(); }), h('p', { class: 'hint' }, 'Extra rivers run downhill from the highlands to the sea, adding lakes along the way.')));
       L.appendChild(this.sec('Variation', h('div', { class: 'btn-row' }, h('button', { class: 'btn', html: MA.icon.svg('perspective-dice-six-faces-random') + ' Reroll the details', onclick: () => { st.seed = (Math.random() * 1e9) >>> 0; upd(); } })), h('p', { class: 'hint' }, 'Keeps your drawing but changes the small details: coast wiggles, biome patches and extra rivers.')));
-      R.appendChild(this.sec('Map style', h('div', { class: 'btn-row' }, ...[['parchment', 'Parchment'], ['colour', 'Colourful']].map(([v, l]) => h('button', { class: 'btn' + (st.theme === v ? ' primary' : ''), onclick: () => { st.theme = v; this.go(2); } }, l)))));
+      const styles = this.themePicker(upd); styles.className = 'wz-choices two'; R.appendChild(this.sec('Map style', styles));
       R.appendChild(this.sec('Your land', h('div', { class: 'wz-stats', id: 'wz-stats' }, 'Measuring…')));
       R.appendChild(this.sec('Tip', h('p', { class: 'hint' }, 'Want to change the outline? Go back to Draw the Land. Your places are kept.')));
     }
@@ -258,17 +298,20 @@
       L.appendChild(this.sec('Settlements', h('div', { class: 'tool-grid' }, ...Object.entries(MA.SETTLEMENTS).map(([k, d]) => t('settlement:' + k, d.icon, d.name)))));
       L.appendChild(this.sec('Names', h('div', { class: 'tool-grid' }, t('label:region', 'crown', 'Kingdom / Region'), t('label:water', 'wave-crest', 'Sea / Lake'), t('label:place', 'quill', 'Other Name'))));
       L.appendChild(this.sec('Landmarks', h('div', { class: 'tool-grid' }, ...Object.entries(MA.MARKERS).map(([k, d]) => t('marker:' + k, d.icon, d.name)))));
-      this.placesPanel(R);
+      this.placesPanel(R); if (!R._noted) { R._noted = true; R.addEventListener('change', () => { if (this.step === 3) this.notePlaces(); }); }
     }
     placesPanel(R) {
-      R = R || this.el.querySelector('.wz-right'); R.innerHTML = ''; const p = this.places.find((q) => q.id === this.sel);
+      this.notePlaces(); R = R || this.el.querySelector('.wz-right'); R.innerHTML = '';
+      R.appendChild(h('div', { class: 'btn-row' }, h('button', { class: 'btn', id: 'wz-pundo', title: 'Undo (Ctrl+Z)', html: MA.icon.svg('sands-of-time') + ' Undo', onclick: () => this.stepPlacesBack(this.pHist, this.pRedo) }), h('button', { class: 'btn', id: 'wz-predo', title: 'Redo (Ctrl+Y)', onclick: () => this.stepPlacesBack(this.pRedo, this.pHist) }, 'Redo'))); this.markPlaceUndo(); const p = this.places.find((q) => q.id === this.sel);
       if (p) {
         const kindName = p.kind === 'settlement' ? MA.SETTLEMENTS[p.type].name : p.kind === 'marker' ? MA.MARKERS[p.type].name : { region: 'Kingdom / region name', water: 'Sea or lake name', place: 'Map name' }[p.style];
         const box = h('div', { class: 'wz-sec' }); box.appendChild(h('div', { class: 'ph-head' }, h('span', { class: 'ph-ico', html: MA.icon.svg(this.iconOf(p)) }), h('div', {}, h('div', { class: 'ph-title' }, p.name || 'Unnamed'), h('div', { class: 'ph-sub' }, kindName))));
         const name = h('input', { type: 'text', value: p.name }); name.addEventListener('input', () => { p.name = name.value; box.querySelector('.ph-title').textContent = p.name || 'Unnamed'; this.redraw(); this.renderList(); });
         const dice = h('button', { class: 'btn', type: 'button', title: 'Suggest a name', html: MA.icon.svg('dice-twenty-faces-twenty') }); dice.onclick = () => { p.name = this.autoName(p); this.placesPanel(); this.redraw(); };
         box.appendChild(h('div', { class: 'wz-row' }, h('label', { class: 'fld grow' }, h('span', {}, 'Name'), name), dice));
-        if (p.kind === 'settlement') { const sel = h('select', {}, ...Object.entries(MA.SETTLEMENTS).map(([k, d]) => h('option', { value: k, selected: k === p.type }, d.name))); sel.onchange = () => { p.type = sel.value; this.placesPanel(); this.redraw(); }; box.appendChild(this.fld('Type', sel)); }
+        if (p.kind === 'settlement') { const sel = h('select', {}, ...Object.entries(MA.SETTLEMENTS).map(([k, d]) => h('option', { value: k, selected: k === p.type }, d.name))); sel.onchange = () => { p.type = sel.value; this.placesPanel(); this.redraw(); }; box.appendChild(this.fld('Type', sel));
+          const def = MA.SETTLEMENTS[p.type]; if ((def.coastal || p.type === 'port') && this.prev && !this.nearWater(p)) box.appendChild(h('p', { class: 'hint' }, `A ${def.name.toLowerCase()} needs water beside it. Drag it to a coast or a lake.`));
+          const lands = this.places.filter((q) => q.kind === 'label' && q.style === 'region' && q.name); if (lands.length) { if (p.realm && p.realm !== 'none' && !lands.some((q) => q.id === p.realm)) delete p.realm; const rs = h('select', {}, h('option', { value: '' }, 'The nearest kingdom'), ...lands.map((q) => h('option', { value: q.id, selected: q.id === p.realm }, MA.Forge.realmName(q.name))), h('option', { value: 'none', selected: p.realm === 'none' }, 'No one, it is free')); rs.onchange = () => { if (rs.value) p.realm = rs.value; else delete p.realm; this.placesPanel(); }; box.appendChild(this.fld('Belongs to', rs)); if (p.realm !== 'none') box.appendChild(this.check('Capital of its kingdom', p.capital, (v) => { if (v) p.capital = true; else delete p.capital; })); } }
         if (p.kind === 'marker') { const sel = h('select', {}, ...Object.entries(MA.MARKERS).map(([k, d]) => h('option', { value: k, selected: k === p.type }, d.name))); sel.onchange = () => { p.type = sel.value; this.placesPanel(); this.redraw(); }; box.appendChild(this.fld('Type', sel)); }
         if (p.kind === 'label') { const sel = h('select', {}, ...[['region', 'Kingdom / region (large capitals)'], ['water', 'Sea / water (italic)'], ['place', 'Other name']].map(([k, l]) => h('option', { value: k, selected: k === p.style }, l))); sel.onchange = () => { p.style = sel.value; this.placesPanel(); this.redraw(); }; box.appendChild(this.fld('Style', sel)); }
         if (p.kind !== 'label') { const def = this.defIcon(p); const ib = h('button', { class: 'btn icon-pick-btn', type: 'button', html: MA.icon.svg(this.iconOf(p)) + ' <span>Change icon…</span>' }); ib.onclick = () => MA.iconPicker(this.iconOf(p), def).then((n) => { if (n == null) return; p.icon = n === def ? '' : n; this.placesPanel(); this.redraw(); }); box.appendChild(this.fld('Icon', ib)); }
@@ -292,48 +335,57 @@
     centerOn(p) { const v = this.view; const [sx, sy] = v.w2s(p.x, p.y); if (sx < 40 || sy < 40 || sx > v.vw - 40 || sy > v.vh - 40) { v.cam.x = p.x; v.cam.y = p.y; } }
     defIcon(p) { return p.kind === 'settlement' ? MA.SETTLEMENTS[p.type].icon : p.kind === 'marker' ? MA.MARKERS[p.type].icon : p.style === 'water' ? 'wave-crest' : p.style === 'region' ? 'crown' : 'quill'; }
     iconOf(p) { return p.icon || this.defIcon(p); }
-    autoName(p) { const r = U.rng((Math.random() * 1e9) | 0); if (p.kind === 'settlement') return MA.names.place(r); if (p.kind === 'marker') return MA.MARKERS[p.type].name; if (p.style === 'region') return MA.names.kingdom(r).toUpperCase(); if (p.style === 'water') return MA.names.sea(r); return MA.names.place(r); }
+    nearWater(p) { const w = this.prev.world; for (let a = 0; a < 16; a++) for (const d of [1, 2, 3]) { const t = a / 16 * Math.PI * 2; if (!MA.Forge.isDry(w, p.x + Math.cos(t) * d, p.y + Math.sin(t) * d)) return true; } return false; }
+    autoName(p) { const r = U.rng((Math.random() * 1e9) | 0); if (p.kind === 'settlement') return MA.names.place(r); if (p.kind === 'marker') return MA.MARKERS[p.type].name; if (p.style === 'region') return MA.Forge.kingdom(r).toUpperCase(); if (p.style === 'water') return MA.Forge.sea(r); return MA.names.place(r); }
     addPlace(tool, x, y) {
       const [kind, type] = tool.split(':'); const [W] = this.WH; const p = { id: U.uid('wp'), kind, x, y, scale: 1 };
       if (kind === 'label') { p.style = type; p.size = type === 'region' ? Math.round(Math.max(4, W / 55) * 10) / 10 : type === 'water' ? Math.round(Math.max(3, W / 75) * 10) / 10 : Math.round(Math.max(1.8, W / 140) * 10) / 10; p.angle = 0; } else p.type = type;
+      if (kind === 'settlement' && !this.ashore(p, 12)) { MA.dom.toast('Settlements need dry land. Pick a spot on or near the shore.', 'warn'); return; }
       p.name = this.autoName(p); this.places.push(p); this.sel = p.id; this.placesPanel(); this.redraw();
     }
     deletePlace(p) { this.places = this.places.filter((q) => q !== p); this.sel = null; this.placesPanel(); this.redraw(); }
     suggestNames() { if (!this.prev) return; const w = this.prev.world; const tmp = { W: w.W, H: w.H, elev: w.elev, settlements: this.places.filter((p) => p.kind === 'settlement'), labels: [] };
       const dO = new Float32Array(w.W * w.H).fill(1e9); const q = []; for (let i = 0; i < w.W * w.H; i++) if (w.elev[i] <= 0) { dO[i] = 0; q.push(i); } for (let k = 0; k < q.length; k++) { const c = q[k], cx = c % w.W, cy = (c / w.W) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = cx + dx, Y = cy + dy; if (X < 0 || Y < 0 || X >= w.W || Y >= w.H) continue; const j = Y * w.W + X; if (dO[j] > dO[c] + 1) { dO[j] = dO[c] + 1; q.push(j); } } }
       const tw = { W: w.W, H: w.H, elev: w.elev, settlements: tmp.settlements, labels: [] }; MA.WorldGen.addLabels(tw, U.rng((Math.random() * 1e9) | 0), dO);
-      for (const l of tw.labels) this.places.push({ id: U.uid('wp'), kind: 'label', style: l.style, name: l.text, x: l.x, y: l.y, size: l.size, angle: l.angle || 0, scale: 1 });
+      const nr = U.rng((Math.random() * 1e9) | 0); for (const l of tw.labels) this.places.push({ id: U.uid('wp'), kind: 'label', style: l.style, name: l.style === 'water' ? MA.Forge.sea(nr) : MA.Forge.kingdom(nr).toUpperCase(), x: l.x, y: l.y, size: l.size, angle: l.angle || 0, scale: 1 });
       MA.dom.toast(tw.labels.length ? `Added ${tw.labels.length} names. Drag them where you like.` : 'No open land or sea found for names.'); this.placesPanel(); this.redraw(); }
 
     // ---------------------------------------------------------------- step 5: finish
     stepFinish(L, R) {
-      this.tip('Last touches. When you forge the world it opens in the editor, where every part stays editable.');
-      const st = this.st;
-      const stl = h('select', {}, ...[['0', 'Only mine'], ['6', 'A few more (6)'], ['14', 'Some more (14)'], ['28', 'Many more (28)']].map(([v, l]) => h('option', { value: v, selected: String(st.extraStl) === v }, l))); stl.onchange = () => (st.extraStl = +stl.value);
-      L.appendChild(this.sec('Settlements & roads', this.fld('Extra villages, towns and ruins', stl), this.check('Roads and trails between settlements', st.roads, (v) => (st.roads = v)), h('p', { class: 'hint' }, 'Roads follow the land, avoiding mountains and swamps. Your own roads are always kept.')));
-      L.appendChild(this.sec('Name things automatically', this.check('Name any unnamed kingdoms and seas', st.autoNames, (v) => (st.autoNames = v)), this.check('Name continents and islands', st.nameLand, (v) => (st.nameLand = v)), this.check('Name mountain ranges, forests, deserts and marshes', st.nameFeat, (v) => (st.nameFeat = v))));
-      L.appendChild(this.sec('Decoration', this.check('Compass rose', st.compass, (v) => { st.compass = v; this.redraw(); }), this.check('Double-line border', st.frame, (v) => { st.frame = v; this.redraw(); })));
-      const [W, H] = this.WH; const n = (k) => this.places.filter((p) => p.kind === k).length;
-      R.appendChild(this.sec('Your world', h('div', { class: 'wz-sum' }, h('div', { class: 'wz-sum-name' }, st.name), h('div', {}, `${W} × ${H} cells · ${st.theme === 'colour' ? 'Colourful fantasy' : 'Parchment'} style`), h('div', {}, `${n('settlement')} settlements · ${n('label')} names · ${n('marker')} landmarks`), h('div', {}, `${this.lines.length} hand-drawn rivers, roads and borders`))));
+      this.tip('This is your finished world. Change anything on the left and it is drawn again. <b>Wheel</b> to zoom, <b>drag</b> to pan. Everything stays editable afterwards.');
+      const st = this.st; if (st.nameLand == null) st.nameLand = st.nameFeat = !this.sketchLayer; const upd = () => this.scheduleFinish(); const set = (k) => (v) => { st[k] = v; upd(); };
+      const select = (label, k, opts) => { const s = h('select', {}, ...opts.map(([v, l]) => h('option', { value: v, selected: String(st[k]) === v }, l))); s.onchange = () => { st[k] = +s.value; upd(); }; return this.fld(label, s); };
+      L.appendChild(this.sec('Settlements & roads', select('Extra villages, towns and ruins', 'extraStl', [['0', 'Only mine'], ['6', 'A few more (6)'], ['14', 'Some more (14)'], ['28', 'Many more (28)']]), this.check('Roads and trails between settlements', st.roads, set('roads')), h('p', { class: 'hint' }, 'Extra places suit the land around them. Roads follow the land and bridge the rivers. Your own roads are always kept.')));
+      const own = this.places.some((p) => p.kind === 'label' && p.style === 'region');
+      L.appendChild(this.sec('Realms', ...(own ? [h('p', { class: 'hint' }, 'The kingdoms you named are the realms of this world.')] : [this.check('Name kingdoms and seas for me', st.autoNames, set('autoNames')), select('Kingdoms', 'realms', [['0', 'As many as fit'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['6', '6']])]),
+        this.check('Settlements belong to a kingdom, each with a capital', st.owners, set('owners')), this.check('Give every kingdom a ruler', st.rulers, set('rulers'))));
+      L.appendChild(this.sec('Names', ...(own ? [this.check('Name the seas', st.autoNames, set('autoNames'))] : []), this.check('Rivers and lakes', st.nameWater, set('nameWater')), this.check('Continents and islands', st.nameLand, set('nameLand')), this.check('Mountains, forests, deserts and marshes', st.nameFeat, set('nameFeat'))));
+      const folk = h('div', { class: 'wz-folk' }); for (const p of MA.LoreRules.peoples()) folk.appendChild(this.check(p.name, !st.noPeoples.includes(p.key), (v) => { if (!v && st.noPeoples.length >= MA.LoreRules.peoples().length - 1) { MA.dom.toast('Somebody has to live here.', 'warn'); this.go(4); return; } st.noPeoples = v ? st.noPeoples.filter((k) => k !== p.key) : st.noPeoples.concat(p.key); upd(); }));
+      L.appendChild(this.sec('Who lives in this world', folk, h('p', { class: 'hint' }, 'Townsfolk, rulers and extra settlements only come from these. You can fine-tune this later under Lore.')));
+      L.appendChild(this.sec('Decoration', this.check('Compass rose', st.compass, set('compass')), this.check('Double-line border', st.frame, set('frame'))));
+      R.appendChild(this.sec('Your world', h('div', { class: 'wz-sum', id: 'wz-sum' }, 'Drawing it…'), h('div', { class: 'btn-row' }, h('button', { class: 'btn', html: MA.icon.svg('perspective-dice-six-faces-random') + ' Try another version', title: 'New extra settlements, roads, kingdoms and names. Everything you made stays.', onclick: () => { st.finSeed = (st.finSeed || 0) + 1; upd(); } }), h('button', { class: 'btn', title: 'Go back to the version before', onclick: () => { if (st.finSeed > 0) { st.finSeed--; upd(); } } }, 'Previous')), h('p', { class: 'hint' }, 'Another version changes only what was added for you. Your own places, names and lines stay.')));
       R.appendChild(this.sec('What happens next', h('ul', { class: 'wz-next-list' }, h('li', {}, 'Your world opens in the World Map Editor and is saved automatically.'), h('li', {}, 'Double-click any settlement to generate and design its town.'), h('li', {}, 'Every coast, forest, river and name can still be painted, moved or renamed.'))));
     }
+    scheduleFinish() { clearTimeout(this._ft); this._ft = setTimeout(() => { if (this.el && this.step === 4) this.ensureFinish(); }, 250); }
+    finishKey() { return this.previewKey() + JSON.stringify([this.places, this.st]); }
+    // builds the finished world on a copy of the land, and draws it. What you see here is the very world that is forged
+    async ensureFinish(noView) {
+      await this.ensurePreview(); if (!this.prev) throw new Error('the land could not be built'); const key = this.finishKey(); if (this.fin && this.finKey === key) return;
+      const busy = this.el.querySelector('.wz-busy'); busy.querySelector('.wz-busy-t').textContent = 'Settling the land…'; busy.classList.remove('hidden'); await new Promise((r) => setTimeout(r, 30));
+      try { const b = this.prev.world, st = this.st, w = MA.World.create(st.name, b.W, b.H, b.seed); w.terrain = b.terrain.slice(); w.elev = b.elev.slice(); w.lines = JSON.parse(JSON.stringify(b.lines)); Object.assign(w.settings, { theme: st.theme, compass: st.compass, frame: st.frame });
+        MA.Forge.finish(w, this.places, st, this.prev.dOcean); this.fin = { world: w, ed: noView ? null : MA.Forge.viewer(w, () => this.redraw()) }; this.finKey = noView ? '' : key; }
+      finally { if (this.el) { busy.classList.add('hidden'); busy.querySelector('.wz-busy-t').textContent = 'Surveying the land…'; } }
+      this.summary(); this.redraw();
+    }
+    summary() { const box = this.el && this.el.querySelector('#wz-sum'); if (!box || !this.fin) return; const w = this.fin.world, n = (k) => w.lines.filter((l) => l.kind === k).length; const many = (c, one, more) => `${c} ${c === 1 ? one : more}`; const realms = MA.Leaders.realmNames(w);
+      box.replaceChildren(h('div', { class: 'wz-sum-name' }, this.st.name), h('div', {}, `${w.W} × ${w.H} cells · ${MA.THEMES[this.st.theme].name}`), h('div', {}, `${many(w.settlements.length, 'settlement', 'settlements')} · ${many(n('road') + n('trail'), 'road', 'roads')} · ${many(n('river'), 'river', 'rivers')}`), h('div', {}, `${many(w.markers.filter((m) => m.type === 'bridge' || m.type === 'ford').length, 'bridge or ford', 'bridges and fords')} · ${many(w.labels.length, 'name', 'names')} on the map`),
+        ...realms.map((q) => { const cap = MA.Leaders.capitalOf(w, q), l = MA.Leaders.rulerOf(w, q); return h('div', { class: 'wz-realm' }, h('b', {}, q), ` · ${many(w.settlements.filter((s) => s.owner === q).length, 'settlement', 'settlements')}${cap ? ', capital ' + cap.name : ''}${l ? ', ruled by ' + MA.Leaders.fullName(l) : ''}`); })); }
     async create() {
-      const btn = this.el.querySelector('.wz-next'); btn.disabled = true; const busy = this.el.querySelector('.wz-busy'); busy.querySelector('.wz-busy-t').textContent = 'Forging your world…'; busy.classList.remove('hidden'); await new Promise((r) => setTimeout(r, 40));
+      const btn = this.el.querySelector('.wz-next'); btn.disabled = true; const busy = this.el.querySelector('.wz-busy');
       try {
-        const st = this.st; const { world, dOcean, rng } = MA.WorldGen.fromSketch(this.sketchOpts());
-        Object.assign(world.settings, { theme: st.theme, compass: st.compass, frame: st.frame });
-        if (this.sketchLayer) world.sketch = Object.assign({}, this.sketchLayer); // the drawing it was built from, as a faint layer
-        for (const p of this.places) {
-          const nm = (p.name || '').trim() || this.autoName(p);
-          if (p.kind === 'settlement') { const s = { id: U.uid('stl'), name: nm, type: p.type, x: p.x, y: p.y, townId: null, notes: p.notes || '', hidden: !!p.hidden }; if (p.icon) s.icon = p.icon; if (p.color) s.color = p.color; if (p.labelColor) s.labelColor = p.labelColor; if (p.scale && p.scale !== 1) s.scale = p.scale; world.settlements.push(s); }
-          else if (p.kind === 'marker') { const m = { id: U.uid('mk'), type: p.type, name: nm, x: p.x, y: p.y, notes: p.notes || '', color: p.color || '#8b1a1a', hidden: !!p.hidden }; if (p.icon) m.icon = p.icon; if (p.scale && p.scale !== 1) m.scale = p.scale; world.markers.push(m); }
-          else world.labels.push({ id: U.uid('lbl'), x: p.x, y: p.y, text: nm, size: p.size, style: p.style, angle: p.angle || 0, color: p.color || '' });
-        }
-        if (st.extraStl > 0) { const mine = world.settlements.slice(); world.settlements = []; MA.WorldGen.addSettlements(world, rng, st.extraStl + Math.min(mine.length, 10), dOcean); const extra = world.settlements.filter((s) => !mine.some((m) => Math.hypot(m.x - s.x, m.y - s.y) < 6)).slice(0, st.extraStl); world.settlements = mine.concat(extra); }
-        if (st.roads && world.settlements.length > 1) MA.WorldGen.addRoads(world, rng);
-        if (st.autoNames) { const hasR = world.labels.some((l) => l.style === 'region'), hasW = world.labels.some((l) => l.style === 'water'); const mine = world.labels.slice(); world.labels = []; MA.WorldGen.addLabels(world, rng, dOcean); world.labels = mine.concat(world.labels.filter((l) => (l.style === 'region' ? !hasR : !hasW) && !mine.some((m) => Math.hypot(m.x - l.x, m.y - l.y) < world.W / 6))); }
-        try { if (st.nameLand) MA.Naming.landmasses(world, rng); if (st.nameFeat) MA.Naming.features(world, rng); } catch (e) { console.error(e); }
-        const app = MA.app; if (app.dirty) await app.saveNow(); this.close(); app.setWorld(world); await app.saveNow();
+        clearTimeout(this._ft); await this.ensureFinish(true); busy.querySelector('.wz-busy-t').textContent = 'Forging your world…'; busy.classList.remove('hidden'); await new Promise((r) => setTimeout(r, 40));
+        const world = this.fin.world; if (this.sketchLayer) world.sketch = Object.assign({}, this.sketchLayer); // the drawing it was built from, as a faint layer
+        const id = this.draftId, app = MA.app; if (app.dirty) await app.saveNow(); this.close(); app.setWorld(world); await app.saveNow(); if (!app.dirty) await Drafts.remove(id);
         MA.dom.toast(`"${world.name}" has been forged and saved. Double-click a settlement to design its town.`, 'info', 4200);
       } catch (e) { console.error(e); MA.dom.toast('Something went wrong forging the world: ' + e.message, 'warn', 5000); btn.disabled = false; busy.classList.add('hidden'); }
     }
@@ -363,7 +415,7 @@
       if (this.guide) { ctx.globalAlpha = this.guideAlpha; const g = this.guide; const s = Math.min(W / g.width, H / g.height); ctx.drawImage(g, (W - g.width * s) / 2, (H - g.height * s) / 2, g.width * s, g.height * s); ctx.globalAlpha = 1; }
       // grid hint
       ctx.strokeStyle = 'rgba(40,30,20,0.08)'; ctx.lineWidth = 1 / z; ctx.beginPath(); for (let x = 0; x <= W; x += 50) { ctx.moveTo(x, 0); ctx.lineTo(x, H); } for (let y = 0; y <= H; y += 50) { ctx.moveTo(0, y); ctx.lineTo(W, y); } ctx.stroke();
-      for (const l of this.lines) this.drawSketchLine(ctx, l.kind, l.pts.map(([u, v]) => [u * W, v * H]), z);
+      for (const l of this.lines) this.drawSketchLine(ctx, l.stream ? 'stream' : l.kind, l.pts.map(([u, v]) => [u * W, v * H]), z);
       const d = this.drag;
       if (d && d.pts && (d.kind === 'line' || d.kind === 'lasso')) { if (d.kind === 'line') this.drawSketchLine(ctx, d.lineKind, d.pts, z); else { const polys = [d.pts]; if (this.mirror) polys.push(d.pts.map((p) => [W - p[0], p[1]])); ctx.save(); ctx.fillStyle = d.sea ? 'rgba(60,110,140,0.35)' : 'rgba(236,223,186,0.6)'; ctx.strokeStyle = '#8b1a1a'; ctx.lineWidth = 1.5 / z; ctx.setLineDash([6 / z, 4 / z]); for (const P of polys) { ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath(); ctx.fill(); ctx.stroke(); } ctx.restore(); } }
       if (this.mirror) { ctx.save(); ctx.strokeStyle = 'rgba(139,26,26,0.5)'; ctx.setLineDash([10 / z, 6 / z]); ctx.lineWidth = 1.5 / z; ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); ctx.restore(); }
@@ -373,27 +425,17 @@
     }
     drawSketchLine(ctx, kind, pts, z) {
       if (pts.length < 2) return; ctx.save(); ctx.lineCap = ctx.lineJoin = 'round'; const path = () => { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
-      if (kind === 'river') { path(); ctx.strokeStyle = '#2b4a5a'; ctx.lineWidth = 6.5; ctx.stroke(); path(); ctx.strokeStyle = '#5a9ec4'; ctx.lineWidth = 4; ctx.stroke(); }
+      if (kind === 'river' || kind === 'stream') { const k = kind === 'stream' ? 0.6 : 1; path(); ctx.strokeStyle = '#2b4a5a'; ctx.lineWidth = 6.5 * k; ctx.stroke(); path(); ctx.strokeStyle = '#5a9ec4'; ctx.lineWidth = 4 * k; ctx.stroke(); }
       else if (kind === 'border') { path(); ctx.strokeStyle = '#8b2a2a'; ctx.lineWidth = 3; ctx.setLineDash([12, 5, 3, 5]); ctx.stroke(); }
       else { path(); ctx.strokeStyle = 'rgba(255,248,230,0.7)'; ctx.lineWidth = 6; ctx.stroke(); path(); ctx.strokeStyle = '#7a4f2a'; ctx.lineWidth = kind === 'trail' ? 2.2 : 3; ctx.setLineDash(kind === 'trail' ? [3, 7] : [12, 6]); ctx.stroke(); }
       ctx.restore();
     }
     renderWorld(ctx, z) {
       const P = this.prev; const [W, H] = this.WH; if (!P) { ctx.fillStyle = '#d8c9a3'; ctx.fillRect(0, 0, W, H); return; }
-      const w = P.world, th = P.theme, R = P.renderer;
-      D.sheetShadow(ctx, W, H, z); ctx.imageSmoothingEnabled = true; const pick = R.sheetFor(z * (this.view.dpr || 1) / R.S); ctx.imageSmoothingQuality = pick.q; ctx.drawImage(pick.img, 0, 0, W, H);
-      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
-      for (const ln of w.lines) { const pts = D.smoothPts(ln.points); ctx.save(); ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-        if (ln.kind === 'river') { ctx.strokeStyle = th.ink; ctx.lineWidth = Math.max(3 / z, 0.75 * (ln.width || 1)); ctx.stroke(); ctx.strokeStyle = th.river; ctx.lineWidth = Math.max(1.8 / z, 0.5 * (ln.width || 1)); ctx.stroke(); }
-        else if (ln.kind === 'border') { ctx.strokeStyle = th.border; ctx.lineWidth = 2 / z; ctx.setLineDash([12 / z, 5 / z, 3 / z, 5 / z]); ctx.stroke(); }
-        else { ctx.strokeStyle = U.rgba(th.paper, 0.6); ctx.lineWidth = 3.5 / z; ctx.stroke(); ctx.strokeStyle = th.road; ctx.lineWidth = 1.8 / z; ctx.setLineDash(ln.kind === 'trail' ? [2 / z, 4 / z] : [7 / z, 4 / z]); ctx.stroke(); }
-        ctx.restore(); }
-      if (this.step === 4 && this.st.compass) D.compass(ctx, W * 0.075 + H * 0.03, H * 0.83, Math.min(W, H) * 0.075, th.ink, th.border);
-      ctx.restore();
-      if (this.step !== 4 || this.st.frame) { const f = Math.min(W, H) * 0.012; ctx.strokeStyle = th.ink; ctx.lineWidth = f * 0.5; ctx.strokeRect(f * 0.25, f * 0.25, W - f * 0.5, H - f * 0.5); ctx.lineWidth = f * 0.12; ctx.strokeRect(f, f, W - f * 2, H - f * 2); }
-      if (this.step >= 3) { const order = this.places.slice().sort((a, b) => (a.kind === 'label' ? -1 : 0) - (b.kind === 'label' ? -1 : 0) || a.y - b.y); for (const p of order) this.drawPlace(ctx, p, z, th); }
+      const F = this.step === 4 && this.fin && this.fin.ed ? this.fin : null, th = P.theme; const ed = (F || P).ed; ed.view = this.view; ctx.save(); ed.render(ctx); ctx.restore(); this.view.apply(ctx);
+      if (this.step === 3 || this.step === 4 && !F) { const order = this.places.slice().sort((a, b) => (a.kind === 'label' ? -1 : 0) - (b.kind === 'label' ? -1 : 0) || a.y - b.y); for (const p of order) this.drawPlace(ctx, p, z, th); }
       if (this.step === 3) { const p = this.places.find((q) => q.id === this.sel); if (p) { const b = this.placeBox(p); ctx.save(); ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2 / z; ctx.setLineDash([5 / z, 4 / z]); ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); ctx.setLineDash([]); ctx.fillStyle = '#e8c766'; ctx.strokeStyle = '#5a3b22'; ctx.lineWidth = 1.5 / z; ctx.beginPath(); ctx.arc(b.x1, b.y1, 6.5 / z, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore(); }
-        const c = this.cursor; if (c && this.placeTool !== 'select') { ctx.save(); ctx.globalAlpha = 0.55; this.drawPlace(ctx, this.ghost(c), z, th); ctx.restore(); } }
+        const c = this.cursor; if (c && this.placeTool !== 'select' && !this.drag && !this.hitPlace(c[0], c[1])) { ctx.save(); ctx.globalAlpha = 0.55; this.drawPlace(ctx, this.ghost(c), z, th); ctx.restore(); } }
     }
     ghost(c) { const [kind, type] = this.placeTool.split(':'); const [W] = this.WH; const g = { kind, x: c[0], y: c[1], scale: 1, name: kind === 'label' ? (type === 'water' ? 'Sea name' : type === 'region' ? 'KINGDOM' : 'Name') : 'New place' }; if (kind === 'label') { g.style = type; g.size = type === 'region' ? Math.max(4, W / 55) : type === 'water' ? Math.max(3, W / 75) : Math.max(1.8, W / 140); } else g.type = type; return g; }
     stlPx(p, z) { return U.clamp(12 + z * 2.4, 18, 46) * MA.SETTLEMENTS[p.type].r * (p.scale || 1); }
@@ -425,7 +467,7 @@
         if (d && d.kind === 'pan') { const v = this.view; v.cam.x = d.cam.x - (sx - d.sx) / v.cam.z; v.cam.y = d.cam.y - (sy - d.sy) / v.cam.z; this.redraw(); return; }
         if (this.step === 1) this.sketchMove(x, y); else if (this.step === 3) this.placeMove(x, y);
         this.updateHud(x, y); this.redraw(); });
-      const up = () => { const d = this.drag; this.drag = null; cv.style.cursor = ''; if (!d) return; if (this.step === 1) this.sketchUp(d); this.redraw(); };
+      const up = () => { const d = this.drag; this.drag = null; cv.style.cursor = ''; if (!d) return; if (this.step === 1) this.sketchUp(d); else if (this.step === 3) { if (d.kind === 'move' && d.p.kind === 'settlement' && !this.ashore(d.p, 12)) { [d.p.x, d.p.y] = d.was; MA.dom.toast('Settlements need dry land, so it went back.', 'warn'); } this.notePlaces(); if (d.kind === 'move') this.placesPanel(); } this.redraw(); };
       cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', () => { this.cursor = null; this.hud(''); this.redraw(); });
     }
     updateHud(x, y) { if (this.step === 1) { this.hud(''); return; } if (!this.prev) return; const w = this.prev.world; const cx = Math.floor(x), cy = Math.floor(y); if (cx < 0 || cy < 0 || cx >= w.W || cy >= w.H) { this.hud(''); return; } const i = cy * w.W + cx; const k = w.elev[i] <= 0 ? 'Sea' : MA.TERRAIN[w.terrain[i]].name; this.hud(k); }
@@ -435,7 +477,7 @@
       if (t === 'lineErase') { const W = this.SKW, H = this.SKH; const tol = 10 / this.view.cam.z; let best = -1, bd = tol; this.lines.forEach((l, i) => { const P = l.pts.map(([u, v]) => [u * W, v * H]); for (let k = 0; k < P.length - 1; k++) { const dd = MA.geom.distToSeg(x, y, P[k][0], P[k][1], P[k + 1][0], P[k + 1][1]); if (dd < bd) { bd = dd; best = i; } } });
         if (best >= 0) { this.lines.splice(best, 1); this.changedSketch(); } else this.hist.pop(); return; }
       if (t === 'landShape' || t === 'seaShape') { this.drag = { kind: 'lasso', sea: t === 'seaShape', pts: [[x, y]] }; return; }
-      if (['river', 'road', 'trail', 'border'].includes(t)) { this.drag = { kind: 'line', lineKind: t, pts: [[x, y]] }; return; }
+      if (RIVERS_ROADS.includes(t)) { this.drag = { kind: 'line', lineKind: t, pts: [[x, y]] }; return; }
       this.drag = { kind: 'brush', last: [x, y] }; this.strokeSeg([x, y], [x, y]); this._sketchVer = (this._sketchVer || 0) + 1;
     }
     sketchMove(x, y) { const d = this.drag; if (!d) return; const z = this.view.cam.z;
@@ -443,14 +485,14 @@
       else if (d.kind === 'lasso' || d.kind === 'line') { const lp = d.pts[d.pts.length - 1]; if (Math.hypot(x - lp[0], y - lp[1]) > 3 / z) d.pts.push([x, y]); } }
     sketchUp(d) {
       if (d.kind === 'lasso') { if (d.pts.length > 2) this.fillShape(d.pts, d.sea); else this.hist.pop(); }
-      else if (d.kind === 'line') { let pts = MA.geom.simplify(d.pts, 1.2); if (pts.length >= 2 && MA.geom.polylineLength(pts) > 8) { const W = this.SKW, H = this.SKH; const norm = (P) => P.map(([px, py]) => [U.clamp(px / W, 0, 1), U.clamp(py / H, 0, 1)]); this.lines.push({ kind: d.lineKind, pts: norm(pts) }); if (this.mirror) this.lines.push({ kind: d.lineKind, pts: norm(pts.map(([px, py]) => [W - px, py])) }); } else this.hist.pop(); }
+      else if (d.kind === 'line') { let pts = MA.geom.simplify(d.pts, 1.2); if (pts.length >= 2 && MA.geom.polylineLength(pts) > 8) { const W = this.SKW, H = this.SKH; const norm = (P) => P.map(([px, py]) => [U.clamp(px / W, 0, 1), U.clamp(py / H, 0, 1)]); const o = d.lineKind === 'stream' ? { kind: 'river', stream: true } : this.surface[d.lineKind] ? { kind: d.lineKind, style: this.surface[d.lineKind] } : { kind: d.lineKind }; this.lines.push({ ...o, pts: norm(pts) }); if (this.mirror) this.lines.push({ ...o, pts: norm(pts.map(([px, py]) => [W - px, py])) }); } else this.hist.pop(); }
       this._sketchVer = (this._sketchVer || 0) + 1; this.changedSketch();
     }
     placeDown(x, y, sx, sy) {
       const z = this.view.cam.z; const sp = this.places.find((q) => q.id === this.sel);
       if (sp) { const b = this.placeBox(sp); if (Math.hypot(x - b.x1, y - b.y1) < 10 / z) { this.drag = { kind: 'resize', p: sp, d0: Math.max(1e-3, Math.hypot(x - sp.x, y - sp.y)), s0: sp.kind === 'label' ? sp.size : (sp.scale || 1) }; return; } }
       const hit = this.hitPlace(x, y);
-      if (hit && (this.placeTool === 'select' || hit.id === this.sel)) { if (this.sel !== hit.id) { this.sel = hit.id; this.placesPanel(); } this.drag = { kind: 'move', p: hit, off: [x - hit.x, y - hit.y] }; return; }
+      if (hit && (this.placeTool === 'select' || hit.id === this.sel)) { if (this.sel !== hit.id) { this.sel = hit.id; this.placesPanel(); } this.drag = { kind: 'move', p: hit, was: [hit.x, hit.y], off: [x - hit.x, y - hit.y] }; return; }
       if (this.placeTool === 'select') { if (this.sel) { this.sel = null; this.placesPanel(); } this.drag = { kind: 'pan', sx, sy, cam: { ...this.view.cam } }; return; }
       const [W, H] = this.WH; if (x < 0 || y < 0 || x > W || y > H) return; this.addPlace(this.placeTool, x, y);
     }
@@ -462,6 +504,7 @@
       if (!this.el || $('.modal-back') || (MA.SketchImport && MA.SketchImport.inst)) return; const tag = (e.target.tagName || '').toLowerCase(); const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
       const mod = e.ctrlKey || e.metaKey; let handled = false;
       if (e.key === 'Escape' && !typing) { if (this.step === 3 && this.placeTool !== 'select') { this.placeTool = 'select'; this.markTools(); } else if (this.sel) { this.sel = null; this.placesPanel(); this.redraw(); } else this.cancel(); handled = true; }
+      else if (mod && /^[zy]$/i.test(e.key) && !typing && this.step === 3) { e.shiftKey || /y/i.test(e.key) ? this.stepPlacesBack(this.pRedo, this.pHist) : this.stepPlacesBack(this.pHist, this.pRedo); handled = true; }
       else if (mod && (e.key === 'z' || e.key === 'Z') && !typing && this.step === 1) { e.shiftKey ? this.redo() : this.undo(); handled = true; }
       else if (mod && (e.key === 'y' || e.key === 'Y') && !typing && this.step === 1) { this.redo(); handled = true; }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && this.step === 3 && this.sel) { const p = this.places.find((q) => q.id === this.sel); if (p) this.deletePlace(p); handled = true; }

@@ -158,17 +158,7 @@
       else if (type === 'ruins') placeCentral('ancient_ruins', { w: 70, h: 56, rot: r() * Math.PI });
       else placeCentral('well', {});
       // --- specials
-      let specials = {
-        village: ['tavern', 'shrine', r() < 0.5 ? 'blacksmith' : 'general_store'],
-        farming: ['tavern', 'general_store', 'stables'],
-        town: ['tavern', 'inn', 'blacksmith', 'general_store', 'bakery', 'temple', 'stables', 'trading_post', 'guard_tower', 'market'],
-        city: ['market', 'tavern', 'tavern', 'inn', 'inn', 'temple', 'temple', 'blacksmith', 'blacksmith', 'bakery', 'bakery', 'general_store', 'trading_post', 'barracks', 'mansion', 'mansion', 'mansion', 'noble_estate', 'magic_academy', 'wizard_tower', 'stables', 'guard_tower', 'guard_tower'],
-        fortified: ['fortress', 'market', 'tavern', 'tavern', 'inn', 'temple', 'blacksmith', 'blacksmith', 'bakery', 'general_store', 'barracks', 'barracks', 'training_ground', 'mansion', 'mansion', 'noble_estate', 'wizard_tower', 'stables'],
-        castle: ['barracks', 'training_ground', 'stables', 'blacksmith', 'shrine', 'tavern', 'guard_tower', 'guard_tower'],
-        port: ['tavern', 'tavern', 'inn', 'trading_post', 'trading_post', 'general_store', 'blacksmith', 'temple', 'market', 'barracks', 'mansion'],
-        mining: ['tavern', 'blacksmith', 'general_store', 'barracks'],
-        ruins: ['ancient_ruins', 'shrine', 'temple', 'guard_tower'],
-      }[type] || [];
+      let specials = MA.TownGen.baseSpecials(type, r);
       if (V.specials) specials = V.specials(r).slice();
       if (!fill) specials = [];
       if (wMarket === false) specials = specials.filter((x) => x !== 'market'); else if (wMarket === true && !specials.includes('market')) specials.unshift('market');
@@ -178,7 +168,7 @@
       for (const st of specials) { const big2 = ['fortress', 'noble_estate', 'magic_academy', 'training_ground', 'market', 'temple', 'barracks'].includes(st); const pb = tryPlace(st, { maxD: R * (big2 ? 1.1 : 0.8), setback: big2 ? 4 : undefined, random: big2 && r() < 0.5, inside: !!wall && st !== 'training_ground' }); if (!pb && !fill) placeCentral(st, { rot: roads[0] ? Math.atan2(roads[0].points[1][1] - cy, roads[0].points[1][0] - cx) : 0 }); }
       // --- residential fill
       const maxB = !fill ? 0 : Math.round(SZ * SZ * ({ village: 16, farming: 12, town: 55, city: 150, fortified: 135, castle: 28, port: 65, mining: 18, ruins: 20 }[type] || 20) * (V.maxB || 1));
-      const resMix = V.resMix || (big ? { stone_house: 5, wooden_house: 3, cottage: 1, mansion: 0.3 } : type === 'village' || type === 'farming' ? { cottage: 5, wooden_house: 2 } : type === 'mining' ? { cottage: 3, wooden_house: 4 } : { wooden_house: 4, stone_house: 3, cottage: 2 });
+      const resMix = V.resMix || MA.TownGen.homeMix(type);
       let guard = 0; while (placed.length < maxB && guard++ < maxB * 3) { const t = r.weighted(resMix); const b = tryPlace(t, { maxD: R * 1.2, skip: 0.55, random: true, inside: wall && r() < 0.85 }); if (!b && guard > maxB * 2) break; }
       // --- port: harbour and docks
       if (fill && (type === 'port' || V.docks) && water.length && seaAng != null) { const dockList = V.docks || ['harbour', 'dock', 'dock', 'dock']; const shore = water[0]; const sv = [Math.cos(seaAng), Math.sin(seaAng)]; let made = 0;
@@ -223,6 +213,20 @@
       return town;
     },
   };
+
+  // the shops and landmarks a settlement of a base type gets (also used by town-outline.js)
+  MA.TownGen.baseSpecials = (type, r) => ({
+    village: ['tavern', 'shrine', r() < 0.5 ? 'blacksmith' : 'general_store'],
+    farming: ['tavern', 'general_store', 'stables'],
+    town: ['tavern', 'inn', 'blacksmith', 'general_store', 'bakery', 'temple', 'stables', 'trading_post', 'guard_tower', 'market'],
+    city: ['market', 'tavern', 'tavern', 'inn', 'inn', 'temple', 'temple', 'blacksmith', 'blacksmith', 'bakery', 'bakery', 'general_store', 'trading_post', 'barracks', 'mansion', 'mansion', 'mansion', 'noble_estate', 'magic_academy', 'wizard_tower', 'stables', 'guard_tower', 'guard_tower'],
+    fortified: ['fortress', 'market', 'tavern', 'tavern', 'inn', 'temple', 'blacksmith', 'blacksmith', 'bakery', 'general_store', 'barracks', 'barracks', 'training_ground', 'mansion', 'mansion', 'noble_estate', 'wizard_tower', 'stables'],
+    castle: ['barracks', 'training_ground', 'stables', 'blacksmith', 'shrine', 'tavern', 'guard_tower', 'guard_tower'],
+    port: ['tavern', 'tavern', 'inn', 'trading_post', 'trading_post', 'general_store', 'blacksmith', 'temple', 'market', 'barracks', 'mansion'],
+    mining: ['tavern', 'blacksmith', 'general_store', 'barracks'],
+    ruins: ['ancient_ruins', 'shrine', 'temple', 'guard_tower'],
+  }[type] || []);
+  MA.TownGen.homeMix = (type) => (['city', 'fortified'].includes(type) ? { stone_house: 5, wooden_house: 3, cottage: 1, mansion: 0.3 } : type === 'village' || type === 'farming' ? { cottage: 5, wooden_house: 2 } : type === 'mining' ? { cottage: 3, wooden_house: 4 } : { wooden_house: 4, stone_house: 3, cottage: 2 });
 
   // ---- settlement variants: tweaks on top of a base generator type (MA.SETTLEMENTS[x].base)
   // keys: coast, water (names or 'lake'), docks (building types along the shore), boats, walls (kind|null|fn(r)), center, centerName(stl,r),

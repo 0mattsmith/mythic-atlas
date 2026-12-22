@@ -131,10 +131,10 @@
     while (placed.length < want && tries++ < want * 200) {
       const x = r.int(2, W - 3), y = r.int(2, H - 3); const i = y * W + x; if (world.elev[i] <= 0) continue; const t = world.terrain[i];
       if (t === T.lake || t === T.mountains || t === T.snow || t === T.volcanic || t === T.swamp) continue;
-      if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < minD)) continue;
+      if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < minD) || world.settlements.some((p) => Math.hypot(p.x - x, p.y - y) < minD * 0.8)) continue;
       const coastal = dOcean[i] <= 1.5; const mtn = nearT(x, y, T.mountains, 3) || nearT(x, y, T.hills, 1);
       let type;
-      if (placed.length === 0) type = r() < 0.5 ? 'city' : 'fortified';
+      if (placed.length === 0 && !world.settlements.length) type = r() < 0.5 ? 'city' : 'fortified';
       else if (coastal && r() < 0.7) type = 'port';
       else if (mtn && r() < 0.5) type = 'mining';
       else type = r.weighted({ village: 30, farming: 18, town: 22, city: 5, fortified: 4, castle: 8, ruins: 6 });
@@ -229,10 +229,11 @@
       const moist = nm.fbm(nx * 4.5 * asp, ny * 4.5, 4) * 0.75 + 0.5 + (dIn[i] < 4 ? 0.08 : 0) - (dIn[i] > 25 ? 0.08 : 0);
       world.terrain[i] = Gen.biomeAt(hN, temp, moist, dIn[i], nx, ny, nw, nt); }
     const wet = (p) => { const X = U.clamp(Math.floor(p[0]), 0, W - 1), Y = U.clamp(Math.floor(p[1]), 0, H - 1); const i = Y * W + X; return !land[i] || (hints && hints[i] === T.lake); };
-    const trimRiver = (pts) => { const dense = []; for (let k = 0; k < pts.length - 1; k++) { const a = pts[k], b = pts[k + 1]; const n2 = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5)); for (let q = 0; q < n2; q++) dense.push([a[0] + (b[0] - a[0]) * q / n2, a[1] + (b[1] - a[1]) * q / n2]); } dense.push(pts[pts.length - 1]);
-      let s0 = dense.findIndex((p) => !wet(p)); if (s0 < 0) return []; const out = []; for (let k = s0; k < dense.length; k++) { out.push(dense[k]); if (wet(dense[k])) break; } return out; };
-    for (const ln of opt.lines || []) { if (ln.kind === 'river' && ln.points) ln.points = trimRiver(ln.points); }
-    for (const ln of opt.lines || []) if (ln.points && ln.points.length > 1) world.lines.push({ id: U.uid('ln'), kind: ln.kind, points: MA.geom.simplify(ln.points, 0.35), width: ln.kind === 'river' ? 1.15 : 1, name: ln.name || '' });
+    // a river drawn across a lake or a bay carries on along the other side: every stretch on land is kept, with a little of the water at each end
+    const dryRuns = (pts) => { const dense = []; for (let k = 0; k < pts.length - 1; k++) { const a = pts[k], b = pts[k + 1]; const n2 = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5)); for (let q = 0; q < n2; q++) dense.push([a[0] + (b[0] - a[0]) * q / n2, a[1] + (b[1] - a[1]) * q / n2]); } dense.push(pts[pts.length - 1]);
+      const runs = []; let from = -1; for (let k = 0; k <= dense.length; k++) { const on = k < dense.length && !wet(dense[k]); if (on && from < 0) from = k; else if (!on && from >= 0) { if (k - from > 5) runs.push(dense.slice(Math.max(0, from - 1), Math.min(dense.length, k + 1))); from = -1; } } return runs; };
+    for (const ln of opt.lines || []) { if (!ln.points || ln.points.length < 2) continue; const river = ln.kind === 'river';
+      for (const pts of river ? dryRuns(ln.points) : [ln.points]) { const o = { id: U.uid('ln'), kind: ln.kind, points: MA.geom.simplify(pts, 0.35), width: ln.width || (river ? (ln.stream ? 0.55 : 1.15) : 1), name: ln.name || '', drawn: true }; if (ln.width) o.kept = true; if (ln.stream) o.stream = true; if (ln.style) o.style = ln.style; world.lines.push(o); } }
     if (opt.rivers) Gen.addRivers(world, hv, r, opt.rivers);
     return { world, dOcean: dIn, rng: r };
   };

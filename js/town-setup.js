@@ -21,16 +21,17 @@
     let groundSel = null; if (cfg.grounds) { groundSel = h('select', {}, cfg.grounds.map(([k, n]) => h('option', { value: k, selected: k === (cfg.ground || 'world') }, n))); body.appendChild(h('label', { class: 'fld' }, h('span', {}, cfg.groundLabel || 'Ground'), groundSel)); }
     const fillBox = h('input', { type: 'checkbox', checked: st.fill });
     body.appendChild(h('div', { class: 'ts-fill' }, h('label', { class: 'fld chk' }, fillBox, h('span', {}, cfg.fillLabel)), h('p', {}, cfg.fillHint)));
+    const drawBox = cfg.drawLabel ? h('input', { type: 'checkbox' }) : null; if (drawBox) body.appendChild(h('div', { class: 'ts-fill' }, h('label', { class: 'fld chk' }, drawBox, h('span', {}, cfg.drawLabel)), h('p', {}, cfg.drawHint)));
     body.appendChild(h('div', { class: 'ts-opts-t' }, cfg.featuresTitle || 'INCLUDE (OPTIONAL)'));
     const opts = h('div', { class: 'ts-opts' }); body.appendChild(opts); const boxes = {};
     for (const [k, label] of cfg.features) { const b = h('input', { type: 'checkbox' }); boxes[k] = b; opts.appendChild(h('label', { class: 'fld chk' }, b, h('span', {}, label))); }
     const applyDefaults = () => { const d = st.fill ? cfg.defaults(st.type) : (cfg.emptyDefaults ? cfg.emptyDefaults(st.type) : {}); for (const k of Object.keys(boxes)) boxes[k].checked = !!d[k]; };
     applyDefaults();
-    fillBox.onchange = () => { st.fill = fillBox.checked; applyDefaults(); };
+    fillBox.onchange = () => { st.fill = fillBox.checked; if (drawBox && st.fill) drawBox.checked = false; applyDefaults(); }; if (drawBox) drawBox.onchange = () => { if (drawBox.checked && st.fill) { st.fill = fillBox.checked = false; applyDefaults(); } };
     if (typeSel) typeSel.onchange = () => { st.type = typeSel.value; drawSizes(); applyDefaults(); };
     const extra = cfg.extra ? cfg.extra(st) : null; if (extra) body.appendChild(extra.el); // more settings from another file
     if (cfg.note) body.appendChild(h('div', { class: 'ts-note' }, cfg.note));
-    return MA.dom.modal({ title: cfg.title, body, buttons: [{ label: 'Cancel', value: null }, { label: cfg.okLabel || 'Build', primary: true, value: () => { const o = { type: st.type, size: st.size, fill: st.fill }; if (groundSel) o.ground = groundSel.value; for (const [k, b] of Object.entries(boxes)) o[k] = b.checked; if (extra) Object.assign(o, extra.read()); return o; } }] });
+    return MA.dom.modal({ title: cfg.title, body, buttons: [{ label: 'Cancel', value: null }, { label: cfg.okLabel || 'Build', primary: true, value: () => { const o = { type: st.type, size: st.size, fill: st.fill }; if (drawBox && drawBox.checked) o.outline = true; if (groundSel) o.ground = groundSel.value; for (const [k, b] of Object.entries(boxes)) o[k] = b.checked; if (extra) Object.assign(o, extra.read()); return o; } }] });
   }
 
   const TOWN_FEATURES = [['roads', 'Roads'], ['market', 'Market & stalls'], ['tavern', 'Tavern / inn'], ['temple', 'Temple / shrine'], ['river', 'River'], ['coast', 'Sea & harbour coast'], ['walls', 'Walls / palisade'], ['farms', 'Farms'], ['trees', 'Trees & woodland'], ['districts', 'Named districts']];
@@ -77,6 +78,7 @@
         types: Object.entries(MA.SETTLEMENTS).map(([k, v]) => [k, v.name]), typeLabel: 'Settlement type', type: stl.type, sizes: MA.TOWN_SIZES, size: defaultSize(stl.type), unit: 'ft',
         baseSize: (t) => (MA.SETTLEMENTS[t] || MA.SETTLEMENTS.village).size,
         fill: !!rebuild, fillLabel: 'Fill it with buildings automatically', fillHint: 'Houses, shops, roads, trees and points of interest, laid out for the settlement type. Leave this unticked to start with an empty map and only the extras you tick below.',
+        drawLabel: MA.TownOutline ? 'Draw the outline and main streets myself' : '', drawHint: 'The map opens empty. Draw the edge of the town and its main streets, and the app fills in the buildings around them.',
         grounds: MA.TownGround.LIST, groundLabel: 'Ground texture', ground: (() => { const w = MA.app && MA.app.world; const t = rebuild && w && stl.townId && w.towns[stl.townId]; return (t && t.terrain) || (stl.type === 'canal_city' ? 'paved' : 'world'); })(),
         features: WCX ? [['world', 'Follow the world map (sea, rivers, roads, land)']].concat(TOWN_FEATURES) : TOWN_FEATURES,
         defaults: (t) => { const d = townDefaults(t); if (WCX) { d.world = true; d.coast = WCX.hasWater; d.river = WCX.rivers.length > 0; } return d; },
@@ -84,6 +86,6 @@
         note: (WCX && WCX.describe() ? WCX.describe() + ' ' : '') + 'Everything stays editable: add, move or delete any building afterwards.',
       });
     },
-    dialog: setupDialog,
+    dialog: setupDialog, defaults: townDefaults,
   };
 })(window.MA);

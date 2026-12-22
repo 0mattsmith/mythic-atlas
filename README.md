@@ -17,11 +17,11 @@ Optional: if you prefer to serve it over http, run `npx serve .` in this folder 
 
 Press **New > Map Wizard**. Five steps:
 
-1. **The Realm**: name, map size and style (parchment or colourful).
-2. **Draw the Land**: land and sea brushes, lasso shapes, an island stamp, a mirror mode for symmetrical lands, 18 terrain brushes, rivers, roads, trails and borders. You can also start from a random shape, or load a picture to trace. Undo with Ctrl+Z.
+1. **The Realm**: name, map size (or your own width and height) and any of the six map styles. Unfinished maps are kept in the browser, and are offered here so you can carry on.
+2. **Draw the Land**: land and sea brushes, lasso shapes, an island stamp, a mirror mode for symmetrical lands, 18 terrain brushes, rivers, streams, roads and trails with a choice of surface, and borders. You can also start from a random shape, or load a picture to trace. Undo with Ctrl+Z.
 3. **Shape & Climate**: coastline roughness, climate, natural biomes and relief, extra rivers, and a live illustrated preview.
-4. **Places & Names**: click to add settlements, kingdom and sea names, and landmarks. Drag to move, drag the gold handle to resize, and pick any of 300 icons and your own colours.
-5. **Forge the World**: optional extra settlements, roads and names. The world then opens in the editor, fully editable.
+4. **Places & Names**: click to add settlements, kingdom and sea names, and landmarks. Drag to move, drag the gold handle to resize, pick any of 300 icons and your own colours, and choose which kingdom a settlement belongs to. Undo with Ctrl+Z.
+5. **Forge the World**: optional extra settlements, linked roads with bridges, realms with capitals and rulers, names, and which peoples exist. The finished map is shown as you choose, and what you see is what opens in the editor, fully editable.
 
 ## Prebuilt Maps
 
@@ -77,6 +77,8 @@ Press **Explore 3D** in the top bar (or **Explore in 3D** on any settlement) to 
 ## Building towns, caves, armies and crossings
 
 - **New towns start empty.** The first time you enter a settlement you choose its type and size (Tiny to Huge). Tick **Fill it with buildings automatically** for a generated layout, or leave it unticked and pick only the extras you want: roads, market & stalls, tavern, temple, river, sea coast, walls, farms, trees, districts. **Rebuild / generate town…** in the town panel opens the same choices.
+- **Reroll only a part:** pick **Reroll** under **Tools**, on the world map or in a town. Drag round the part you don't like, or click a mountain range, forest, lake, coast or street, tick what may change, and press **Reroll this area** (or Enter). **Roll again** gives another version, **Put it back** returns to where you began, and Ctrl+Z works too. Switch to **Keep** to mark the parts you love in green, then press **Reroll everything else**. Anything you made, moved, renamed, painted or locked stays. Maps made before this tool can't tell your work from the app's, so all their places and roads stay unless you tick **Replace those too**.
+- **Draw the outline of a town:** tick **Draw the outline and main streets myself** when you build a town, or use **Draw the Settlement** in the town toolbar at any time. Drag around the edge, draw the main streets, then press **Fill with buildings**: side streets, shops, homes and gardens go in around your streets, with a wall, farms or named districts if you tick them. Filling again gives a new layout and keeps everything you placed or changed yourself.
 - **Markets:** a Market section in the town toolbar with market squares, stalls (pick the awning colour), produce, carts and livestock pens.
 - **Characters:** 56 portraits in six groups (townsfolk, peoples, nobility & faith, soldiers & adventurers, shady folk, monsters). Every new character gets a random name, role, personality and secret; **Re-roll** gives a new one.
 - **Cave view:** Cave, Dungeon / Cave and Dragon Lair markers can be entered like towns (double-click, or **Enter Cave**). Start from solid rock and dig with the brushes, or generate caverns with optional lakes, lava, chasms, crystals, creatures, a bandit camp and treasure. Press N for torchlight.
@@ -86,6 +88,9 @@ Press **Explore 3D** in the top bar (or **Explore in 3D** on any settlement) to 
 - **Relationships:** armies follow their realms, but under **Relationships** in an army's panel you can set how it stands with any other army: allied, friendly, neutral, hostile or at war. Marches, battles and the Threat Map follow it, and the arrow beside it goes back to the realms' relation.
 - **Threat Map:** select an army and press **Threat Map** to colour the map for it: green is safe, then yellow, orange and red, and dark red is land it is banished from. Point at a place to see why. Realms banish each other under **War**, **Realms**; a banished army is hunted while it stands on that realm's land.
 - **Lore:** the **Lore** button sets the rules of each world: which peoples, jobs, creatures and ranks exist, how common each people is in every kind of settlement, and who has a feud with whom. Everyone the app makes follows it, with names, faces, jobs and personalities that belong together.
+- **World booklet:** the **Booklet** button opens the whole world as a book: realms, settlements, people, wilds, waters and a timeline. Click any name or text to change it, and the world changes with it. **Print or PDF** makes a DM copy with secrets or a player copy without them, on A4, Letter, A5 or as a folded booklet, with contents and an index.
+- **Names in lore are links:** mention a town, person or realm in any note and its name becomes a link. Rename it and every mention follows. A name that could mean two things is left alone.
+- **Timeline:** founding dates, reigns, wars and your own events in one history inside the booklet. **Suggest missing dates** fills the gaps, and events can be secret.
 - **NPC manager:** the **NPCs** button decides who may turn up in taverns, shops, temples and homes, by character or by role. Torturers, assassins, cultists and monsters stay out unless you invite them. To keep someone out of one building only, select it and use **Who turns up here**. You can always place anyone by hand.
 - **Families and workplaces:** homes hold whole families, and people have a home, a trade and relatives. Select a building to see who lives and works there, or a character to see their home, work and family, and click any of them to go there. You can change where someone lives or works and add or remove relatives. Characters you have changed are never replaced. Settlements from an older version ask first, when you open them, whether to match their characters to the lore.
 - **Royalty and leaders:** give a settlement a king or queen, jarl, warchief, lich lord, mayor or a whole court, and give an army its general. Pick a rank in the left toolbar and click a settlement, army or building, or use **Rulers & leaders** in a settlement's panel. Each leader has a title, species, personality, realm, capital, family, heir, home and fate, lives in a real building in the town (with a crown in 3D), and **Leaders** in the top bar lists them all by realm. The rules are in `js/leaders.js`, the interface in `js/leaders-ui.js`.
@@ -113,6 +118,7 @@ Besides village, town, city, castle, port, mining and ruins, you can pick a haml
 - **Rivers** are drawn as smooth, tapered ribbons with a gentle meander.
 - **Map furniture** (Settings → Map furniture): border style (double, single, ornate with corners, chart bars), scale bar, title cartouche with a subtitle, and a legend that lists what is on your map. Each can be placed in any corner and is included in PNG and PDF exports.
 - **Map styles**: Traditional Parchment, Colourful Fantasy, Ink & Wash, Monochrome Sketch, Sea Chart (with rhumb lines) and Old Vellum. Switch with the style button in the top bar or under Settings.
+- **Seasons**: the button beside Day / Night shows the same map in spring, summer, autumn or winter. Your terrain is never changed. Winter brings snow (none in deserts), frozen rivers and lakes and slow roads; spring brings mud and flooded fords. Travel times, boats and armies follow the season. Settings has the amount of snow, and switches for ice and floods. Town plans and Explore 3D follow the season too: snowy roofs, bare or coloured trees, and in 3D you can walk on the ice.
 
 ## Editing
 

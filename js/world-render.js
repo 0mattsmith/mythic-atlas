@@ -136,6 +136,7 @@
       const sE = this._sE = this.shadeElev ? this.shadeElev(cx0, cy0, cx1, cy1) : E;
       const WT = this.wt, WM = this.wMask, WI = this.wInfo || []; const w1 = Math.max(1, Math.round(0.17 * S)), w2 = w1 + Math.max(1, Math.round(0.05 * S));
       const CL = MA.T.cliffs, FARM = MA.T.farmland, BEACH = MA.T.beach;
+      const LK = this.look, SN = LK && MA.Seasons.coverBlock(world, cx0, cy0, cx1, cy1), ICE = LK && MA.Seasons.ice(world); // winter snow and frozen lakes (js/seasons.js)
       for (let py = py0; py < py1; py++) {
         const j = py - py0 + mg; const wv = (py + 0.5) / S - 0.5;
         for (let px = px0; px < px1; px++) {
@@ -149,7 +150,9 @@
             let bi = null; if (WM) { const n0 = fx < 0.5 ? 0 : 1, m0 = fy < 0.5 ? 0 : W; bi = WI[WM[k + n0 + m0] || WM[k + (1 - n0) + m0] || WM[k + n0 + (W - m0)] || WM[k + (1 - n0) + (W - m0)]]; }
             if (bi && bi.tint) { const c = bi.tint, q = 1 - dpth * 0.45; r += (c[0] - r) * q; g += (c[1] - g) * q; b += (c[2] - b) * q; }
             const d0 = D[k] + (D[k + 1] - D[k]) * fx, d1 = D[k + W] + (D[k + W + 1] - D[k + W]) * fx; const d = d0 + (d1 - d0) * fy + nl * 0.12;
-            if (d < 4.4) { const gx = (D[k + 1] - D[k]) * (1 - fy) + (D[k + W + 1] - D[k + W]) * fy, gy = (D[k + W] - D[k]) * (1 - fx) + (D[k + W + 1] - D[k + 1]) * fx, gl = Math.sqrt(gx * gx + gy * gy), keep = U.clamp((gl - 0.22) / 0.3, 0, 1); /* in the middle of a small lake the distance hardly changes, and a line there would spread into a patch */ if (keep) for (let q = 0; q < 4; q++) { const dd = Math.abs(d - rings[q]) / Math.min(1, gl); if (dd < lw) { const a = ringA[q] * (1 - dd / lw) * 0.9 * keep; r += (rp[0] - r) * a; g += (rp[1] - g) * a; b += (rp[2] - b) * a; } } }
+            const iced = ICE && ICE[k + (fx < 0.5 ? 0 : 1) + (fy < 0.5 ? 0 : W)]; // ice, with a few long cracks where the slow noise crosses zero
+            if (iced) { const n5 = lerp2(aD, iDy[j] * gD + iDx[i], gD, fDx[i], fDy[j]) + nl * 0.07, cr = Math.max(0, 1 - Math.abs(n5) / 0.022, 0.8 - Math.abs(n5 - 0.42) / 0.018), q = 1 - dpth * 0.12; r = LK.ice[0] * q; g = LK.ice[1] * q; b = LK.ice[2] * q; r += (LK.crack[0] - r) * cr * 0.6; g += (LK.crack[1] - g) * cr * 0.6; b += (LK.crack[2] - b) * cr * 0.6; }
+            else if (d < 4.4) { const gx = (D[k + 1] - D[k]) * (1 - fy) + (D[k + W + 1] - D[k + W]) * fy, gy = (D[k + W] - D[k]) * (1 - fx) + (D[k + W + 1] - D[k + 1]) * fx, gl = Math.sqrt(gx * gx + gy * gy), keep = U.clamp((gl - 0.22) / 0.3, 0, 1); /* in the middle of a small lake the distance hardly changes, and a line there would spread into a patch */ if (keep) for (let q = 0; q < 4; q++) { const dd = Math.abs(d - rings[q]) / Math.min(1, gl); if (dd < lw) { const a = ringA[q] * (1 - dd / lw) * 0.9 * keep; r += (rp[0] - r) * a; g += (rp[1] - g) * a; b += (rp[2] - b) * a; } } }
             // a walled shore: a band of dressed stone, brick or timber with an ink line on the water side
             if (bi && bi.wall && d < 1.6) { let hit = 0; for (const [q, v] of [[w1, 1], [w2, 2]]) { const dg = Math.round(q * 0.7); if (!WAT[idx - q] || !WAT[idx + q] || !WAT[idx - rw * q] || !WAT[idx + rw * q] || !WAT[idx - dg - rw * dg] || !WAT[idx + dg - rw * dg] || !WAT[idx - dg + rw * dg] || !WAT[idx + dg + rw * dg]) { hit = v; break; } } if (hit) { const c = hit === 1 ? bi.wall : ink; r = c[0]; g = c[1]; b = c[2]; } }
             // shoreline darkening on water side
@@ -160,6 +163,7 @@
             // hillshade
             const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1); const x0 = Math.min(Math.floor(cu), W - 2), y0 = Math.min(Math.floor(cv), H - 2); const fx = cu - x0, fy = cv - y0; const k = y0 * W + x0;
             let gx, gy; if (this.fine) { const g = this.smoothGrad(x0, y0, fx, fy); gx = g[0]; gy = g[1]; } else { gx = (sE[k + 1] - sE[k]) * (1 - fy) + (sE[k + W + 1] - sE[k + W]) * fy; gy = (sE[k + W] - sE[k]) * (1 - fx) + (sE[k + W + 1] - sE[k + 1]) * fx; }
+            if (SN) { const a = SN.a, m = (y0 - SN.y0) * SN.w + x0 - SN.x0, s0 = a[m] + (a[m + 1] - a[m]) * fx, s1 = a[m + SN.w] + (a[m + SN.w + 1] - a[m + SN.w]) * fx, sn = s0 + (s1 - s0) * fy; if (sn > 0.02) { const nl = lerp2(aA, iAy[j] * gA + iAx[i], gA, fAx[i], fAy[j]), n5 = lerp2(aD, iDy[j] * gD + iDx[i], gD, fDx[i], fDy[j]); const q = U.clamp((sn - 0.42 + nl * 0.13 + n5 * 0.2 + (this.fine ? this.fineN(cu, cv) * 0.05 : 0)) * 2.6 + 0.3, 0, 1) * 0.9; r += (LK.snow[0] - r) * q; g += (LK.snow[1] - g) * q; b += (LK.snow[2] - b) * q; } }
             const shd = U.clamp(-(gx + gy) * 0.006, -0.12, 0.12); r *= 1 + shd; g *= 1 + shd; b *= 1 + shd;
             if (tt === BEACH || tt === MA.T.desert) { if (U.hash2(px, py, 3) > 0.93) { r *= 0.82; g *= 0.8; b *= 0.75; } }
             // coast ink line

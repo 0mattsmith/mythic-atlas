@@ -124,7 +124,7 @@
     if (opts.crop !== 'none') { crop = findPaper(px, W0, H0); const fr = findFrame(px, W0, H0, crop, sens); if (fr) crop = fr; }
     // a finished or coloured map is read by its colours; a drawing on paper by its pen lines
     const kind = opts.kind === 'map' || opts.kind === 'drawing' ? opts.kind : looksPainted(px, W0, H0, crop) ? 'map' : 'drawing';
-    if (kind === 'map') return paintedMap(px, W0, H0, crop, f0, iw, ih, opts, t0);
+    if (kind === 'map') return paintedMap(px, W0, H0, crop, f0, iw, ih, opts, t0, img);
     const w = crop.w, h = crop.h, N = w * h, U = Math.max(w, h);
     const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N), L = new Float32Array(N);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = ((y + crop.y) * W0 + x + crop.x) * 4, i = y * w + x; R[i] = px[s] / 255; G[i] = px[s + 1] / 255; B[i] = px[s + 2] / 255; L[i] = 0.299 * R[i] + 0.587 * G[i] + 0.114 * B[i]; }
@@ -598,7 +598,9 @@
     // finished maps are textured almost everywhere (trees, hatching, washes); a drawing is flat paper with thin lines
     const Lc = new Float32Array(G); for (let i = 0; i < G; i++) Lc[i] = 255 * (0.299 * cor[0][i] + 0.587 * cor[1][i] + 0.114 * cor[2][i]);
     let tex = 0, tn = 0; for (let y = 2; y < gh - 2; y += 2) for (let x = 2; x < gw - 2; x += 2) { let s1 = 0, s2 = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const v = Lc[(y + dy) * gw + x + dx]; s1 += v; s2 += v * v; } const sd = Math.sqrt(Math.max(0, s2 / 25 - (s1 / 25) ** 2)); if (sd > 6) tex++; tn++; }
-    const pa = near / n, tx = tex / tn; const drawing = pa >= 0.95 || (pa >= 0.88 && tx < 0.5) || (tx < 0.33 && pa >= 0.25);
+    let mid = 0; for (let i = 0; i < G; i += 2) if (Lc[i] > 90 && Lc[i] < 215) mid++; mid /= Math.ceil(G / 2);
+    const pa = near / n, tx = tex / tn; // a finished map in black ink still has grey shading and washes over a good part of it; a drawing is paper and lines
+    const drawing = ((pa >= 0.95 || (pa >= 0.88 && tx < 0.5)) && mid < 0.085) || (tx < 0.33 && pa >= 0.25);
     return !drawing;
   }
   // most common class in a (2r+1)^2 window, per pixel
@@ -618,7 +620,7 @@
     const gp = []; for (const k in gen) for (const c of gen[k]) gp.push([k, hexLab(c)]); pals.push({ id: 'natural', p: gp, water: ['#6aa6d6', '#3d7bb5', '#9cc7e6'].map(hexLab) });
     return pals;
   }
-  function paintedMap(px, W0, H0, crop, f0, iw, ih, opts, t0) {
+  function paintedMap(px, W0, H0, crop, f0, iw, ih, opts, t0, img) {
     const w = crop.w, h = crop.h, N = w * h, U = Math.max(w, h);
     // colour of every pixel (Lab), lightly smoothed to calm JPEG noise
     const LAB = [new Float32Array(N), new Float32Array(N), new Float32Array(N)];
@@ -687,6 +689,20 @@
       for (const g of groups) { if (g.length < 12) continue; let sx = 0, sy = 0; for (const i of g) { sx += i % w; sy += (i / w) | 0; } items.push({ group: 'terrain', terrain: 'lake', px: Int32Array.from(g), cx: sx / g.length, cy: sy / g.length, on: true, conf: 0.8, src: 'colour' }); } }
     // 4. rivers: thin lines of water colour running across the land
     { const riv = new Uint8Array(N); const wl = pal.water || []; for (let i = 0; i < N; i++) { if (!land[i] || lakes[i]) continue; const p = [LAB[0][i], LAB[1][i], LAB[2][i]]; if (seaLike[cl[i]] || wl.some((l) => dE(p, l) < 14)) riv[i] = 1; }
+      // thin rivers vanish at working size: look for blue lines on a sharper copy and carry them down
+      if (img) { const sc = Math.min(2.5, 1900 / Math.max(w, h) ) ; if (sc > 1.2) { const hw = Math.round(w * sc), hh = Math.round(h * sc); const cv = document.createElement('canvas'); cv.width = hw; cv.height = hh; const cx = cv.getContext('2d', { willReadFrequently: true });
+          cx.drawImage(img, crop.x / f0, crop.y / f0, crop.w / f0, crop.h / f0, 0, 0, hw, hh); const hp = cx.getImageData(0, 0, hw, hh).data; const HN = hw * hh; const q = new Float32Array(HN);
+          // the river colour is the sea's colour (both water); find the sea's colour from open water away from the coast
+          const far = dist(land, w, h); let sr = 0, sg = 0, sb = 0, sn = 0; for (let y = 0; y < hh; y += 3) for (let x = 0; x < hw; x += 3) { const j = Math.min(h - 1, (y / sc) | 0) * w + Math.min(w - 1, (x / sc) | 0); if (land[j] || far[j] < 6) continue; const k = (y * hw + x) * 4; sr += hp[k]; sg += hp[k + 1]; sb += hp[k + 2]; sn++; }
+          if (sn > 50 && maxChroma >= 9) { sr /= sn; sg /= sn; sb /= sn; const keep = Uint8Array.from(riv); riv.fill(0);
+            for (let i = 0; i < HN; i++) { const r = hp[i * 4], g = hp[i * 4 + 1], b = hp[i * 4 + 2]; const blue = b - (r + g) / 2; q[i] = Math.hypot(r - sr, g - sg, b - sb) - (blue > 15 && b > r + 25 && g > r ? 25 : 0); }
+            const qm = boxMean(q, hw, hh, Math.max(4, Math.round(sc * 4))); const wetM = land.map((v, i) => (!v || lakes[i] ? 1 : 0)); { const wc2 = label(wetM, w, h, false); const ar2 = new Int32Array(wc2.n); for (let i = 0; i < N; i++) if (wc2.lab[i] >= 0) ar2[wc2.lab[i]]++; for (let i = 0; i < N; i++) if (wetM[i] && ar2[wc2.lab[i]] < N * 0.0008) wetM[i] = 0; } const sd = dist(wetM, w, h);
+            // a river is a thin line: land on both sides of it, close by
+            const ko = Math.max(3, Math.round(sc * 1.8)), kd = Math.round(ko * 0.75); const thinAt = (x, y) => { if (x < ko || y < ko || x >= hw - ko || y >= hh - ko) return false; const i = y * hw + x, v = q[i] + 25;
+              return (q[i - ko] > v && q[i + ko] > v) || (q[i - ko * hw] > v && q[i + ko * hw] > v) || (q[i - kd * hw - kd] > v && q[i + kd * hw + kd] > v) || (q[i - kd * hw + kd] > v && q[i + kd * hw - kd] > v); };
+            for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++) { const i = y * hw + x; if (q[i] < 42 && qm[i] - q[i] > 28 && thinAt(x, y)) { const j = Math.min(h - 1, (y / sc) | 0) * w + Math.min(w - 1, (x / sc) | 0); if (sd[j] > 2) riv[j] = 1; } }
+            let got = 0; for (let i = 0; i < N; i++) got += riv[i]; if (got < N * 0.0004) riv.set(keep); }
+          } }
       const cc = label(riv, w, h, true); const n = cc.n; const x0 = new Int32Array(n).fill(1e9), y0 = new Int32Array(n).fill(1e9), x1 = new Int32Array(n).fill(-1), y1 = new Int32Array(n).fill(-1), ar = new Int32Array(n);
       for (let i = 0; i < N; i++) { const l = cc.lab[i]; if (l < 0) continue; ar[l]++; const x = i % w, y = (i / w) | 0; if (x < x0[l]) x0[l] = x; if (x > x1[l]) x1[l] = x; if (y < y0[l]) y0[l] = y; if (y > y1[l]) y1[l] = y; }
       for (let l = 0; l < n; l++) { const bw = x1[l] - x0[l] + 1, bh = y1[l] - y0[l] + 1, len = Math.hypot(bw, bh); if (len < U * 0.05 || ar[l] > len * 6) continue;
@@ -710,15 +726,26 @@
           if (d < R * 0.55) { innerN++; if (dk[i]) inner++; }
           if (cc.lab[i] !== l) continue; tot++; if (d > R * 0.72 && d < R * 1.15) { rim++; bins[Math.floor(((Math.atan2(y - cy, x - cx) + Math.PI) / (2 * Math.PI)) * 24) % 24] = 1; } }
         let cov = 0; for (const v of bins) cov += v; const lnd = land[Math.round(cy) * w + Math.round(cx)] || land[Math.round(cy) * w + Math.round(Math.min(w - 1, cx + R * 1.5))] || land[Math.round(cy) * w + Math.round(Math.max(0, cx - R * 1.5))];
-        if ((cov >= 19 && rim > tot * 0.3 || cov >= 16 && rim > tot * 0.5 && inner > innerN * 0.15) && innerN && inner / innerN > 0.06 && inner / innerN < 0.85 && lnd) found.push({ cx, cy, R }); }
+        if ((cov >= 19 && rim > tot * 0.3 || cov >= 16 && rim > tot * 0.5 && inner > innerN * 0.15) && innerN && inner / innerN > 0.06 && inner / innerN < 0.85 && lnd) found.push({ cx, cy, R, src: 'rim' }); }
+      // ...or the inside of a dark ring, found even when roads run into the rim
+      { const nd = dk.map((v) => 1 - v); const ch = label(nd, w, h, false); const m = ch.n, a0 = new Int32Array(m).fill(1e9), b0 = new Int32Array(m).fill(1e9), a1 = new Int32Array(m).fill(-1), b1 = new Int32Array(m).fill(-1), cn = new Int32Array(m);
+        for (let i = 0; i < N; i++) { const l = ch.lab[i]; if (l < 0) continue; cn[l]++; const x = i % w, y = (i / w) | 0; if (x < a0[l]) a0[l] = x; if (x > a1[l]) a1[l] = x; if (y < b0[l]) b0[l] = y; if (y > b1[l]) b1[l] = y; }
+        for (let l = 0; l < m; l++) { const bw = a1[l] - a0[l] + 1, bh = b1[l] - b0[l] + 1; if (bw < lo * 1.1 || bh < lo * 1.1 || bw > hi || bh > hi || Math.abs(bw - bh) > Math.max(bw, bh) * 0.25) continue; const fill = cn[l] / (bw * bh); if (fill < 0.4 || fill > 0.8) continue;
+          const cx = (a0[l] + a1[l]) / 2, cy = (b0[l] + b1[l]) / 2, R = (bw + bh) / 4; let emb = 0, en = 0, out = 0;
+          for (let y = b0[l]; y <= b1[l]; y++) for (let x = a0[l]; x <= a1[l]; x++) { const i = y * w + x, d = Math.hypot(x - cx, y - cy); if (d < R * 0.5) { en++; if (dk[i]) emb++; } if (ch.lab[i] === l && d > R * 1.15) out++; }
+          // a closed dark rim around it: sample just outside the hole in 16 directions
+          let rimN = 0; for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2; let hit = false; for (let r = R * 0.85; r < R * 1.5 + 2; r += 0.7) { const X = Math.round(cx + Math.cos(a) * r), Y = Math.round(cy + Math.sin(a) * r); if (X < 0 || Y < 0 || X >= w || Y >= h) break; if (dk[Y * w + X]) { hit = true; break; } } if (hit) rimN++; }
+          if (rimN >= 15 && en && emb / en > 0.1 && emb / en < 0.7 && out < cn[l] * 0.08 && land[Math.round(cy) * w + Math.round(cx)] !== undefined && !found.some((f) => Math.hypot(f.cx - cx, f.cy - cy) < R * 1.5)) found.push({ cx, cy, R: R * 1.2, src: 'hole' }); } }
       // ...or a pale disc standing out from a dark painted ground
       { const br = new Uint8Array(N); for (let i = 0; i < N; i++) br[i] = Lraw[i] > lm[i] + 12 && Lraw[i] > 62 ? 1 : 0; const cb = label(br, w, h, false); const m = cb.n, a0 = new Int32Array(m).fill(1e9), b0 = new Int32Array(m).fill(1e9), a1 = new Int32Array(m).fill(-1), b1 = new Int32Array(m).fill(-1), cn = new Int32Array(m);
         for (let i = 0; i < N; i++) { const l = cb.lab[i]; if (l < 0) continue; cn[l]++; const x = i % w, y = (i / w) | 0; if (x < a0[l]) a0[l] = x; if (x > a1[l]) a1[l] = x; if (y < b0[l]) b0[l] = y; if (y > b1[l]) b1[l] = y; }
         for (let l = 0; l < m; l++) { const bw = a1[l] - a0[l] + 1, bh = b1[l] - b0[l] + 1; if (bw < lo || bh < lo || bw > hi || bh > hi || Math.abs(bw - bh) > Math.max(bw, bh) * 0.25) continue; const fill = cn[l] / (bw * bh); if (fill < 0.4 || fill > 0.76) continue;
           const cx = (a0[l] + a1[l]) / 2, cy = (b0[l] + b1[l]) / 2, R = (bw + bh) / 4; const bins = new Uint8Array(24); let out = 0;
           for (let y = b0[l]; y <= b1[l]; y++) for (let x = a0[l]; x <= a1[l]; x++) { const i = y * w + x; if (cb.lab[i] !== l) continue; const d = Math.hypot(x - cx, y - cy); if (d > R * 1.12) out++; if (d > R * 0.6) bins[Math.floor(((Math.atan2(y - cy, x - cx) + Math.PI) / (2 * Math.PI)) * 24) % 24] = 1; }
-          let cov = 0; for (const v of bins) cov += v; if (cov >= 21 && out < cn[l] * 0.06 && !found.some((f) => Math.hypot(f.cx - cx, f.cy - cy) < R)) found.push({ cx, cy, R: R * 1.08 }); } }
+          let cov = 0; for (const v of bins) cov += v; if (cov >= 21 && out < cn[l] * 0.06 && !found.some((f) => Math.hypot(f.cx - cx, f.cy - cy) < R)) found.push({ cx, cy, R: R * 1.08, src: 'disc' }); } }
       if (found.length) { const rs2 = found.map((f) => f.R).sort((a, b) => a - b); const rm = rs2[rs2.length >> 1];
+        // badges on one map are drawn at a few sizes; a swarm of look-alikes (patterned ground) is not towns
+        for (let k = found.length - 1; k >= 0; k--) { const f = found[k]; const crowd = found.filter((o) => o !== f && Math.hypot(o.cx - f.cx, o.cy - f.cy) < f.R * 6).length; if (f.R < rm * 0.55 || f.R > rm * 2.2 || crowd >= 3) found.splice(k, 1); }
         for (const f of found) { if (items.some((it) => it.group === 'place' && Math.hypot(it.x - f.cx, it.y - f.cy) < f.R * 2)) continue; items.push({ group: 'place', type: f.R > rm * 1.25 ? 'city' : f.R < rm * 0.8 ? 'village' : 'town', x: f.cx, y: f.cy, size: f.R * 2, on: true, shape: 'badge', conf: 0.75 }); } } }
     return { kind: 'map', w, h, crop: { x: crop.x / f0, y: crop.y / f0, w: crop.w / f0, h: crop.h / f0 }, srcW: iw, srcH: ih, land, items, ink: dark, gaps: 0, stroke: 2, landFrac: landPx / N, unread: 0, ms: Math.round(performance.now() - t0), style: pal.id, masks: null, debug: opts.debug ? { reg, C, seed, seaLike, texT, distinct } : null };
   }

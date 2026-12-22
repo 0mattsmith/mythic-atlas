@@ -22,7 +22,7 @@
 
   let S = null; // the last search
   const spread = (w, spots) => {
-    const N = w.W * w.H, W = w.W, H = w.H, wet = new Uint8Array(N), shore = new Uint8Array(N); for (let i = 0; i < N; i++) wet[i] = wetCell(w, i) ? 1 : 0;
+    const N = w.W * w.H, W = w.W, H = w.H, wet = new Uint8Array(N), shore = new Uint8Array(N), ice = MA.Seasons && MA.Seasons.ice(w); for (let i = 0; i < N; i++) wet[i] = wetCell(w, i) && !(ice && ice[i]) ? 1 : 0;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (wet[i] && ((x && !wet[i - 1]) || (x < W - 1 && !wet[i + 1]) || (y && !wet[i - W]) || (y < H - 1 && !wet[i + W]))) shore[i] = 1; }
     const d = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), who = new Int16Array(N).fill(-1); const Q = []; const put = (i, v) => { const k = Math.floor(v * 2); (Q[k] || (Q[k] = [])).push(i); }; // buckets half a cell wide
     const twins = []; spots.forEach((s, n) => { if (who[s.cell] >= 0) { twins.push([who[s.cell], n]); return; } d[s.cell] = 0; who[s.cell] = n; put(s.cell, 0); }); const meet = new Map(); for (const [a, b] of twins) meet.set(a * 4096 + b, { a, b, d: 0.1, i: spots[a].cell, j: spots[a].cell });
@@ -38,13 +38,14 @@
   // the legs between them, added to the network. add(from, to, edge); mi: miles in a cell
   Sea.legs = (w, mouths, add, mi) => {
     const spots = mouths.map((m) => ({ key: m[1], cell: m[2], p: m[3] })); for (const s of w.settlements) { if (!Sea.isHarbour(w, s)) continue; const D = docks(w, s)[0]; let c = D ? waterBy(w, D.x + Math.cos(D.angle || 0) * (D.length || 1), D.y + Math.sin(D.angle || 0) * (D.length || 1), 2.5) : -1; if (c < 0) c = waterBy(w, s.x, s.y, 3.5); const key = 'w:s:' + s.id; spots.push({ key, cell: c, p: [s.x, s.y], town: true }); add(key, 's:' + s.id, { quay: true, miles: 0, days: 0.1, back: 0.1, mode: 'boat' }); }
-    if (spots.length < 2) return; const R = spread(w, spots), paths = new Map(); S = { R, spots: new Map(spots.map((s) => [s.key, s])), paths, mi };
-    for (const m of R.meet.values()) { const A = spots[m.a], B = spots[m.b]; const raw = () => { const P = []; for (let i = m.i; i >= 0; i = R.from[i]) P.push(centre(i, R.W)); P.reverse(); for (let i = m.j; i >= 0; i = R.from[i]) P.push(centre(i, R.W)); return P; }; const miles = m.d * mi * 0.95; add(A.key, B.key, { sea: true, raw, a: A.key, b: B.key, s: S, miles, days: miles / SAIL, back: miles / SAIL, mode: 'boat', fits: 2 }); }
+    const ice = MA.Seasons && MA.Seasons.ice(w), sail = SAIL * (MA.Seasons ? MA.Seasons.seaSpeed(w) : 1); if (ice) for (let i = spots.length - 1; i >= 0; i--) if (ice[spots[i].cell]) spots.splice(i, 1); // no sailing from a frozen lake
+    if (spots.length < 2) return; const R = spread(w, spots), paths = new Map(); S = { R, spots: new Map(spots.map((s) => [s.key, s])), paths, mi, sail };
+    for (const m of R.meet.values()) { const A = spots[m.a], B = spots[m.b]; const raw = () => { const P = []; for (let i = m.i; i >= 0; i = R.from[i]) P.push(centre(i, R.W)); P.reverse(); for (let i = m.j; i >= 0; i = R.from[i]) P.push(centre(i, R.W)); return P; }; const miles = m.d * mi * 0.95; add(A.key, B.key, { sea: true, raw, a: A.key, b: B.key, s: S, miles, days: miles / sail, back: miles / sail, mode: 'boat', fits: 2 }); }
   };
   // several legs in a row become one, by the straightest way there is: { sea, pts, miles, days }
   Sea.join = (legs) => { const g = legs[0].s, ends = [legs[0].rev ? legs[0].b : legs[0].a, legs[legs.length - 1].rev ? legs[legs.length - 1].a : legs[legs.length - 1].b]; const flip = ends[0] > ends[1], key = flip ? ends[1] + '>' + ends[0] : ends[0] + '>' + ends[1]; let c = g.paths.get(key);
     if (!c) { let P = []; for (const e of legs) { const r = e.raw(); P.push(...(e.rev ? r.reverse() : r)); } if (flip) P.reverse(); P = pull(g.R, P); const A = g.spots.get(flip ? ends[1] : ends[0]), B = g.spots.get(flip ? ends[0] : ends[1]); P = [A.p.slice(0, 2)].concat(P, [B.p.slice(0, 2)]); const L = cumLen(P).pop(); g.paths.set(key, (c = { pts: P, back: P.slice().reverse(), miles: L * g.mi })); }
-    return { sea: true, pts: flip ? c.back : c.pts, miles: c.miles, days: c.miles / SAIL, fits: 2, mode: 'boat' }; };
+    return { sea: true, pts: flip ? c.back : c.pts, miles: c.miles, days: c.miles / g.sail, fits: 2, mode: 'boat' }; };
   // a journey's legs with every stretch of open water joined up, and what that does to its length
   Sea.tidy = (legs) => { const out = []; let run = [], miles = 0, days = 0; const put = () => { if (!run.length) return; const j = Sea.join(run); for (const e of run) { miles -= e.miles; days -= e.days; } miles += j.miles; days += j.days; out.push(j); run = []; }; for (const e of legs) if (e.sea) run.push(e); else { put(); out.push(e); } put(); return { legs: out, miles, days }; };
   // the routes over open water that people of a settlement can take: [{ to, j, legs }]

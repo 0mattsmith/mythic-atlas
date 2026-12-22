@@ -254,13 +254,26 @@
       for (let i = 1; i <= n; i++) { const t = i / (n + 1), t2 = t * t, t3 = t2 * t, h1 = t3 - 2 * t2 + t, h2 = 3 * t2 - 2 * t3, h3 = t3 - t2; out.push([tail[0] + ux * h1 + dx * h2 + vx * h3, tail[1] + uy * h1 + dy * h2 + vy * h3]); } out.push(best.q.slice(0, 2)); }
     const done = out.map((p) => round(p)); return first ? done.reverse() : done;
   };
-  // Moves one end of a course by v and keeps its shape: the stretch from that end goes along whole, and only the last part before
-  // the other end stretches (or closes up) so that the other end stays where it is
-  const carry = Links.carry = (points, first, v, w) => {
-    const P = first ? points.slice().reverse() : points.slice(), cum = cumLen(P), T1 = cum[cum.length - 1], far = Math.hypot(v[0], v[1]); if (T1 < 1e-6) return points;
-    const c = D.smoothPts(P), cc = cumLen(c), k0 = cc[cc.length - 1] / T1, a = P[0], b = P[P.length - 1]; const ahead = (v[0] * (a[0] - b[0]) + v[1] * (a[1] - b[1])) / (Math.hypot(a[0] - b[0], a[1] - b[1]) || 1); if (ahead > T1 * 0.6) return reachTo(points, first, [[b[0] + v[0], b[1] + v[1]]]); // nearly on top of the other end: there is no room left to keep the shape
-    const R = Math.min(T1, Math.max(4, far * 2)), all = P.map((p, i) => [cum[i], p]); for (let i = 1; i <= 6; i++) { const s = R * i / 6; if (s < T1 - 0.2 && !cum.some((q) => Math.abs(q - s) < R / 14)) all.push([s, at(c, cc, s * k0).slice(0, 2)]); } all.sort((p, q) => p[0] - q[0]);
-    const out = all.map(([s, p]) => { const t = U.clamp(s / R, 0, 1), k = t * t * (3 - 2 * t); return round([U.clamp(p[0] + v[0] * k, 0, w.W), U.clamp(p[1] + v[1] * k, 0, w.H)]); }); return first ? out.reverse() : out;
+  // Moves one end of a course by v and keeps its shape. P runs from that end to the one that stays. The stretch from the moved
+  // end goes along whole, and the last part before the other end stretches. What the move runs over, when it goes towards the
+  // other end, is taken off first: squeezing it together would crumple it. Gives the new points and where any spot on it went
+  const drawOut = (P, v, w, river) => {
+    const cum = cumLen(P), T0 = cum[cum.length - 1], c = river ? P : D.smoothPts(P.slice()), cc = cumLen(c), T1 = cc[cc.length - 1]; if (T1 < 1e-6) return null; const a = P[0], b = P[P.length - 1], dist = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-6, ux = (b[0] - a[0]) / dist, uy = (b[1] - a[1]) / dist, ahead = v[0] * ux + v[1] * uy; if (ahead > dist * 0.85) return null;
+    let cut = 0; if (ahead > 0.02) for (let i = 1; i < c.length; i++) { const p = (c[i - 1][0] - a[0]) * ux + (c[i - 1][1] - a[1]) * uy, q = (c[i][0] - a[0]) * ux + (c[i][1] - a[1]) * uy; if (q >= ahead) { cut = cc[i - 1] + (cc[i] - cc[i - 1]) * U.clamp((ahead - p) / (q - p || 1), 0, 1); break; } }
+    const from = at(c, cc, cut), dx = a[0] + v[0] - from[0], dy = a[1] + v[1] - from[1], far = Math.hypot(dx, dy), room = T1 - cut, R = Math.min(room * 0.85, Math.max(5, far * 2.5)), k = (s) => { const t = U.clamp((T1 - s) / R, 0, 1); return t * t * (3 - 2 * t); };
+    const old = P.map((p, i) => [cum[i] * T1 / T0, p]).slice(1, -1), all = []; if (far < 0.02) all.push(...old.filter((q) => q[0] > cut + 0.3)); else {
+      const step = Math.min(R / 6, Math.max(0.8, T1 / (P.length - 1))), n = Math.max(1, Math.round(R / step)), start = T1 - R; for (const q of old) if (q[0] > cut + 0.3 && (river || q[0] < start - step * 0.5)) all.push(q); // evenly spaced points bend without corners
+      for (let i = 0; i < n; i++) { const s = start + R * i / n; if (s > cut + 0.3 && !(river && old.some((q) => Math.abs(q[0] - s) < step * 0.5))) all.push([s, at(c, cc, s)]); } all.sort((p, q) => p[0] - q[0]); }
+    const put = (p, s) => round([U.clamp(p[0] + dx * k(s), 0, w.W), U.clamp(p[1] + dy * k(s), 0, w.H)]);
+    return { pts: [round([a[0] + v[0], a[1] + v[1]])].concat(all.map(([s, p]) => put(p, s)), [b.slice(0, 2)]), move: (x, y) => { const q = nearestOn(c, cc, x, y); return { d: q.d, v: q.s < cut ? null : [dx * k(q.s), dy * k(q.s)] }; } };
+  };
+  // the same for an end of a line, or for a line that runs on through the settlement (s0: how far along it that is)
+  const carry = Links.carry = (ln, first, v, w, s0) => {
+    const P = ln.points, river = ln.kind === 'river'; if (s0 == null) { const q = drawOut(first ? P.slice() : P.slice().reverse(), v, w, river); if (!q) { const e = first ? P[0] : P[P.length - 1]; return { pts: reachTo(P, first, [[e[0] + v[0], e[1] + v[1]]]), move: () => null }; } return { pts: first ? q.pts : q.pts.reverse(), move: (x, y) => q.move(x, y).v }; }
+    const c = river ? P : D.smoothPts(P.slice()), cc = cumLen(c), cum = cumLen(P), k0 = cc[cc.length - 1] / cum[cum.length - 1], mid = at(c, cc, s0).slice(0, 2); const side = (back) => { const pts = P.filter((p, i) => (back ? cum[i] * k0 < s0 - 0.2 : cum[i] * k0 > s0 + 0.2)); const Q = [mid].concat(back ? pts.reverse() : pts), q = drawOut(Q, v, w, river); return q || { pts: reachTo(Q, true, [[mid[0] + v[0], mid[1] + v[1]]]), move: () => ({ d: 1e9, v: null }) }; };
+    const A = side(true), B = side(false), m = A.pts[0], p1 = A.pts[1], p2 = B.pts[1], tl = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) || 1, near = Math.min(0.6, 0.4 * Math.hypot(p1[0] - m[0], p1[1] - m[1]), 0.4 * Math.hypot(p2[0] - m[0], p2[1] - m[1])), tx = (p2[0] - p1[0]) / tl * near, ty = (p2[1] - p1[1]) / tl * near;
+    const through = near > 0.05 ? [round([m[0] - tx, m[1] - ty]), m, round([m[0] + tx, m[1] + ty])] : [m]; // a point on each side, so that the curve runs through the settlement and does not cut the corner
+    return { pts: A.pts.slice(1).reverse().concat(through, B.pts.slice(1)), move: (x, y) => { const p = A.move(x, y), q = B.move(x, y); return (p.d < q.d ? p : q).v; } };
   };
   // which way a course is going at a point, steadied over a short stretch
   function heading(c, cum, s) { const a = at(c, cum, Math.max(0, s - 0.9)), b = at(c, cum, s); return Math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-4 ? Math.atan2(b[1] - a[1], b[0] - a[0]) : b[2]; }
@@ -270,6 +283,8 @@
     const ids = new Set(list.map((s) => s.id)), was = new Map(list.map((s) => [s.id, [s.x, s.y]])), held = new Map(); const keep = (ln) => { let o = held.get(ln); if (!o) held.set(ln, o = { points: ln.points, link: ln.link ? JSON.stringify(ln.link) : null, ends: [], marks: [] }); return o; };
     for (const ln of w.lines) { if (skip.has(ln.id) || ln.kind === 'border' || ln.channelOf || ln.closed || ln.points.length < 2) continue; const L = ln.link; if (L) { for (const e of ['a', 'b']) if (ids.has(L[e])) keep(ln).ends.push({ id: L[e], first: endPoint(ln, e) === ln.points[0] }); continue; }
       if (isRoad(ln)) for (const first of [true, false]) { const p = first ? ln.points[0] : ln.points[ln.points.length - 1]; const s = list.find((q) => Math.hypot(q.x - p[0], q.y - p[1]) < 0.35); if (s) keep(ln).ends.push({ id: s.id, first }); } }
+    // roads and rivers that run on through a settlement only go along when they are to keep their shape
+    for (const ln of w.lines) { if (skip.has(ln.id) || held.has(ln) || !(isRoad(ln) || ln.kind === 'river') || ln.channelOf || ln.closed || ln.points.length < 2) continue; const c = ln.kind === 'river' ? ln.points : D.smoothPts(ln.points), cc = cumLen(c); for (const s of list) { const q = nearestOn(c, cc, s.x, s.y); if (q.d < 0.35 && q.s > 0.3 && q.s < cc[cc.length - 1] - 0.3) { keep(ln).mid = { id: s.id, s: q.s }; break; } } }
     for (const m of w.markers) if ((m.type === 'bridge' || m.type === 'ford') && (!m.linkOf || m.linkEdited)) for (const [ln, o] of held) { const q = nearestOn(ln.points, cumLen(ln.points), m.x, m.y); if (q.d < 0.4) { o.marks.push({ m, x: m.x, y: m.y, s: q.s }); break; } }
     return { was, held, ids: [...ids] };
   };
@@ -282,9 +297,11 @@
   Links.follow = (w, h, quick, keep) => {
     const pull = (ln, first, v) => { const p = first ? ln.points[0] : ln.points[ln.points.length - 1]; ln.points = reachTo(ln.points, first, [[p[0] + v[0], p[1] + v[1]]]); };
     for (const [ln, o] of h.held) { ln.points = o.points; if (o.link) ln.link = JSON.parse(o.link); for (const q of o.marks) { q.m.x = q.x; q.m.y = q.y; } }
-    for (const [ln, o] of h.held) { if (!o.ends.length) continue; const L = ln.link; if (L && !quick && !keep && !Links.isManual(ln)) { Links.retrace(w, ln); continue; }
+    h.moved = keep ? new Map() : null; const shaped = (ln, q) => { ln.points = q.pts; h.moved.set(ln, q.move); };
+    for (const [ln, o] of h.held) { if (keep && o.mid) { const s = stlById(w, o.mid.id), p = h.was.get(o.mid.id); if (s && (s.x !== p[0] || s.y !== p[1])) { shaped(ln, carry(ln, true, [s.x - p[0], s.y - p[1]], w, o.mid.s)); if (ln.link && !quick) { ln.link.at = frameSig(w, ln.link); Links.extras(w, ln); } } continue; }
+      if (!o.ends.length) continue; const L = ln.link; if (L && !quick && !keep && !Links.isManual(ln)) { Links.retrace(w, ln); continue; }
       const both = keep && o.ends.length === 2; // the whole line goes along
-      for (const e of o.ends) { const s = stlById(w, e.id), p = h.was.get(e.id); if (!s) continue; const v = [s.x - p[0], s.y - p[1]]; if (!v[0] && !v[1]) continue; if (both) { ln.points = ln.points.map((q) => round([q[0] + v[0], q[1] + v[1]])); break; } if (keep) ln.points = carry(ln.points, e.first, v, w); else pull(ln, e.first, v); } if (L && !quick) { L.at = frameSig(w, L); Links.extras(w, ln); } }
+      for (const e of o.ends) { const s = stlById(w, e.id), p = h.was.get(e.id); if (!s) continue; const v = [s.x - p[0], s.y - p[1]]; if (!v[0] && !v[1]) continue; if (both) { shaped(ln, { pts: ln.points.map((q) => round([q[0] + v[0], q[1] + v[1]])), move: () => v }); break; } if (keep) shaped(ln, carry(ln, e.first, v, w)); else pull(ln, e.first, v); } if (L && !quick) { L.at = frameSig(w, L); Links.extras(w, ln); } }
     channels(w, h.ids);
   };
 
@@ -429,7 +446,7 @@
   let nCache = null;
   Links.Heap = Heap;
   Links.network = (w) => {
-    let sig = roadSig(w); for (const l of w.lines) if (l.kind === 'river') for (const p of l.points) sig = (sig * 1.0000117 + p[0] * 3.1 + p[1] * 7.7) % 1e9; sig += ':' + w.lines.map((l) => (l.style || '') + (l.link ? l.link.ja + l.link.jb : '') + (l.cross ? Object.values(l.cross).map((c) => c.mode).join('') : '')).join('') + (w.settings.milesPerCell || 5) + w.settlements.map((s) => (s.noThrough ? 1 : 0)).join('') + w.lines.map((l) => (l.barred ? 1 : 0) + (+l.toll || 0) + (l.kind === 'river' ? [l.width, l.taper, l.water && l.water.type, l.water && l.water.depth].join('/') : '')).join() + w.markers.map((m) => (m.type === 'bridge' || m.type === 'ford' ? [m.type, m.x, m.y, m.style, m.clear, m.draw, m.shut, m.barred].join() : '')).join(''); const Sea = MA.SeaRoutes, mouths = []; if (Sea) sig += Sea.sig(w);
+    let sig = roadSig(w); for (const l of w.lines) if (l.kind === 'river') for (const p of l.points) sig = (sig * 1.0000117 + p[0] * 3.1 + p[1] * 7.7) % 1e9; sig += ':' + w.lines.map((l) => (l.style || '') + (l.link ? l.link.ja + l.link.jb : '') + (l.cross ? Object.values(l.cross).map((c) => c.mode).join('') : '')).join('') + (w.settings.milesPerCell || 5) + w.settlements.map((s) => (s.noThrough ? 1 : 0)).join('') + w.lines.map((l) => (l.barred ? 1 : 0) + (+l.toll || 0) + (l.kind === 'river' ? [l.width, l.taper, l.water && l.water.type, l.water && l.water.depth].join('/') : '')).join() + w.markers.map((m) => (m.type === 'bridge' || m.type === 'ford' ? [m.type, m.x, m.y, m.style, m.clear, m.draw, m.shut, m.barred].join() : '')).join(''); const Sea = MA.SeaRoutes, mouths = []; if (Sea) sig += Sea.sig(w); const SE = MA.Seasons; if (SE) sig += SE.travelSig(w);
     if (nCache && nCache.w === w && nCache.sig === sig) return nCache.net;
     const nodes = new Map(); const edge = (a, b, e) => { if (a === b) return; (nodes.get(a) || nodes.set(a, []).get(a)).push(Object.assign({ to: b }, e)); (nodes.get(b) || nodes.set(b, []).get(b)).push(Object.assign({ to: a }, e, { rev: !e.rev, days: e.back })); };
     const X = Links.crossings(w).filter((c) => { const k = Links.getCross(c.a, c.b); return !k || k.mode === 'join'; }); const mi = +w.settings.milesPerCell || 5; const frames = w.settlements.map((s) => [s, frameOf(w, s)]);
@@ -442,7 +459,7 @@
       if (river) for (const o of rivers) { if (o.ln === ln) continue; for (const [P, Q, mine] of [[{ pts, cum }, o, true], [o, { pts, cum }, false]]) { const e = P.pts[P.pts.length - 1], r = nearestOn(Q.pts, Q.cum, e[0], e[1]); if (r.d < 0.6) stops.push([mine ? L : r.s, 'r:' + (mine ? ln.id : o.ln.id)]); } } // a tributary meets its river
       if (river && Sea) for (const m of Sea.mouths(w, ln, pts, cum)) { mouths.push(m); stops.push([m[0], m[1]]); }
       stops.sort((p, q) => p[0] - q[0]);
-      for (let i = 1; i < stops.length; i++) { const d = Math.max(0.01, (stops[i][0] - stops[i - 1][0]) * mi); const down = d / st.speed, up = river ? d / (st.speed * 0.55) : down; const s0 = stops[i - 1][0], s1 = stops[i][0]; let fits = 2; if (river) { fits = Links.limits(w, ln, s0, s1).fits; if (fits < 0) continue; } else if (ln.barred || crossingsOn(w, ln, pts, cum).some((q) => q.m.barred && q.s >= s0 && q.s <= s1)) continue; edge(stops[i - 1][1], stops[i][1], { ln, s0, s1, miles: d, days: down, back: up, mode: river ? 'boat' : 'road', fits }); } }
+      for (let i = 1; i < stops.length; i++) { const d = Math.max(0.01, (stops[i][0] - stops[i - 1][0]) * mi); const s0 = stops[i - 1][0], s1 = stops[i][0]; const slow = !SE ? [1, 1] : river ? SE.riverSpeed(w) : [SE.roadSpeed(w, ln, pts, s0, s1)]; const down = d / st.speed / slow[0], up = river ? d / (st.speed * 0.55) / slow[1] : down; let fits = 2; if (river) { fits = Links.limits(w, ln, s0, s1).fits; if (fits < 0) continue; } else if (ln.barred || crossingsOn(w, ln, pts, cum).some((q) => (q.m.barred || (SE && SE.flooded(w, q.m))) && q.s >= s0 && q.s <= s1)) continue; edge(stops[i - 1][1], stops[i][1], { ln, s0, s1, miles: d, days: down, back: up, mode: river ? 'boat' : 'road', fits }); } }
     if (Sea) try { Sea.legs(w, mouths, edge, mi); } catch (e) { console.error(e); }
     const net = { nodes, sea: !!Sea }; nCache = { w, sig, net }; return net;
   };

@@ -80,6 +80,7 @@
       case 'estate': { ctx.fillStyle = '#8fae6a'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeRect(-w / 2, -h / 2, w, h); ctx.fillStyle = '#d8ccb0'; ctx.fillRect(-w * 0.06, -h * 0.1, w * 0.12, h * 0.6); ctx.strokeStyle = '#4f7a35'; ctx.lineWidth = Math.max(lw(z), 1.2); for (const sx of [-1, 1]) ctx.strokeRect(sx * w * 0.2 - w * 0.08, h * 0.05, w * 0.16, h * 0.3); ctx.strokeStyle = INK; ctx.lineWidth = lw(z); ctx.save(); ctx.translate(0, -h * 0.32); hip(ctx, w, h * 0.36, roof, style, z); ctx.restore(); for (const sx of [-1, 1]) { ctx.save(); ctx.translate(sx * w * 0.41, h * 0.12); hip(ctx, w * 0.18, h * 0.52, roof, style, z); ctx.restore(); } break; }
       default: gable(ctx, w, h, roof, style, z);
     }
+    if (pal.season) MA.Seasons.onBuilding(ctx, b, def, w, h, pal);
     ctx.restore();
     // icon badge + name
     const scr = Math.min(w, h) * z; if (opts.showIcons && scr > 22 && def.icon) { const s = U.clamp(Math.min(w, h) * 0.45, 10 / z, 26 / z); ctx.save(); ctx.globalAlpha *= b.hidden ? 0.5 : 0.92; ctx.beginPath(); ctx.arc(b.x, b.y, s * 0.62, 0, 7); ctx.fillStyle = 'rgba(250,243,225,0.92)'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw(z, 1); ctx.stroke(); MA.icon.draw(ctx, def.icon, b.x, b.y, s * 0.9, '#3a2412'); ctx.restore(); }
