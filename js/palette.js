@@ -46,6 +46,7 @@
           const it = o.interior; if (it && it.floors) it.floors.forEach((f, fi) => { for (const q of f.objects || []) { if ((q.kind !== 'npc' && q.kind !== 'item') || !q.name || (q.hidden && !a.dmMode)) continue; out.push({ kind: q.kind === 'npc' ? 'Character' : 'Object', label: q.name, sub: (q.role ? q.role + ' · ' : '') + (o.name || d.name) + (it.floors.length > 1 ? ', ' + f.name : '') + ' · ' + where, icon: q.kind === 'npc' ? (GAME_ICONS[q.type] ? q.type : 'person') : (GAME_ICONS[q.type] ? q.type : 'gems'), go: async () => { await toTown(s); await a.enterBuilding(o); a.intEd.setFloor(fi); a.intEd.select({ type: 'obj', id: q.id }); flyScene(a.intEd, q); } }); } });
         } else if (o.kind === 'poi' && o.name) { const d = (MA.POIS || {})[o.type] || {}; out.push({ kind: 'Place', label: o.name, sub: (d.name || 'Point of interest') + ' · ' + where, icon: d.icon, go: () => openTown(o) }); }
       }
+      if (MA.Folk) out.push(...MA.Folk.searchItems(t, where, openTown));
       for (const ln of t.lines || []) if (ln.name) out.push({ kind: 'Street', label: ln.name, sub: where, icon: 'stone-path', go: async () => { await toTown(s); a.townEd.select({ type: 'line', id: ln.id }); flyScene(a.townEd, ln); } });
       for (const p of t.polys || []) if (p.name) out.push({ kind: 'District', label: p.name, sub: where, icon: 'vertical-banner', go: async () => { await toTown(s); a.townEd.select({ type: 'poly', id: p.id }); flyScene(a.townEd, p); } });
     }

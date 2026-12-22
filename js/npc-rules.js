@@ -31,7 +31,7 @@
     tavern: Object.assign({}, WORKERS, PEOPLES, { cook: ['Cook', 'Butcher'], 'pilgrim-hat': true, 'jester-hat': ['Bard', 'Juggler', 'Fortune teller'], 'robin-hood-hat': true, 'monk-face': ['Monk'], 'doctor-face': ['Physician', 'Apothecary'], 'black-knight-helm': true, barbarian: true, swordwoman: true, 'wizard-face': ['Wizard', 'Sage'], 'witch-face': ['Wise woman'], 'pirate-captain': ['Ship\'s captain'] }),
     shop: Object.assign({}, WORKERS, PEOPLES, { cook: true, 'baby-face': true, 'pilgrim-hat': true, 'jester-hat': ['Bard', 'Juggler', 'Fortune teller'], 'robin-hood-hat': ['Hunter', 'Ranger', 'Trapper'], 'meeple-king': ['Burgomaster', 'Guildmaster'], 'doctor-face': ['Physician', 'Apothecary'], 'black-knight-helm': ['Town guard'], 'wizard-face': ['Sage'], 'witch-face': ['Wise woman'] }),
     temple: Object.assign({}, WORKERS, { cook: true, 'baby-face': true, 'pilgrim-hat': true, 'robin-hood-hat': ['Hunter', 'Ranger', 'Trapper'], 'dwarf-face': true, 'woman-elf-face': true, 'old-king': true, 'queen-crown': ['Lady of the court'], 'meeple-king': ['Burgomaster', 'Guildmaster'], 'monk-face': true, 'nun-face': true, 'sun-priest': true, 'doctor-face': ['Physician', 'Apothecary'], 'black-knight-helm': ['Town guard', 'Knight'], 'visored-helm': true }),
-    home: Object.assign({}, WORKERS, PEOPLES, { cook: true, 'jester-hat': ['Bard', 'Juggler', 'Fortune teller'], 'robin-hood-hat': true, 'triton-head': ['Sea-folk trader'] }),
+    home: Object.assign({}, WORKERS, PEOPLES, { cook: true, 'baby-face': ['Curious child', 'Errand runner'], 'nun-face': ['Healer'], 'doctor-face': ['Physician', 'Apothecary'], 'black-knight-helm': ['Town guard'], 'jester-hat': ['Bard', 'Juggler', 'Fortune teller'], 'robin-hood-hat': true, 'triton-head': ['Sea-folk trader'] }),
   };
   // people who run a place. They come with the building and are never treated as visitors
   const STAFF = ['Innkeeper', 'Barkeep', 'Master smith', 'Apprentice smith', 'High Priest', 'Shopkeeper', 'Stablemaster'];
@@ -78,9 +78,10 @@
 
   // ---------------------------------------------------------------- who the app placed, and who the user did
   const print = (o, skip) => JSON.stringify(Object.keys(o).filter((k) => !skip.includes(k) && o[k] !== undefined).sort().map((k) => [k, o[k]]));
-  R.stamp = (o) => { o.auto = U.hashStr(print(o, ['auto'])); return o; };
+  const OWN = ['auto', 'person']; // person: the link to families and workplaces (folk.js)
+  R.stamp = (o) => { o.auto = U.hashStr(print(o, OWN)); return o; };
   // Characters from before the fingerprint: build the room again as it was made then, and look for an exact match
-  const LOOSE = ['id', 'species', 'subrace'];
+  const LOOSE = ['id', 'species', 'subrace', 'person'];
   const firstCast = (b) => {
     const out = []; for (const owner of [b.owner, '']) for (const legacy of ['species', 'plain']) {
       const it = MA.Interior.create(Object.assign({}, b, { owner, w: b.interior.W, h: b.interior.H, interior: null }), { legacy }); for (const f of it.floors) for (const o of f.objects) if (o.kind === 'npc') out.push(o);
@@ -88,9 +89,10 @@
     return out;
   };
   const untouched = (o, b, cast) => {
-    if (o.auto) return o.auto === U.hashStr(print(o, ['auto'])); const mine = print(o, LOOSE);
+    if (o.auto) return o.auto === U.hashStr(print(o, OWN)); const mine = print(o, LOOSE);
     return cast().some((q) => print(q, LOOSE) === mine && (!o.species || (o.species === q.species && o.subrace === q.subrace)));
   };
+  R.isUntouched = (o, b) => untouched(o, b, () => firstCast(b));
   // every character inside every building, or inside one building. Leaders look after themselves (leaders.js)
   const eachNpc = (w, f, only) => {
     for (const s of w.settlements) {

@@ -277,7 +277,7 @@
   };
   X.talkTo = function (E, info) {
     const o = info.o; const hud = E.hud; const greet = U.rng(U.hashStr(o.id || o.name || 'x') + Math.floor(E.time / 30)).pick(GREET);
-    const rows = [['Says', '"' + greet + '"']]; if (o.description) rows.push(['Looks', o.description]); if (o.notes && E.dm) rows.push(['Secret (DM)', o.notes]);
+    const rows = [['Says', '"' + greet + '"']]; if (o.description) rows.push(['Looks', o.description]); if (MA.Folk && o.person) rows.push(...MA.Folk.tell(o, hud.E.cave.o)); if (o.notes && E.dm) rows.push(['Secret (DM)', o.notes]);
     hud.showNote(o.name || 'Someone', (o.role || 'Resident') + (MA.Species && MA.Species.labelFor(o) ? ' · ' + MA.Species.labelFor(o) : '') + ' · ' + hud.E.cave.info.name, rows.map((r) => r[0] + ': ' + r[1]).join('\n\n'), o.hidden);
   };
   X.useFurniture = function (E, info) {

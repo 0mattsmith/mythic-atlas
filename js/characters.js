@@ -29,7 +29,7 @@
     const mix = MIXED[people], a = NAMES[mix ? r.pick(mix[0]) : people] || NAMES.human, b = NAMES[mix ? r.pick(mix[1]) : people] || NAMES.human; return r.pick(a[form]) + ' ' + r.pick(b[2]);
   };
   // the people a name belongs to, and its form (0 masculine, 1 feminine, -1 either). Names the user made up count as human
-  C.ofName = (name) => { const who = read(name); if (!LR.hasPeople(who.people)) who.people = 'human'; return who; };
+  C.ofName = (name) => { const who = read(name); if (!LR.hasPeople(who.people)) { const near = { elf: 'half-elf', 'orc:orc': 'orc:half-orc' }[who.people]; who.people = near && LR.hasPeople(near) ? near : 'human'; } return who; };
   const read = (name) => {
     const [a, ...rest] = String(name || '').trim().split(/\s+/), z = rest.pop(), f = FIRST[a], one = f && f[0], two = LAST[z]; const form = f ? f[1] : -1;
     if (one && two && one !== two) { const both = [one, two]; if (both.includes('human') && both.includes('elf')) return { people: 'half-elf', form }; if (both.includes('human') && both.includes('orc:orc')) return { people: 'orc:half-orc', form }; }
@@ -39,7 +39,8 @@
   // ---------------------------------------------------------------- jobs and faces that are one or the other
   const FEMALE = ['Washerwoman', 'Queen', 'Lady of the court', 'Duchess', 'Nun', 'Sister of mercy', 'Hag', 'Wise woman', 'Hedge witch'], MALE = ['King', 'Baron', 'Old count', 'Lord of the manor', 'Abbot', 'Monk', 'Ferryman', 'Night watchman'];
   const FACES = { 'woman-elf-face': 1, 'queen-crown': 1, 'nun-face': 1, swordwoman: 1, 'witch-face': 1, 'old-king': 0, 'dwarf-face': 0, 'dwarf-king': 0 };
-  const formOf = (icon, role, r) => (FEMALE.includes(role) ? 1 : MALE.includes(role) ? 0 : icon in FACES ? FACES[icon] : r() < 0.5 ? 0 : 1);
+  C.fixedForm = (icon, role) => (FEMALE.includes(role) ? 1 : MALE.includes(role) ? 0 : icon in FACES ? FACES[icon] : null); // null: either
+  const formOf = (icon, role, r) => { const f = C.fixedForm(icon, role); return f === null ? (r() < 0.5 ? 0 : 1) : f; };
 
   // ---------------------------------------------------------------- personalities that suit the person
   const YOUNG = { look: ['Gap-toothed and grinning', 'Small, quick and always grubby', 'Wide-eyed and full of questions', 'Shy, and hides behind the nearest grown-up', 'Loud, bold and covered in scrapes'], quirk: ['Collects strange buttons.', 'Keeps a pet rat in a pocket.', 'Wants to be a knight one day.', 'Knows every shortcut in town.', 'Makes up songs about people.'],
@@ -48,14 +49,14 @@
   const GRAND = { look: ['Elegant and impeccably dressed', 'Tall, gaunt and watchful', 'Wears far too much jewellery', 'Grey-haired, with a soldier\'s bearing', 'Calm, with a faraway gaze'], quirk: ['Never carries money.', 'Remembers every slight.', 'Speaks of the family name as if it were a person.', 'Has a terrible memory for names.', 'Collects old maps.'],
     secret: ['The family fortune is gone and nobody knows.', 'Signed a treaty that was never made public.', 'Is being blackmailed.', 'Paid to have a rival\'s heir disappear.', 'Is hiding a cursed heirloom.'] };
   const HOLY_FACES = ['monk-face', 'nun-face', 'sun-priest'], GRAND_FACES = ['old-king', 'queen-crown', 'meeple-king', 'dwarf-king'], SHORT = ['dwarf', 'dwarf:duergar', 'halfling', 'gnome', 'goblin', 'kobold'];
-  const persona = (o, people, r) => {
+  const persona = C.persona = (o, people, r) => {
     const own = o.type === 'baby-face' ? YOUNG : HOLY_FACES.includes(o.type) ? HOLY : GRAND_FACES.includes(o.type) ? GRAND : {}; const T = N.traits; const looks = (own.look || T.LOOK).filter((t) => !(SHORT.includes(people) && /^Tall/.test(t)) && !(/elf/.test(people) && /ancient/.test(t)));
     o.description = r.pick(looks) + '. ' + r.pick(own.quirk || T.QUIRK); o.notes = r.pick(own.secret || T.SECRET);
   };
 
   // ---------------------------------------------------------------- putting someone together
   const current = () => C.here || (MA.app && MA.app.ed && MA.app.ed.kind !== 'world' && MA.app.ed.stl) || null;
-  const setPeople = (o, people, r) => {
+  const setPeople = C.setPeople = (o, people, r) => {
     if (o.type === 'kenku-head' || o.type === 'triton-head') { delete o.species; delete o.subrace; return; }
     const [id, sub] = people.split(':'), sp = S.get(id), taken = { elf: ['drow'], dwarf: ['duergar'] }[id] || []; const subs = sp && sp.subraces ? sp.subraces.filter((s) => !taken.includes(s.id)) : []; o.species = sp ? id : 'human'; o.subrace = sub || (subs.length ? r.pick(subs).id : '');
   };
@@ -73,7 +74,7 @@
   // The people who run a place are named after its owner: the right people for the name, and a portrait to match
   const PAIRS = { 'old-king': 'queen-crown', 'monk-face': 'nun-face', 'black-knight-helm': 'swordwoman' };
   C.keeper = (o, r) => {
-    const who = C.ofName(o.name); if (o.type === 'dwarf-face' && who.people !== 'dwarf') o.type = o.role === 'Master smith' ? 'blacksmith' : 'meeple'; if (who.form === 1 && PAIRS[o.type]) o.type = PAIRS[o.type];
+    const who = C.ofName(o.name); if (o.type === 'dwarf-face' && (who.people !== 'dwarf' || who.form === 1)) o.type = o.role === 'Master smith' ? 'blacksmith' : 'meeple'; if (who.form === 1 && PAIRS[o.type]) o.type = PAIRS[o.type];
     setPeople(o, who.people, r); o.color = N.color(o.type); if (!o.description) { const role = o.role; persona(o, who.people, r); o.role = role; } return o;
   };
   // the owner of a new building. The usual human name stays unless someone else lives there
