@@ -236,6 +236,7 @@
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w.W, w.H); ctx.clip();
       if (th.rhumb && MA.Carto) MA.Carto.rhumb(ctx, w, th);
       // lines
+      if (MA.Water) MA.Water.drawRivers(ctx, this, th, z, exporting); // all river water in one pass; the loop below adds river names and handles
       for (const ln of w.lines) if (this.lineVisible(ln) && this.layerShown('line', ln)) this.withAlpha(ctx, 'line', ln, () => this.drawLine(ctx, ln, th, z));
       // labels
       if (L.labels) for (const l of w.labels) { if (!this.layerShown('label', l)) continue; const isSel = this.sel && this.sel.id === l.id; const col = l.color || (l.style === 'water' ? th.water : th.label); const la = this.layerAlpha('label', l); ctx.save(); ctx.globalAlpha *= la;
@@ -271,9 +272,10 @@
     drawLine(ctx, ln, th, z) {
       const def = MA.WORLD_LINES[ln.kind] || MA.WORLD_LINES.road; const wd = def.width * (ln.width || 1); const pts = D.smoothPts(ln.points); const sel = this.sel && this.sel.id === ln.id;
       ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      if (sel) { ctx.strokeStyle = 'rgba(212,160,23,0.55)'; ctx.lineWidth = wd + 8 / z; ctx.beginPath(); G.smoothPath(ctx, ln.points); ctx.stroke(); }
+      if (sel && !(MA.Water && ln.kind === 'river')) { ctx.strokeStyle = 'rgba(212,160,23,0.55)'; ctx.lineWidth = wd + 8 / z; ctx.beginPath(); G.smoothPath(ctx, ln.points); ctx.stroke(); }
       let namePts = pts;
-      if (ln.kind === 'river' && MA.Carto) { namePts = MA.Carto.river(ctx, pts, wd, ln.color || th.river, th.ink, z, U.hash2(ln.points.length, Math.round(ln.points[0][0] * 7), 5) * 6.28) || pts; }
+      if (ln.kind === 'river' && MA.Water) namePts = MA.Water.riverPath(ln);
+      else if (ln.kind === 'river' && MA.Carto) { namePts = MA.Carto.river(ctx, pts, wd, ln.color || th.river, th.ink, z, U.hash2(ln.points.length, Math.round(ln.points[0][0] * 7), 5) * 6.28) || pts; }
       else if (ln.kind === 'river') { const n = pts.length; const col = ln.color || th.river; const minW = 1.1 / z;
         for (let pass = 0; pass < 2; pass++) { ctx.strokeStyle = pass ? col : th.ink; for (let i = 0; i < n - 1; i++) { const t = (i / (n - 1)); const lw = Math.max(minW, wd * (0.25 + 0.75 * t)); ctx.lineWidth = pass ? lw : lw + Math.max(0.6 / z, wd * 0.25); ctx.beginPath(); ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo(pts[i + 1][0], pts[i + 1][1]); ctx.stroke(); } } }
       else if (ln.kind === 'border') { ctx.strokeStyle = U.rgba(ln.color || th.border, 0.25); ctx.lineWidth = Math.max(wd * 2.4, 4 / z); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const p of pts) ctx.lineTo(p[0], p[1]); ctx.stroke(); ctx.strokeStyle = ln.color || th.border; ctx.lineWidth = Math.max(wd * 0.5, 1.2 / z); ctx.setLineDash([wd * 3, wd * 1.2, wd * 0.5, wd * 1.2]); ctx.stroke(); }

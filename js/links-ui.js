@@ -216,8 +216,8 @@
   const outsideLines = (ed) => {
     const w = ed.world, t = ed.town, s = ed.stl; const key = w.id + t.id + (app()._miniVersion || 0); if (outside && outside.key === key) return outside.list; const F = TR.frame(w, s, t), list = []; const m = 70; const q = (p) => Math.hypot((p[0] - F.W / 2) / (F.W / 2), (p[1] - F.H / 2) / (F.H / 2));
     for (const ln of w.lines) { if (ln.kind === 'border' || ln.points.length < 2) continue; const water = ln.kind === 'river'; if (water && !ln.link && !ln.channelOf) continue; if ((t.removedWorldRoads || []).includes(ln.id) && !ln.link) { /* still there outside */ }
-      const P = Links.poly.resample(D.smoothPts(ln.points), 0.12).map((p) => F.toTown(p[0], p[1])); if (!P.some((p) => p[0] > -m && p[1] > -m && p[0] < F.W + m && p[1] < F.H + m)) continue;
-      const st = styleOf(ln); const twin = t.lines.find((l) => l[water ? 'fromWorldRiver' : 'fromWorld'] === ln.id); const kind = twin ? twin.kind : styled(ln) || water ? st.town : ln.kind === 'trail' ? 'path' : 'road'; const width = twin ? twin.width : styled(ln) || water ? Math.round(st.townW * U.clamp((ln.width || 1) / st.width, 0.4, 3)) : MA.TOWN_LINES[kind].width; let cur = null;
+      const P = Links.poly.resample(Links.curve(ln), 0.12).map((p) => F.toTown(p[0], p[1])); if (!P.some((p) => p[0] > -m && p[1] > -m && p[0] < F.W + m && p[1] < F.H + m)) continue;
+      const st = styleOf(ln); const twin = t.lines.find((l) => l[water ? 'fromWorldRiver' : 'fromWorld'] === ln.id); if (water && twin && twin.waterWas != null && [twin.points[0], twin.points[twin.points.length - 1]].some((p) => p[0] <= 0 || p[1] <= 0 || p[0] >= F.W || p[1] >= F.H)) continue; /* the plan's own water already reaches the edge */ const kind = twin ? twin.kind : styled(ln) || water ? st.town : ln.kind === 'trail' ? 'path' : 'road'; const width = twin ? twin.width : water && MA.Water && MA.Water.riverWidth ? MA.Water.riverWidth(ln) * MA.Water.riverShare(ln, 0.5) * F.k : styled(ln) || water ? Math.round(st.townW * U.clamp((ln.width || 1) / st.width, 0.4, 3)) : MA.TOWN_LINES[kind].width; let cur = null;
       const flush = () => { if (cur && cur.length > 1) list.push({ id: ln.id, kind, width, points: MA.geom.simplify(cur, 1.5), closed: false, name: '', color: '' }); cur = null; };
       for (const p of P) { if (q(p) >= 0.895 && p[0] > -m && p[1] > -m && p[0] < F.W + m && p[1] < F.H + m) (cur = cur || []).push(p); else flush(); } flush(); }
     list.sort((a, b) => (MA.TOWN_LINES[a.kind].group === 'water' ? 0 : 1) - (MA.TOWN_LINES[b.kind].group === 'water' ? 0 : 1)); outside = { key, list }; return list;
@@ -251,7 +251,7 @@
 
   // ---------------------------------------------------------------- travellers and boats
   const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; let trips = null; const t0 = performance.now(); const now = () => (S.clock != null ? S.clock : (performance.now() - t0) / 1000);
-  const legPath = (legs) => { const out = []; for (const e of legs) { const pts = D.smoothPts(e.ln.points); let p = slice(pts, cumLen(pts), e.s0, e.s1); if (e.rev) p = p.slice().reverse(); out.push(...p); } return out; };
+  const legPath = (legs) => { const out = []; for (const e of legs) { const pts = Links.curve(e.ln); let p = slice(pts, cumLen(pts), e.s0, e.s1); if (e.rev) p = p.slice().reverse(); out.push(...p); } return out; };
   const worldTrips = (w) => {
     const net = Links.network(w); if (trips && trips.net === net) return trips.list; const list = []; const ends = w.settlements.filter((s) => !s.hidden);
     for (const s of ends) { const size = (MA.SETTLEMENTS[s.type] || {}).r || 1; for (const mode of ['road', 'boat']) { const J = [...Links.journeys(w, s, mode)].filter(([id]) => ends.some((q) => q.id === id)).sort((p, q) => p[1].days - q[1].days).slice(0, 4); const r = U.rng(U.hashStr(s.id + mode));

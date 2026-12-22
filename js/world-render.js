@@ -80,14 +80,14 @@
     sheetFor(ratio) { if (!this.sheet) return { img: this.base, q: 'medium' }; if (ratio >= 0.7) return { img: this.sheet, q: ratio >= 1 ? 'low' : 'medium' }; if (ratio >= 0.35) return { img: this.mips[0].c, q: 'low' }; return { img: this.mips[1].c, q: ratio >= 0.175 ? 'low' : 'medium' }; }
     renderBase(cx0, cy0, cx1, cy1) {
       const { W, H, S, world } = this; const E = world.elev, T = world.terrain, D = this.dist;
-      const px0 = cx0 * S, py0 = cy0 * S, px1 = cx1 * S, py1 = cy1 * S; const rw = px1 - px0 + 4, rh = py1 - py0 + 4;
+      const px0 = cx0 * S, py0 = cy0 * S, px1 = cx1 * S, py1 = cy1 * S; const mg = this.wWalls ? Math.ceil(0.24 * S) + 3 : 2; const rw = px1 - px0 + 2 * mg, rh = py1 - py0 + 2 * mg; // margin around the region: walled shores look further for land
       const V = new Float32Array(rw * rh), TT = new Uint8Array(rw * rh), WAT = new Uint8Array(rw * rh);
       const nA = this.nA, nB = this.nB, nC = this.nC;
       for (let j = 0; j < rh; j++) {
-        const py = py0 - 2 + j; const wv = (py + 0.5) / S - 0.5;
+        const py = py0 - mg + j; const wv = (py + 0.5) / S - 0.5;
         let y0 = Math.floor(wv); let fy = wv - y0; if (y0 < 0) { y0 = 0; fy = 0; } if (y0 >= H - 1) { y0 = H - 2; fy = wv >= H - 1 ? 1 : fy; }
         for (let i = 0; i < rw; i++) {
-          const px = px0 - 2 + i; const u = (px + 0.5) / S - 0.5;
+          const px = px0 - mg + i; const u = (px + 0.5) / S - 0.5;
           let x0 = Math.floor(u); let fx = u - x0; if (x0 < 0) { x0 = 0; fx = 0; } if (x0 >= W - 1) { x0 = W - 2; fx = u >= W - 1 ? 1 : fx; }
           const k = y0 * W + x0; const e00 = E[k], e10 = E[k + 1], e01 = E[k + W], e11 = E[k + W + 1];
           const t = e00 + (e10 - e00) * fx, b = e01 + (e11 - e01) * fx; let e = t + (b - t) * fy;
@@ -100,23 +100,26 @@
         }
       }
       const img = this.bctx.createImageData(px1 - px0, py1 - py0); const P = img.data;
-      const tcol = this.tcol, sh = this.cShallow, dp = this.cDeep, rp = this.cRipple, ink = this.cInk; const lakeC = tcol[LAKE];
+      const tcol = this.tcol, sh = this.cShallow, dp = this.cDeep, rp = this.cRipple, ink = this.cInk;
       const lw = 0.55 / S + 0.02; const rings = [1.05, 1.75, 2.6, 3.7]; const ringA = [0.75, 0.55, 0.38, 0.22];
+      const WT = this.wt, WM = this.wMask, WI = this.wInfo || []; const w1 = Math.max(1, Math.round(0.17 * S)), w2 = w1 + Math.max(1, Math.round(0.05 * S));
       const CL = MA.T.cliffs, FARM = MA.T.farmland, BEACH = MA.T.beach;
       for (let py = py0; py < py1; py++) {
-        const j = py - py0 + 2; const wv = (py + 0.5) / S - 0.5;
+        const j = py - py0 + mg; const wv = (py + 0.5) / S - 0.5;
         for (let px = px0; px < px1; px++) {
-          const i = px - px0 + 2; const idx = j * rw + i; const e = V[idx]; const tt = TT[idx]; const water = WAT[idx];
+          const i = px - px0 + mg; const idx = j * rw + i; const e = V[idx]; const tt = TT[idx]; const water = WAT[idx];
           let r, g, b; const u = (px + 0.5) / S - 0.5;
           if (water) {
-            if (tt === LAKE && e > 0) { r = lakeC[0]; g = lakeC[1]; b = lakeC[2]; }
-            else {
-              const dpth = U.clamp(-e / 55, 0, 1); r = sh[0] + (dp[0] - sh[0]) * dpth; g = sh[1] + (dp[1] - sh[1]) * dpth; b = sh[2] + (dp[2] - sh[2]) * dpth;
-              // ripple lines (distance to coast)
-              const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1); const x0 = Math.min(Math.floor(cu), W - 2), y0 = Math.min(Math.floor(cv), H - 2); const fx = cu - x0, fy = cv - y0; const k = y0 * W + x0;
-              const d0 = D[k] + (D[k + 1] - D[k]) * fx, d1 = D[k + W] + (D[k + W + 1] - D[k + W]) * fx; const d = d0 + (d1 - d0) * fy + this.lat(nA, cu, cv) * 0.12;
-              if (d < 4.4) for (let q = 0; q < 4; q++) { const dd = Math.abs(d - rings[q]); if (dd < lw) { const a = ringA[q] * (1 - dd / lw) * 0.9; r += (rp[0] - r) * a; g += (rp[1] - g) * a; b += (rp[2] - b) * a; } }
-            }
+            // one kind of water: colour from its depth (js/water.js), then ripple lines by distance to the shore
+            const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1); const x0 = Math.min(Math.floor(cu), W - 2), y0 = Math.min(Math.floor(cv), H - 2); const fx = cu - x0, fy = cv - y0; const k = y0 * W + x0; const nl = this.lat(nA, cu, cv);
+            let dpth; if (WT) { const t0 = WT[k] + (WT[k + 1] - WT[k]) * fx, t1 = WT[k + W] + (WT[k + W + 1] - WT[k + W]) * fx; dpth = U.clamp((t0 + (t1 - t0) * fy) * (1 - nl * 0.1), 0, 1); } else dpth = tt === LAKE && e > 0 ? 0.3 : U.clamp(-e / 55, 0, 1);
+            r = sh[0] + (dp[0] - sh[0]) * dpth; g = sh[1] + (dp[1] - sh[1]) * dpth; b = sh[2] + (dp[2] - sh[2]) * dpth;
+            let bi = null; if (WM) { const n0 = fx < 0.5 ? 0 : 1, m0 = fy < 0.5 ? 0 : W; bi = WI[WM[k + n0 + m0] || WM[k + (1 - n0) + m0] || WM[k + n0 + (W - m0)] || WM[k + (1 - n0) + (W - m0)]]; }
+            if (bi && bi.tint) { const c = bi.tint, q = 1 - dpth * 0.45; r += (c[0] - r) * q; g += (c[1] - g) * q; b += (c[2] - b) * q; }
+            const d0 = D[k] + (D[k + 1] - D[k]) * fx, d1 = D[k + W] + (D[k + W + 1] - D[k + W]) * fx; const d = d0 + (d1 - d0) * fy + nl * 0.12;
+            if (d < 4.4) for (let q = 0; q < 4; q++) { const dd = Math.abs(d - rings[q]); if (dd < lw) { const a = ringA[q] * (1 - dd / lw) * 0.9; r += (rp[0] - r) * a; g += (rp[1] - g) * a; b += (rp[2] - b) * a; } }
+            // a walled shore: a band of dressed stone, brick or timber with an ink line on the water side
+            if (bi && bi.wall && d < 1.6) { let hit = 0; for (const [q, v] of [[w1, 1], [w2, 2]]) { const dg = Math.round(q * 0.7); if (!WAT[idx - q] || !WAT[idx + q] || !WAT[idx - rw * q] || !WAT[idx + rw * q] || !WAT[idx - dg - rw * dg] || !WAT[idx + dg - rw * dg] || !WAT[idx - dg + rw * dg] || !WAT[idx + dg + rw * dg]) { hit = v; break; } } if (hit) { const c = hit === 1 ? bi.wall : ink; r = c[0]; g = c[1]; b = c[2]; } }
             // shoreline darkening on water side
             if (!WAT[idx - 1] || !WAT[idx + 1] || !WAT[idx - rw] || !WAT[idx + rw]) { r = r * 0.55 + ink[0] * 0.45; g = g * 0.55 + ink[1] * 0.45; b = b * 0.55 + ink[2] * 0.45; }
           } else {

@@ -12,7 +12,7 @@
     const filter = h('input', { type: 'search', class: 'tool-filter', placeholder: 'Find a tool…', oninput: (e) => { const q = e.target.value.toLowerCase(); $$('.tool-btn', root).forEach((b) => { b.style.display = !q || b.dataset.label.toLowerCase().includes(q) ? '' : 'none'; }); $$('.tool-sec', root).forEach((s) => { if (q) s.classList.remove('collapsed'); else if (collapsed[app.mode + s.dataset.title]) s.classList.add('collapsed'); }); } });
     root.appendChild(filter);
     for (const sec of ed.toolSections()) {
-      const key = app.mode + sec.title; const isCol = collapsed[key] != null ? collapsed[key] : (sec.title !== 'Tools' && !/Terrain|Coast|Settlement|Residential|Commercial|Characters|Furniture/.test(sec.title));
+      const key = app.mode + sec.title; const isCol = collapsed[key] != null ? collapsed[key] : (sec.title !== 'Tools' && !/Water|Terrain|Coast|Settlement|Residential|Commercial|Characters|Furniture/.test(sec.title));
       const body = h('div', { class: 'tool-grid' });
       const s = h('div', { class: 'tool-sec' + (isCol ? ' collapsed' : ''), 'data-title': sec.title }, h('div', { class: 'tool-sec-title', onclick: () => { s.classList.toggle('collapsed'); collapsed[key] = s.classList.contains('collapsed'); localStorage.setItem('ma:collapsed', JSON.stringify(collapsed)); } }, h('span', { class: 'chev' }, '▸'), sec.title), body);
       for (const it of sec.items) {

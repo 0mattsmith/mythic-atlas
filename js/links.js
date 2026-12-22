@@ -40,6 +40,8 @@
   Links.styleKey = (ln) => (ln.kind === 'river' ? waterType(ln) : ln.style && TYPES[ln.style] && TYPES[ln.style].kind === ln.kind ? ln.style : ln.kind === 'trail' ? 'path' : 'dirt');
   const styleOf = Links.styleOf = (ln) => TYPES[Links.styleKey(ln)];
   Links.widthOf = (ln) => (MA.WORLD_LINES[ln.kind] || MA.WORLD_LINES.road).width * (ln.width || 1); // in map cells
+  // the line exactly as the map draws it; rivers may meander a little (water.js)
+  const curve = Links.curve = (ln) => (ln.kind === 'river' && MA.Water && MA.Water.riverPath ? MA.Water.riverPath(ln) : D.smoothPts(ln.points));
   const lineById = Links.lineById = (w, id) => w.lines.find((l) => l.id === id);
   const stlById = Links.stlById = (w, id) => w.settlements.find((s) => s.id === id);
   const townOf = Links.townOf = (w, s) => (s && s.townId && w.towns ? w.towns[s.townId] || null : null);
@@ -94,7 +96,7 @@
     const pad = Math.max(10, L * 0.35); const x0 = Math.max(0, Math.floor(Math.min(A[0], B[0]) - pad)), y0 = Math.max(0, Math.floor(Math.min(A[1], B[1]) - pad)), x1 = Math.min(w.W - 1, Math.ceil(Math.max(A[0], B[0]) + pad)), y1 = Math.min(w.H - 1, Math.ceil(Math.max(A[1], B[1]) + pad));
     const gw = x1 - x0 + 1, gh = y1 - y0 + 1; const care = Math.pow(1 - direct, 1.3) * 1.6;
     const others = w.settlements.filter((s) => !ends.includes(s.id) && s.x > x0 - 3 && s.x < x1 + 3 && s.y > y0 - 3 && s.y < y1 + 3).map((s) => { const F = frameOf(w, s); return [s, F]; });
-    const rv = new Set(); for (const l of w.lines) if (water ? isRoad(l) : l.kind === 'river') for (const p of resample(D.smoothPts(l.points), 0.7)) rv.add(Math.floor(p[1]) * w.W + Math.floor(p[0])); // roads cross rivers seldom rather than weave over them, and rivers keep off the roads
+    const rv = new Set(); for (const l of w.lines) if (water ? isRoad(l) : l.kind === 'river') for (const p of resample(curve(l), 0.7)) rv.add(Math.floor(p[1]) * w.W + Math.floor(p[0])); // roads cross rivers seldom rather than weave over them, and rivers keep off the roads
     const cost = (gx, gy) => { const x = gx + x0, y = gy + y0, i = y * w.W + x; const e = w.elev[i], wet = e <= 0 || w.terrain[i] === T.lake; const key = MA.TERRAIN[w.terrain[i]].key; let c;
       if (water) c = wet ? 2.2 : 1 + Math.max(0, e) / 22 + (key === 'mountains' || key === 'cliffs' ? 4 : 0);
       else { c = wet ? 16 : GROUND[key] || 1; const r = x < w.W - 1 ? w.elev[i + 1] - e : 0, d = y < w.H - 1 ? w.elev[i + w.W] - e : 0; if (!wet) c += Math.min(3, Math.hypot(r, d) * 0.06); }
@@ -139,7 +141,7 @@
   function townCourse(w, s, ln, F) { const t = townOf(w, s); const l = t && (t.lines || []).find((q) => q.fromWorldRiver === ln.id && q.linkOf === ln.id); if (!l) return null; const pts = l.points.map((p) => F.toCell(p[0], p[1])); return qOf(F, s, pts[0]) > qOf(F, s, pts[pts.length - 1]) ? pts.reverse() : pts; }
 
   // puts the course from a town plan into the end of a river, leaving the rest of its route where it is
-  function refit(w, ln, s, e, F) { const c = townCourse(w, s, ln, F); if (!c) return; const first = (e === 'a') === (ln.link.flow !== 'ba'); let pts = first ? ln.points : ln.points.slice().reverse(); pts = c.concat(trimStart(pts, s, F, Math.max(RING, qOf(F, s, c[c.length - 1]) + 0.05))).map((p) => round(p)); ln.points = first ? pts : pts.reverse(); ln.link.h = fingerprint(ln.points); }
+  function refit(w, ln, s, e, F) { const c = townCourse(w, s, ln, F); if (!c) return; { const now = curve(ln), cum = cumLen(now), end = endPoint(ln, e), tol = 1 / F.k * 2; if (Math.hypot(end[0] - c[0][0], end[1] - c[0][1]) < tol && c.every((p) => nearestOn(now, cum, p[0], p[1]).d < tol)) return; } /* already there */ const first = (e === 'a') === (ln.link.flow !== 'ba'); let pts = first ? ln.points : ln.points.slice().reverse(); pts = c.concat(trimStart(pts, s, F, Math.max(RING, qOf(F, s, c[c.length - 1]) + 0.05))).map((p) => round(p)); ln.points = first ? pts : pts.reverse(); ln.link.h = fingerprint(ln.points); }
   const frameSig = (w, L) => { const a = stlById(w, L.a), b = stlById(w, L.b); const Fa = frameOf(w, a), Fb = frameOf(w, b); return [a.x, a.y, Fa.rx, b.x, b.y, Fb.rx].map((v) => Math.round(v * 1000) / 1000); };
   // redraw a link from its settings (this drops any hand reshaping)
   Links.retrace = (w, ln, keepExtras) => {
@@ -210,7 +212,7 @@
   // every place two roads cross or one ends on the other, outside settlements (inside, the town plan decides)
   Links.crossings = (w) => {
     const sig = roadSig(w); if (xCache && xCache.w === w && xCache.sig === sig && xCache.lines === w.lines) return xCache.out;
-    const R = w.lines.filter((l) => isRoad(l) && l.points.length > 1).map((ln) => { const pts = D.smoothPts(ln.points); const cum = cumLen(pts); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } return { ln, pts, cum, x0, y0, x1, y1, w: Links.widthOf(ln) }; });
+    const R = w.lines.filter((l) => isRoad(l) && l.points.length > 1).map((ln) => { const pts = curve(ln); const cum = cumLen(pts); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } return { ln, pts, cum, x0, y0, x1, y1, w: Links.widthOf(ln) }; });
     const F = new Map(); const inTown = (x, y) => w.settlements.some((s) => { if (Math.abs(s.x - x) > 9 || Math.abs(s.y - y) > 9) return false; let f = F.get(s.id); if (!f) F.set(s.id, f = frameOf(w, s)); return qOf(f, s, [x, y]) < 0.92; });
     const out = [];
     for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) {
@@ -236,8 +238,8 @@
     if (nCache && nCache.w === w && nCache.sig === sig) return nCache.net;
     const nodes = new Map(); const edge = (a, b, e) => { if (a === b) return; (nodes.get(a) || nodes.set(a, []).get(a)).push(Object.assign({ to: b }, e)); (nodes.get(b) || nodes.set(b, []).get(b)).push(Object.assign({ to: a }, e, { rev: !e.rev, days: e.back })); };
     const X = Links.crossings(w).filter((c) => { const k = Links.getCross(c.a, c.b); return !k || k.mode === 'join'; }); const mi = +w.settings.milesPerCell || 5; const frames = w.settlements.map((s) => [s, frameOf(w, s)]);
-    const rivers = w.lines.filter((l) => l.kind === 'river' && l.points.length > 1).map((ln) => { const pts = D.smoothPts(ln.points); return { ln, pts, cum: cumLen(pts) }; });
-    for (const ln of w.lines) { if (ln.kind === 'border' || ln.points.length < 2) continue; const pts = D.smoothPts(ln.points), cum = cumLen(pts), L = cum[cum.length - 1]; const st = styleOf(ln), river = ln.kind === 'river'; const stops = [];
+    const rivers = w.lines.filter((l) => l.kind === 'river' && l.points.length > 1).map((ln) => { const pts = curve(ln); return { ln, pts, cum: cumLen(pts) }; });
+    for (const ln of w.lines) { if (ln.kind === 'border' || ln.points.length < 2) continue; const pts = curve(ln), cum = cumLen(pts), L = cum[cum.length - 1]; const st = styleOf(ln), river = ln.kind === 'river'; const stops = [];
       for (const [s, F] of frames) { const r = nearestOn(pts, cum, s.x, s.y); const p = at(pts, cum, r.s); const tied = ln.link && (ln.link.a === s.id || ln.link.b === s.id); if (tied || ln.channelOf === s.id || qOf(F, s, p) < 1.02) { if (ln.channelOf === s.id) { for (const g of gatedAt(w, s.id)) { const e = endPoint(g, g.link.a === s.id ? 'a' : 'b'); stops.push([nearestOn(pts, cum, e[0], e[1]).s, 'g:' + s.id + ':' + g.id]); } }
         else if (river && tied && (ln.link.a === s.id ? ln.link.ja : ln.link.jb) === 'gated') { const e = endPoint(ln, ln.link.a === s.id ? 'a' : 'b'), g = 'g:' + s.id + ':' + ln.id; stops.push([nearestOn(pts, cum, e[0], e[1]).s, g]); edge(g, 's:' + s.id, { gate: true, miles: 0, days: 0, back: 0, mode: 'boat' }); } // boats call at the boathouse, but only the channel leads past the town
         else stops.push([r.s, 's:' + s.id]); } }
@@ -254,10 +256,10 @@
   Links.headroom = (m) => (m.clear != null && m.clear !== '' ? +m.clear : HEADROOM[m.style] || 12);
   const lifts = (m) => !!m.draw && !m.shut;
   // the bridges and fords on a line, with how far along it they are
-  const crossingsOn = Links.crossingsOn = (w, ln, pts, cum) => { pts = pts || D.smoothPts(ln.points); cum = cum || cumLen(pts); const out = []; for (const m of w.markers) { if (m.type !== 'bridge' && m.type !== 'ford') continue; const r = nearestOn(pts, cum, m.x, m.y); if (r.d < Math.max(0.35, (m.width || 0.4) * 0.6)) out.push({ m, s: r.s }); } return out.sort((a, b) => a.s - b.s); };
+  const crossingsOn = Links.crossingsOn = (w, ln, pts, cum) => { pts = pts || curve(ln); cum = cum || cumLen(pts); const out = []; for (const m of w.markers) { if (m.type !== 'bridge' && m.type !== 'ford') continue; const r = nearestOn(pts, cum, m.x, m.y); if (r.d < Math.max(0.35, (m.width || 0.4) * 0.6)) out.push({ m, s: r.s }); } return out.sort((a, b) => a.s - b.s); };
   const depthNear = (w, ln, x, y) => { const W = MA.Water; let d = 0; if (W) { try { if (W.props) d = +(W.props(ln) || {}).depth || 0; if (!d && W.depthAt) d = W.depthAt(w, x, y); } catch (e) { d = 0; } } else if (ln.water && +ln.water.depth) d = +ln.water.depth; return d || (waterType(ln) === 'stream' ? 2.5 : 10); };
   // the biggest boat that can use part of a river: { fits: -1 none | 0 row | 1 barge | 2 ship, depth, stops: [{ m, fits }] }
-  Links.limits = (w, ln, s0, s1) => { const pts = D.smoothPts(ln.points), cum = cumLen(pts), L = cum[cum.length - 1]; s0 = s0 == null ? 0 : s0; s1 = s1 == null ? L : s1; const p = at(pts, cum, (s0 + s1) / 2); const depth = depthNear(w, ln, p[0], p[1]); const best = (ok) => { let b = -1; for (const f of FLEET) if (ok(f)) b = f.rank; return b; }; const byDepth = best((f) => f.draft <= depth); let fits = byDepth; const stops = [];
+  Links.limits = (w, ln, s0, s1) => { const pts = curve(ln), cum = cumLen(pts), L = cum[cum.length - 1]; s0 = s0 == null ? 0 : s0; s1 = s1 == null ? L : s1; const p = at(pts, cum, (s0 + s1) / 2); const depth = depthNear(w, ln, p[0], p[1]); const best = (ok) => { let b = -1; for (const f of FLEET) if (ok(f)) b = f.rank; return b; }; const byDepth = best((f) => f.draft <= depth); let fits = byDepth; const stops = [];
     for (const { m, s } of crossingsOn(w, ln, pts, cum)) { if (s < s0 - 0.01 || s > s1 + 0.01) continue; const k = m.type === 'ford' ? 0 : lifts(m) ? 2 : best((f) => f.tall <= Links.headroom(m)); if (k < byDepth) stops.push({ m, fits: k }); fits = Math.min(fits, k); }
     return { fits, depth, byDepth, stops }; };
   // bridges and fords, listed again at most every 50 ms because route finding asks for them once a cell
@@ -305,36 +307,40 @@
     for (const ln of rivers.concat(links.filter((l) => l.kind !== 'river'))) {
       const L = ln.link, e = L.a === stl.id ? 'a' : 'b', j = L['j' + e]; if (stopsShort(ln, j)) continue; const river = ln.kind === 'river', key = river ? 'fromWorldRiver' : 'fromWorld'; const def = styleOf(ln);
       if (!river && (town.removedWorldRoads || []).includes(ln.id)) continue; if (river && (town.removedWorldRivers || []).includes(ln.id)) continue;
-      const look = L['l' + e] && MA.TOWN_LINES[L['l' + e]] ? L['l' + e] : def.town; const width = look === def.town ? Math.round(def.townW * U.clamp((ln.width || 1) / def.width, 0.4, 3)) : MA.TOWN_LINES[look].width;
-      let l = town.lines.find((q) => q[key] === ln.id); const sig = [j, L['s' + e], entry(w, ln, stl, F, e).map((v) => Math.round(v)).join()].join('/');
-      if (l && l.linkOf !== ln.id) { l.linkOf = ln.id; if (!river) meetEdge(l, entry(w, ln, stl, F, e), F); l.linkH = fingerprint(l.points); l.linkSig = sig; if (river) basin(w, stl, town, l, F); } // the generator already laid it out: just match the look
+      const look = L['l' + e] && MA.TOWN_LINES[L['l' + e]] ? L['l' + e] : def.town; const width = river && MA.Water && MA.Water.riverWidth ? Math.max(4, Math.round(MA.Water.riverWidth(ln) * MA.Water.riverShare(ln, 0.5) * F.k * 10) / 10) : look === def.town ? Math.round(def.townW * U.clamp((ln.width || 1) / def.width, 0.4, 3)) : MA.TOWN_LINES[look].width;
+      let l = town.lines.find((q) => q[key] === ln.id && q.linkOf) || town.lines.find((q) => q[key] === ln.id); if (river && l && l.kind === 'canal') town.lines = town.lines.filter((q) => q === l || q[key] !== ln.id); const sig = [j, L['s' + e], entry(w, ln, stl, F, e).map((v) => Math.round(v)).join()].join('/');
+      if (l && l.linkOf !== ln.id) { l.linkOf = ln.id; if (!river) meetEdge(l, entry(w, ln, stl, F, e), F); l.linkH = fingerprint(l.points); l.linkSig = sig; if (river) basin(w, stl, town, l, F); laid.push(l); } // the generator already laid it out: just match the look
       else if (!l || (untouched(l) && l.linkSig !== sig)) {
         const pts = river ? riverIn(w, stl, town, ln, F, e, width) : streetIn(w, stl, town, ln, F, e, j, width); if (!pts) continue;
         if (!l) { l = { id: U.uid('ln'), closed: false, name: ln.name || '', [key]: ln.id, linkOf: ln.id }; river ? town.lines.unshift(l) : town.lines.push(l); added.push(ln); }
         l.points = pts; l.linkH = fingerprint(pts); l.linkSig = sig; laid.push(l); }
-      const lk = look + ':' + width; if (!l.linkLook || l.linkLook === l.kind + ':' + l.width) { l.kind = look; l.width = width; l.linkLook = lk; }
+      // the width of a river comes from the map, like its place
+      if (river && l.waterWas != null) { if (L['l' + e] || l.linkLook) { l.kind = look; l.linkLook = look; } }
+      else { const lk = look + ':' + width; if (!l.linkLook || l.linkLook === l.kind + ':' + l.width) { l.kind = look; l.width = width; l.linkLook = lk; } }
       if (ln.style === 'gravel') l.surface = 'gravel'; else delete l.surface;
       if (!l.name || l.name === l.linkName) l.name = l.linkName = ln.name || '';
       if (river && !Links.isManual(ln)) refit(w, ln, stl, e, F); // the map follows the plan
     }
     // a bridge wherever a newly laid street or river meets the other on the plan
-    const kept = (o) => o.linkAt !== o.x + ',' + o.y || town.lines.some((l) => l.linkOf === o.linkOf && l.linkSig === o.linkBridge);
+    const kept = (o) => o.linkAt !== o.x + ',' + o.y || town.lines.some((l) => (o.linkBridge === 'channel' ? l.fromWorldRiver === o.linkOf : l.linkOf === o.linkOf && l.linkSig === o.linkBridge));
+    // the channel round a gated town, once it is on the plan, gets bridges for the streets that leave over it
+    const cut = w.lines.find((l) => l.channelOf === stl.id); if (cut) for (const l of town.lines) if (l.fromWorldRiver === cut.id && !l.bridged) { l.bridged = true; laid.push(l); }
     town.objects = (town.objects || []).filter((o) => !o.linkBridge || kept(o));
     const isIn = (l, g) => (MA.TOWN_LINES[l.kind] || {}).group === g;
     for (const l of town.lines) for (const v of town.lines) { if (!isIn(l, 'roads') || !isIn(v, 'water') || (!laid.includes(l) && !laid.includes(v))) continue; const by = laid.includes(l) ? l : v; const P = G.curvePts(l.points, l.closed), Q = G.curvePts(v.points, v.closed);
       for (let i = 1; i < P.length; i++) for (let k = 1; k < Q.length; k++) { const X = G.segIntersect(P[i - 1], P[i], Q[k - 1], Q[k]); if (!X || town.objects.some((o) => (o.type === 'bridge' || o.type === 'ford') && Math.hypot(o.x - X[0], o.y - X[1]) < v.width * 0.7 + 10)) continue;
         const a = Math.atan2(P[i][1] - P[i - 1][1], P[i][0] - P[i - 1][0]), c = Math.atan2(Q[k][1] - Q[k - 1][1], Q[k][0] - Q[k - 1][0]), slant = Math.max(0.45, Math.abs(Math.sin(a - c))); const x = Math.round(X[0]), y = Math.round(X[1]); const o = MA.Town.newBuilding('bridge', x, y, null, a + Math.PI / 2);
-        o.w = Math.round(l.width + 4); o.h = Math.round((v.width + 8) / slant + 14); o.style = l.kind === 'road_main' ? 'stone' : 'wood'; if (MA.Lore && MA.Lore.fill) MA.Lore.fill(o); o.linkOf = by.linkOf; o.linkBridge = by.linkSig; o.linkAt = x + ',' + y; town.objects.push(o); } }
+        o.w = Math.round(l.width + 4); o.h = Math.round((v.width + 8) / slant + 14); o.style = l.kind === 'road_main' ? 'stone' : 'wood'; if (MA.Lore && MA.Lore.fill) MA.Lore.fill(o); o.linkOf = by.linkOf || by.fromWorldRiver; o.linkBridge = by.linkOf ? by.linkSig : 'channel'; o.linkAt = x + ',' + y; town.objects.push(o); } }
     // a boathouse on the plan where a gated river stops
     town.objects = (town.objects || []).filter((o) => !o.linkOf || o.linkBridge || (links.some((l) => l.id === o.linkOf && gatedAt(w, stl.id).includes(l))) || o.linkAt !== o.x + ',' + o.y);
     for (const ln of gatedAt(w, stl.id)) { const e = ln.link.a === stl.id ? 'a' : 'b'; const p = F.toTown(...endPoint(ln, e)); const t = Math.atan2(F.H / 2 - p[1], F.W / 2 - p[0]); const x = Math.round(p[0] + Math.cos(t) * 34), y = Math.round(p[1] + Math.sin(t) * 34); let o = town.objects.find((q) => q.linkOf === ln.id); if (o && o.linkAt !== o.x + ',' + o.y) continue;
       if (!o) { o = MA.Town.newBuilding('boathouse', x, y); o.name = stl.name + ' Boathouse'; o.description = 'Where river boats tie up outside the walls. Passing boats keep to the channel.'; o.linkOf = ln.id; town.objects.push(o); } o.x = x; o.y = y; o.rot = t + Math.PI / 2; o.linkAt = x + ',' + y; }
-    town.polys = town.polys.filter((p) => !p.linkBasin || town.lines.some((l) => l.fromWorldRiver)); return added;
+    town.polys = town.polys.filter((p) => !p.linkBasin || town.lines.some((l) => l.fromWorldRiver && l.linkOf && (!p.fromWorldRiver || p.fromWorldRiver === l.fromWorldRiver))); return added;
   };
   // a street the generator stopped a little short is carried on to the exact point where the world road arrives
   function meetEdge(l, E, F) { const q = (p) => Math.hypot((p[0] - F.W / 2) / (F.W / 2), (p[1] - F.H / 2) / (F.H / 2)); const last = l.points.length - 1; const d = (p) => Math.hypot(p[0] - E[0], p[1] - E[1]); const first = d(l.points[0]) < d(l.points[last]); const p = l.points[first ? 0 : last]; if (q(p) >= 0.9 || d(p) > 80 || d(p) < 0.5) return; l.points = first ? [round(E, 10)].concat(l.points) : l.points.concat([round(E, 10)]); }
   // where a link comes in through the edge of the plan: [x, y, direction it is heading]
-  function entry(w, ln, stl, F, e) { let pts = D.smoothPts(ln.points); if ((e === 'a') === (ln.link.flow !== 'ba')) pts = pts.slice().reverse(); const T0 = pts.map((p) => F.toTown(p[0], p[1])); const q = (p) => Math.hypot((p[0] - F.W / 2) / (F.W / 2), (p[1] - F.H / 2) / (F.H / 2));
+  function entry(w, ln, stl, F, e) { let pts = curve(ln); if ((e === 'a') === (ln.link.flow !== 'ba')) pts = pts.slice().reverse(); const T0 = pts.map((p) => F.toTown(p[0], p[1])); const q = (p) => Math.hypot((p[0] - F.W / 2) / (F.W / 2), (p[1] - F.H / 2) / (F.H / 2));
     for (let i = T0.length - 1; i > 0; i--) { if (q(T0[i - 1]) >= 0.9 && (q(T0[i]) < 0.9 || i === T0.length - 1)) { let a = T0[i - 1], b = T0[i]; const dir = Math.atan2(b[1] - a[1], b[0] - a[0]); for (let k = 0; k < 14; k++) { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (q(m) >= 0.9) a = m; else b = m; } return [a[0], a[1], dir]; } }
     const p = T0[0]; const t = Math.atan2(p[1] - F.H / 2, p[0] - F.W / 2); return [F.W / 2 + Math.cos(t) * F.W * 0.45, F.H / 2 + Math.sin(t) * F.H * 0.45, t + Math.PI]; }
   Links.entry = entry;
@@ -359,18 +365,18 @@
     const E = entry(w, ln, stl, F, e); let to = null, bd = 1e9; // to open water that is already here, or to a new basin
     for (const p of town.polys) if (p.kind === 'water' && !p.bog) { const P = p.points.concat([p.points[0]]), c = cumLen(P), r = nearestOn(P, c, town.W / 2, town.H / 2); if (r.d < bd) { bd = r.d; const q = at(P, c, r.s); let mx = 0, my = 0; for (const v of p.points) { mx += v[0]; my += v[1]; } mx /= p.points.length; my /= p.points.length; const d = Math.hypot(mx - q[0], my - q[1]) || 1; to = p.linkBasin ? [mx, my] : [q[0] + (mx - q[0]) / d * width * 0.6, q[1] + (my - q[1]) / d * width * 0.6]; } }
     for (const l of town.lines) if ((MA.TOWN_LINES[l.kind] || {}).group === 'water' && l.fromWorldRiver !== ln.id) { const c = cumLen(l.points), r = nearestOn(l.points, c, town.W / 2, town.H / 2); if (r.d < bd) { bd = r.d; to = at(l.points, c, r.s).slice(0, 2); } }
-    if (!to) to = newBasin(stl, town, E, Math.max(26, width * 1.1));
+    if (!to) to = newBasin(stl, town, E, Math.max(26, width * 1.1), ln.id);
     const a = [E[0] + Math.cos(E[2]) * 20, E[1] + Math.sin(E[2]) * 20]; return [round(E, 10)].concat(townWay(town, a, to, width / 2, true));
   }
-  function newBasin(stl, town, E, r) { // clear ground near the middle, on the side the river comes from
+  function newBasin(stl, town, E, r, by) { // clear ground near the middle, on the side the river comes from
     const cx = town.W / 2, cy = town.H / 2; let best = null, bs = 1e9; const bs0 = (town.objects || []).filter((o) => o.kind === 'building');
     for (let k = 0; k < 400; k++) { const t = k / 400, a = k * 2.399963, R = Math.sqrt(t) * 0.4; const x = cx + Math.cos(a) * town.W * R, y = cy + Math.sin(a) * town.H * R; let s = Math.hypot(x - cx, y - cy) + Math.hypot(x - E[0], y - E[1]) * 0.35; for (const o of bs0) { const d = Math.hypot(o.x - x, o.y - y) - Math.hypot(o.w, o.h) / 2 - r; if (d < 0) s += 60 - d * 6; } for (const l of town.lines) { const d = G.distToPolyline(x, y, l.points, l.closed) - l.width / 2 - r; if (d < 0) s += 20 - d * 2; } if (s < bs) { bs = s; best = [x, y]; } }
     const rg = U.rng(U.hashStr(stl.id)); const pts = []; for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, q = r * (0.9 + rg() * 0.22); pts.push(round([best[0] + Math.cos(a) * q * 1.2, best[1] + Math.sin(a) * q], 10)); }
-    town.polys.push({ id: U.uid('pl'), kind: 'water', points: pts, name: stl.name + ' Basin', color: '', fromWorld: true, linkBasin: true, water: { type: 'pond', bank: { style: 'wall', wall: 'stone', slope: 1 } } }); return best;
+    town.polys.push({ id: U.uid('pl'), kind: 'water', points: pts, name: stl.name + ' Basin', color: '', fromWorld: true, linkBasin: true, fromWorldRiver: by, water: { type: 'pond', bank: { style: 'wall', wall: 'stone', slope: 1 } } }); return best;
   }
-  function basin(w, stl, town, l, F) { const pts = l.points, q = (p) => Math.hypot((p[0] - F.W / 2) / F.W, (p[1] - F.H / 2) / F.H); const end = q(pts[0]) < q(pts[pts.length - 1]) ? pts[0] : pts[pts.length - 1]; if (town.polys.some((p) => p.kind === 'water' && !p.bog && G.pointInPoly(end[0], end[1], p.points))) return;
+  function basin(w, stl, town, l, F) { const by = l.fromWorldRiver; const pts = l.points, q = (p) => Math.hypot((p[0] - F.W / 2) / F.W, (p[1] - F.H / 2) / F.H); const end = q(pts[0]) < q(pts[pts.length - 1]) ? pts[0] : pts[pts.length - 1]; if (town.polys.some((p) => p.kind === 'water' && !p.bog && G.pointInPoly(end[0], end[1], p.points))) return;
     let r = Math.max(24, l.width); for (const o of town.objects || []) if (o.kind === 'building') r = Math.min(r, Math.max(l.width * 0.55, Math.hypot(o.x - end[0], o.y - end[1]) - Math.hypot(o.w, o.h) / 2)); const P = []; for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; P.push(round([end[0] + Math.cos(a) * r * 1.1, end[1] + Math.sin(a) * r], 10)); }
-    town.polys.push({ id: U.uid('pl'), kind: 'water', points: P, name: stl.name + ' Basin', color: '', fromWorld: true, linkBasin: true, water: { type: 'pond', bank: { style: 'wall', wall: 'stone', slope: 1 } } }); }
+    town.polys.push({ id: U.uid('pl'), kind: 'water', points: P, name: stl.name + ' Basin', color: '', fromWorld: true, linkBasin: true, fromWorldRiver: by, water: { type: 'pond', bank: { style: 'wall', wall: 'stone', slope: 1 } } }); }
 
   // buildings standing where a linked street or river now runs
   Links.inTheWay = (town) => { const out = []; for (const o of town.objects || []) { if (o.kind !== 'building' || ['gate', 'bridge', 'ford', 'dock', 'jetty', 'town_square', 'market', 'farm', 'boathouse'].includes(o.type)) continue; if (town.lines.some((l) => l.linkOf && resample(l.points, 8).some((p) => G.pointInRect(p[0], p[1], o, l.width / 2 - 1))) || town.polys.some((p) => p.linkBasin && G.pointInPoly(o.x, o.y, p.points))) out.push(o); } return out; };

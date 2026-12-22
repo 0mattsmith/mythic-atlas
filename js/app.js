@@ -368,6 +368,7 @@
             <li>${k('G')} cycle grid (square / hex / off) · ${k('N')} day / night</li>
             <li>${k('R')} rotate 15° (${k('Shift')}+${k('R')} back) · ${k('Ctrl')}+${k('D')} duplicate · ${k('Del')} delete · arrow keys nudge</li>
             <li>${k('[')} ${k(']')} brush size · lines: click points, double-click or ${k('Enter')} to finish</li></ul>
+          <h3>Water</h3><p>Pick a type under <b>Water</b> and draw: seas, lakes and ponds with a brush, rivers and streams as a line. Draw an outline and use the <b>Fill Bucket</b> to fill it. <b>River Source</b> lets the water find its own way down. Click any water to set its type, name, depth, banks and wildlife.</p>
           <h3>DM tools</h3><p>Mark settlements, buildings, markers and points of interest as <b>hidden</b>. Switch to <b>Player view</b> (top bar) to conceal them before sharing your screen or exporting.</p></div>
         </div>
         <p class="credits">D&D Map Builder v${window.MA_VERSION || 'dev'}. Icons by Lorc, Delapouite &amp; contributors from <b>game-icons.net</b>, licensed CC BY 3.0. Fonts: MedievalSharp, IM Fell English, Cinzel (SIL Open Font License). Everything is bundled, so the app works offline.</p>`, buttons: [{ label: 'Take the tour', value: () => { setTimeout(() => MA.Tour && MA.Tour.start(), 50); return true; } }, { label: first ? 'Start mapping' : 'Close', primary: true, value: true }] });

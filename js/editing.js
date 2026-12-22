@@ -205,7 +205,7 @@
       if (!this.drag) { // hover: gizmo and handles get their own cursors, whatever the tool
         const gh = this.gizmoHit(sx, sy); const ax = gh ? gh.axis : null; if (ax !== this._gzHover) { this._gzHover = ax; this.app.requestOverlay(); }
         if (gh) MA.setCursor(ax === 'x' ? 'ew' : ax === 'y' ? 'ns' : 'move');
-        else { const hd = this.handleDrag(wx, wy); const c = this.handleCursor(hd, this.getSel()); if (c) MA.setCursor(c); else if (this.tool !== 'select') { const t = this.tool || ''; MA.setCursor(t === 'pan' ? 'grab' : this.fillMode && t.startsWith('terrain:') ? 'bucket' : (t.startsWith('terrain:') || t.startsWith('coast:') || t === 'eraser' || t === 'measure' || t.startsWith('line:') || t.startsWith('poly:')) ? 'cross' : 'default'); } }
+        else { const hd = this.handleDrag(wx, wy); const c = this.handleCursor(hd, this.getSel()); if (c) MA.setCursor(c); else if (this.tool !== 'select') { const t = this.tool || ''; MA.setCursor(t === 'pan' ? 'grab' : (this.fillMode && t.startsWith('terrain:')) || t === 'water:fill' ? 'bucket' : (t.startsWith('water:') || t.startsWith('terrain:') || t.startsWith('coast:') || t === 'eraser' || t === 'measure' || t.startsWith('line:') || t.startsWith('poly:')) ? 'cross' : 'default'); } }
       } else if (['rotate', 'resize', 'vertex', 'move'].includes(this.drag.kind) && this.moved) MA.setCursor('grabbing');
       return r;
     };

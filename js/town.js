@@ -72,8 +72,8 @@
         this._ground = { key, c }; }
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(this._ground.c, 0, 0, s.W, s.H);
     }
-    drawPoly(ctx, p, z) { TD.poly(ctx, p, z, { pal: this.pal }); }
-    drawLineFeature(ctx, l, z) { TD.line(ctx, l, z, { pal: this.pal }); }
+    drawPoly(ctx, p, z) { TD.poly(ctx, p, z, { pal: this.pal, waterDone: !!MA.Water }); }
+    drawLineFeature(ctx, l, z) { TD.line(ctx, l, z, { pal: this.pal, waterDone: !!MA.Water }); }
     drawObject(ctx, o, z, opts) {
       const st = this.town.settings; const o2 = { pal: this.pal, showIcons: st.showIcons && !opts.export, showNames: st.showNames };
       if (o.kind === 'building') TD.building(ctx, o, z, o2); else if (o.kind === 'decor') TD.decor(ctx, o, z, o2); else if (o.kind === 'poi') TD.poi(ctx, o, z); else if (o.kind === 'label') MA.draw.text(ctx, o.text, o.x, o.y, { size: o.size, font: 'MedievalSharp', color: o.color || '#2a1d10', halo: 'rgba(250,243,225,0.85)', angle: o.rot || 0 });

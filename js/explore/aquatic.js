@@ -4,6 +4,9 @@
 'use strict';
 (function (MA) {
   const X = MA.X = MA.X || {}; const U = MA.util;
+  // what the map says lives and grows here: fish in the colours and sizes of the creatures chosen for this water
+  const SWIM = { fish: ['#8aa0b8', 0.5], salmon: ['#c4775a', 0.7], eel: ['#4a5240', 0.6], crab: ['#b5512e', 0.3], oyster: null, duck: null, swan: null, frog: ['#5f8a3a', 0.25], turtle: ['#5d7a48', 0.9], jellyfish: ['#d9b8e0', 0.5], octopus: ['#a8564a', 0.9], dolphin: ['#8d9cab', 2.4], shark: ['#6f7b86', 3], whale: ['#46525e', 8], merfolk: ['#3f9c8c', 1.7], squid: ['#8a4a52', 5], serpent: ['#2f6a5a', 6], kraken: ['#5a3050', 9] };
+  const GROW = { seaweed: 'weed', kelp: 'kelp', seagrass: 'grass', coral: 'coral', lily: 'lily', lotus: 'lily', reeds: 'reed', starfish: 'coral' };
   const R = 64, STEP = 2.2, MAXW = 2600, MAXR = 1400, MAXL = 500, MAXF = 70;
 
   class Aquatic {
@@ -34,7 +37,14 @@
       for (const m of [this.weed, this.reed, this.lily, this.fishMesh]) { m.count = 0; m.frustumCulled = false; this.group.add(m); } this.weed.receiveShadow = true; this.reed.castShadow = true;
       E.scene.add(this.group); this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0); this.col = new THREE.Color();
     }
+    // the settings of the water at a point and what is painted there, or null where the map has no say
+    lore(x, z) {
+      const WA = MA.Water, w = this.G.world; if (!WA || !WA.of) return null; const wt = WA.of(w), C = this.G.CELL, u = x / C, v = z / C; const i = Math.min(w.H - 1, Math.max(0, v | 0)) * w.W + Math.min(w.W - 1, Math.max(0, u | 0));
+      const key = (x >> 3) + ',' + (z >> 3); let r = this.seen.get(key); if (r === undefined) { let o = WA.bodyAt(w, u, v); if (!o) { const q = WA.riverAt(w, u, v, 0.2); o = q && (q.ln || q.line || q.o); } r = o ? WA.props(o, w) : null; this.seen.set(key, r); }
+      const a = WA.kindAt('life', wt.life[i]), b = WA.kindAt('plants', wt.plants[i]); if (!r && !a && !b) return null; return { life: a ? [a.key] : r ? r.life : [], plants: b ? [b.key] : r ? r.plants : [], paintedLife: !!a, paintedPlants: !!b, fishing: !r || r.fishing };
+    }
     rebuild(px, pz) {
+      this.seen = new Map();
       const G = this.G, THREE = this.THREE; const m4 = this.m4, q = this.q, v = this.v, s = this.s; let nw = 0, nr = 0, nl = 0; this.fish = [];
       const x0 = Math.floor((px - R) / STEP), x1 = Math.ceil((px + R) / STEP), z0 = Math.floor((pz - R) / STEP), z1 = Math.ceil((pz + R) / STEP);
       const weedCols = ['#3f7a3a', '#56853a', '#2f6a4a', '#6a7f2a'];
@@ -43,10 +53,18 @@
         if ((x - px) * (x - px) + (z - pz) * (z - pz) > R * R) continue;
         const w = G.waterAt(x, z); if (w < -100) continue; const bed = G.heightAt(x, z); const d = w - bed; if (d < 0.35) continue;
         const k = G.sampleIndex(x, z); const river = !!(G.mask[k] & G.M.RIVER); const sea = bed < -0.5 && w <= 0.05 && !river;
+        const lore = this.lore(x, z), grow = lore && lore.plants.length ? GROW[lore.plants[(h3 * lore.plants.length) | 0]] : null, thick = lore && lore.paintedPlants ? 0.6 : 0.35;
+        if (lore && d > 0.9 && this.fish.length < MAXF && (lore.life.length ? hsh * 7.77 % 1 < (lore.paintedLife ? 0.05 : 0.02) : false)) { const kinds = lore.life.map((q) => SWIM[q]).filter(Boolean); const kd = kinds[(h2 * kinds.length) | 0]; if (kd && d > kd[1] * 0.45) { const big = kd[1] > 1.5, n = big ? 1 : 2 + Math.floor(h3 * 4); for (let f = 0; f < n && this.fish.length < MAXF; f++) this.fish.push({ cx: x, cz: z, r: (big ? 6 + kd[1] : 1.5) + U.hash2(i, f, 94) * 4, a: U.hash2(i, f, 95) * 6.28, sp: (0.5 + U.hash2(f, j, 96)) * (U.hash2(i, j, 97) < 0.5 ? 1 : -1), fr: 0.25 + U.hash2(f, i, 98) * 0.5, sz: kd[1] * (0.8 + U.hash2(j, f, 99) * 0.4), bed, w, col: kd[0], ph: f * 1.3 }); } }
+        if (grow && hsh < thick) {
+          if (grow === 'reed') { if (d < 1.8 && nr < MAXR) { m4.compose(v.set(x, bed - 0.05, z), q.setFromAxisAngle(this.up, hsh * 40), s.set(1, d + 0.6 + h2 * 0.9, 1)); this.reed.setMatrixAt(nr++, m4); } }
+          else if (grow === 'lily') { if (nl < MAXL) { m4.compose(v.set(x, w + 0.03, z), q.setFromAxisAngle(this.up, h2 * 6.28), s.setScalar(0.7 + h3 * 0.8)); this.lily.setMatrixAt(nl++, m4); } }
+          else if (nw < MAXW && d > 0.5) { const kelp = grow === 'kelp', coral = grow === 'coral'; const hh = kelp ? Math.min(d - 0.3, 3 + h2 * 9) : coral ? 0.25 + h2 * 0.4 : grow === 'grass' ? Math.min(d - 0.3, 0.4 + h2 * 0.5) : Math.min(d - 0.4, 0.6 + h2 * 1.8); m4.compose(v.set(x, bed - 0.05, z), q.setFromAxisAngle(this.up, h3 * 6.28), s.set(coral ? 3 : 0.8 + h3, Math.max(0.2, hh), coral ? 3 : 0.8 + h3)); this.weed.setMatrixAt(nw, m4); this.weed.setColorAt(nw, this.col.set(coral ? ['#d9705e', '#e0a04e', '#b8628e'][(h2 * 3) | 0] : weedCols[(hsh * 97 | 0) % 4])); nw++; }
+          continue;
+        }
         if (d < 1.6 && hsh < (sea ? 0.04 : 0.28) && nr < MAXR) { const hh = d + 0.6 + h2 * 0.9; m4.compose(v.set(x, bed - 0.05, z), q.setFromAxisAngle(this.up, hsh * 40), s.set(1, hh, 1)); this.reed.setMatrixAt(nr++, m4); continue; }
         if (!river && !sea && d > 0.6 && d < 4 && hsh > 0.9 && nl < MAXL) { m4.compose(v.set(x, w + 0.03, z), q.setFromAxisAngle(this.up, h2 * 6.28), s.setScalar(0.7 + h3 * 0.8)); this.lily.setMatrixAt(nl++, m4); continue; }
         if (d > 1.0 && hsh < 0.55 && nw < MAXW) { const hh = Math.min(d - 0.4, (0.5 + h2 * 1.6) * (sea ? 1.6 : 1)); m4.compose(v.set(x, bed - 0.05, z), q.setFromAxisAngle(this.up, h3 * 6.28), s.set(0.8 + h3, hh, 0.8 + h3)); this.weed.setMatrixAt(nw, m4); this.weed.setColorAt(nw, this.col.set(weedCols[(hsh * 97 | 0) % 4])); nw++; }
-        if (d > 1.4 && h3 > 0.985 && this.fish.length < MAXF) { const n = 1 + Math.floor(h2 * 5); const pal = sea ? ['#8aa0b8', '#c9b46a', '#6f8fa8'] : ['#7d8a6a', '#a88a5a', '#c47a4a', '#9aa0a8']; for (let f = 0; f < n && this.fish.length < MAXF; f++) this.fish.push({ cx: x, cz: z, r: 1.5 + U.hash2(i, f, 94) * 4, a: U.hash2(i, f, 95) * 6.28, sp: (0.5 + U.hash2(f, j, 96)) * (U.hash2(i, j, 97) < 0.5 ? 1 : -1), fr: 0.25 + U.hash2(f, i, 98) * 0.5, sz: (sea ? 0.6 : 0.35) + U.hash2(j, f, 99) * 0.5, bed, w, col: pal[(f + i) % pal.length], ph: f * 1.3 }); }
+        if (d > 1.4 && h3 > 0.985 && !(lore && (lore.life.length || !lore.fishing)) && this.fish.length < MAXF) { const n = 1 + Math.floor(h2 * 5); const pal = sea ? ['#8aa0b8', '#c9b46a', '#6f8fa8'] : ['#7d8a6a', '#a88a5a', '#c47a4a', '#9aa0a8']; for (let f = 0; f < n && this.fish.length < MAXF; f++) this.fish.push({ cx: x, cz: z, r: 1.5 + U.hash2(i, f, 94) * 4, a: U.hash2(i, f, 95) * 6.28, sp: (0.5 + U.hash2(f, j, 96)) * (U.hash2(i, j, 97) < 0.5 ? 1 : -1), fr: 0.25 + U.hash2(f, i, 98) * 0.5, sz: (sea ? 0.6 : 0.35) + U.hash2(j, f, 99) * 0.5, bed, w, col: pal[(f + i) % pal.length], ph: f * 1.3 }); }
       }
       this.weed.count = nw; this.reed.count = nr; this.lily.count = nl; this.fishMesh.count = this.fish.length;
       for (const m of [this.weed, this.reed, this.lily]) m.instanceMatrix.needsUpdate = true; if (this.weed.instanceColor) this.weed.instanceColor.needsUpdate = true;

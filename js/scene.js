@@ -33,7 +33,7 @@
       const order = ['label', 'poi', 'npc', 'item', 'decor', 'building', 'furniture'];
       for (const k of order) { if (!this.layerOn(this.layerKeyForObj(k))) continue; for (let i = objs.length - 1; i >= 0; i--) { const o = objs[i]; if (o.kind !== k || this.isHidden(o) || !this.hitOk('obj', o, mode)) continue; const pad = Math.max(0, 5 / z - Math.min(o.w, o.h) / 2); if (o.kind === 'label') { const w = this.labelWidth(o); if (G.pointInRect(wx, wy, { x: o.x, y: o.y, w, h: o.size * 1.2, rot: o.rot })) return { type: 'obj', id: o.id }; continue; } if (G.pointInRect(wx, wy, o, pad)) return { type: 'obj', id: o.id }; } }
       for (let i = s.lines.length - 1; i >= 0; i--) { const l = s.lines[i]; if (!this.layerOn(this.layerKeyForLine(l)) || !this.hitOk('line', l, mode)) continue; const tol = Math.max(5 / z, (l.width || this.lineDef(l.kind).width) / 2); if (G.distToPolyline(wx, wy, l.points, l.closed) < tol) return { type: 'line', id: l.id }; }
-      for (let i = s.polys.length - 1; i >= 0; i--) { const p = s.polys[i]; if (!this.layerOn(this.layerKeyForPoly(p)) || !this.hitOk('poly', p, mode)) continue; if (G.pointInPoly(wx, wy, p.points)) return { type: 'poly', id: p.id }; }
+      for (let i = s.polys.length - 1; i >= 0; i--) { const p = s.polys[i]; if (!this.layerOn(this.layerKeyForPoly(p)) || !this.hitOk('poly', p, mode)) continue; if (G.pointInPoly(wx, wy, p.points) && !(p.holes && MA.Water.holesOf(p).some((r) => G.pointInPoly(wx, wy, r)))) return { type: 'poly', id: p.id }; }
       return null;
     }
     layerKeyForObj(k) { return k; } layerKeyForLine(l) { return 'lines'; } layerKeyForPoly(p) { return 'polys'; }
