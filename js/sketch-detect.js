@@ -35,6 +35,12 @@
       n++; }
     return { lab, n };
   }
+  // mean of a float image over a (2r+1)^2 window
+  function boxMean(v, w, h, r) {
+    const I = new Float64Array((w + 1) * (h + 1)); for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += v[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + s; } }
+    const out = new Float32Array(w * h); for (let y = 0; y < h; y++) { const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1); for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1); out[y * w + x] = (I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0)); } }
+    return out;
+  }
   // box filter fraction of mask over a (2r+1)^2 window (integral image)
   function boxFrac(mask, w, h, r) {
     const I = new Float64Array((w + 1) * (h + 1));
@@ -116,6 +122,9 @@
     // 2. crop to the paper (photos) and to a drawn frame
     let crop = { x: 0, y: 0, w: W0, h: H0 };
     if (opts.crop !== 'none') { crop = findPaper(px, W0, H0); const fr = findFrame(px, W0, H0, crop, sens); if (fr) crop = fr; }
+    // a finished or coloured map is read by its colours; a drawing on paper by its pen lines
+    const kind = opts.kind === 'map' || opts.kind === 'drawing' ? opts.kind : looksPainted(px, W0, H0, crop) ? 'map' : 'drawing';
+    if (kind === 'map') return paintedMap(px, W0, H0, crop, f0, iw, ih, opts, t0);
     const w = crop.w, h = crop.h, N = w * h, U = Math.max(w, h);
     const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N), L = new Float32Array(N);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = ((y + crop.y) * W0 + x + crop.x) * 4, i = y * w + x; R[i] = px[s] / 255; G[i] = px[s + 1] / 255; B[i] = px[s + 2] / 255; L[i] = 0.299 * R[i] + 0.587 * G[i] + 0.114 * B[i]; }
@@ -162,16 +171,36 @@
     { const cc = label(stroke, w, h, true); const cnt = new Int32Array(cc.n); for (let i = 0; i < N; i++) if (cc.lab[i] >= 0) cnt[cc.lab[i]]++; const minP = Math.max(4, Math.round(N / 60000)); for (let i = 0; i < N; i++) if (cc.lab[i] >= 0 && cnt[cc.lab[i]] < minP) stroke[i] = 0;
  }
     const water = new Uint8Array(N); const BLUE = CLASSES.indexOf('blue'); for (let i = 0; i < N; i++) if (fill[i] && cls[i] === BLUE) water[i] = 1;
+    const sw0 = (() => { const dI = dist(stroke.map((v) => 1 - v), w, h); const r = []; for (let i = 0; i < N; i += 7) if (stroke[i]) r.push(dI[i]); return Math.max(1, 2 * percentile(r, 0.75)); })();
     // dense hatching / shading counts as "filled" land, not as a wall between areas
     const strokeDen = boxFrac(stroke, w, h, Math.max(6, Math.round(U / 50)));
-    const tex = new Uint8Array(N); for (let i = 0; i < N; i++) if (stroke[i] && strokeDen[i] > 0.42) tex[i] = 1;
+    const tex = new Uint8Array(N); { const cc = label(stroke, w, h, true); const n = cc.n, x0 = new Int32Array(n).fill(1e9), y0 = new Int32Array(n).fill(1e9), x1 = new Int32Array(n).fill(-1), y1 = new Int32Array(n).fill(-1), cnt = new Int32Array(n);
+      for (let i = 0; i < N; i++) { const l = cc.lab[i]; if (l < 0) continue; cnt[l]++; const x = i % w, y = (i / w) | 0; if (x < x0[l]) x0[l] = x; if (x > x1[l]) x1[l] = x; if (y < y0[l]) y0[l] = y; if (y > y1[l]) y1[l] = y; }
+      // ...but a long thin line (the coast) running through crowded symbols is still a wall
+      const longLine = (l) => { const d = Math.hypot(x1[l] - x0[l], y1[l] - y0[l]); return d > U * 0.3 && cnt[l] < d * sw0 * 4; };
+      const keep = new Uint8Array(n); for (let l = 0; l < n; l++) keep[l] = longLine(l) ? 1 : 0;
+      for (let i = 0; i < N; i++) if (stroke[i] && strokeDen[i] > 0.42 && !keep[cc.lab[i]]) tex[i] = 1; }
     const wall = new Uint8Array(N); for (let i = 0; i < N; i++) wall[i] = stroke[i] && !tex[i] ? 1 : 0;
+    // a coastline that runs off the page often stops just short of the edge: carry long lines on to the edge
+    { const g = Math.max(6, Math.round(U * 0.015)); const cc = label(wall, w, h, true); const cnt = new Int32Array(cc.n); for (let i = 0; i < N; i++) if (cc.lab[i] >= 0) cnt[cc.lab[i]]++; const minC = U * 0.06; const add = [];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; const l = cc.lab[i]; if (l < 0 || cnt[l] < minC) continue;
+        if (x < g) for (let X = 0; X < x; X++) add.push(y * w + X); if (w - 1 - x < g) for (let X = x + 1; X < w; X++) add.push(y * w + X);
+        if (y < g) for (let Y = 0; Y < y; Y++) add.push(Y * w + x); if (h - 1 - y < g) for (let Y = y + 1; Y < h; Y++) add.push(Y * w + x); }
+      for (const i of add) wall[i] = 1; }
     const dWall = dist(wall, w, h);
     // stroke width of the drawing
     const dIn = dist(wall.map((v) => 1 - v), w, h); const ridge = []; for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (!wall[i]) continue; const v = dIn[i]; if (v >= dIn[i - 1] && v >= dIn[i + 1] && v >= dIn[i - w] && v >= dIn[i + w]) ridge.push(v); }
     const sw = clamp(2 * percentile(ridge, 0.5), 1, U / 40);
 
     // 5. land and sea for a given gap-closing radius
+    // closed outlines (islands, lakes) drawn in an area are not symbols of land
+    const WB = label(wall, w, h, true); const closedB = new Uint8Array(WB.n);
+    { const n = WB.n, x0 = new Int32Array(n).fill(1e9), y0 = new Int32Array(n).fill(1e9), x1 = new Int32Array(n).fill(-1), y1 = new Int32Array(n).fill(-1), cnt = new Int32Array(n);
+      for (let i = 0; i < N; i++) { const l = WB.lab[i]; if (l < 0) continue; cnt[l]++; const x = i % w, y = (i / w) | 0; if (x < x0[l]) x0[l] = x; if (x > x1[l]) x1[l] = x; if (y < y0[l]) y0[l] = y; if (y > y1[l]) y1[l] = y; }
+      for (let l = 0; l < n; l++) { const bw = x1[l] - x0[l] + 1, bh = y1[l] - y0[l] + 1; if (cnt[l] >= N * 0.02 || bw * bh > 250000 || bw < 6 || bh < 6) continue; const m = new Uint8Array(bw * bh); const st = [];
+        for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { if (WB.lab[(y + y0[l]) * w + x + x0[l]] === l) m[y * bw + x] = 1; else if (x === 0 || y === 0 || x === bw - 1 || y === bh - 1) { m[y * bw + x] = 2; st.push(y * bw + x); } }
+        while (st.length) { const c = st.pop(); const cx = c % bw, cy = (c / bw) | 0; for (const [dx, dy] of N4) { const X = cx + dx, Y = cy + dy; if (X < 0 || Y < 0 || X >= bw || Y >= bh) continue; const j = Y * bw + X; if (!m[j]) { m[j] = 2; st.push(j); } } }
+        let hole = 0; for (let k = 0; k < bw * bh; k++) if (!m[k]) hole++; if (hole > cnt[l] * 1.5 && hole > Math.max(60, (U * 0.03) ** 2)) closedB[l] = 1; } }
     const classify = (r) => {
       const open = new Uint8Array(N); for (let i = 0; i < N; i++) open[i] = dWall[i] > r && !water[i] ? 1 : 0;
       const cc = label(open, w, h, false); const n = cc.n, lab = cc.lab;
@@ -183,13 +212,13 @@
       // symbols: ink blobs that sit wholly inside one area
       const near = new Int32Array(N); for (let i = 0; i < N; i++) near[i] = lab[i]; { const q = new Int32Array(N); let qh = 0, qt = 0; for (let i = 0; i < N; i++) if (near[i] >= 0) q[qt++] = i; while (qh < qt) { const c = q[qh++]; const cx = c % w, cy = (c / w) | 0; for (const [dx, dy] of N4) { const X = cx + dx, Y = cy + dy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const j = Y * w + X; if (near[j] < 0) { near[j] = near[c]; q[qt++] = j; } } } }
       const sym = new Float64Array(n);
-      { const bl = label(wall, w, h, true); const own = new Int32Array(bl.n).fill(-2), cnt = new Int32Array(bl.n);
+      { const bl = WB; const own = new Int32Array(bl.n).fill(-2), cnt = new Int32Array(bl.n);
         for (let i = 0; i < N; i++) { const b = bl.lab[i]; if (b < 0) continue; cnt[b]++; const o = near[i]; if (own[b] === -2) own[b] = o; else if (own[b] !== o) own[b] = -1; }
-        for (let b = 0; b < bl.n; b++) if (own[b] >= 0 && cnt[b] < N * 0.02) sym[own[b]] += cnt[b]; }
+        for (let b = 0; b < bl.n; b++) if (own[b] >= 0 && cnt[b] < N * 0.02 && !closedB[b]) sym[own[b]] += cnt[b]; }
       const minA = N * 0.002; const kind = new Int8Array(n); // 0 sea, 1 land
       const score = (l) => 2.5 * fl[l] / area[l] + 1.5 * tx[l] / area[l] + 25 * sym[l] / area[l] - 1.2 * Math.min(1, 4 * wadj[l] / Math.max(1, per[l]));
       const big = []; for (let l = 0; l < n; l++) { if (!edge[l]) kind[l] = 1; else if (area[l] >= minA) big.push(l); else kind[l] = 1; }
-      if (big.length) { let ref = 1e9; for (const l of big) ref = Math.min(ref, score(l)); for (const l of big) { const s = score(l); kind[l] = s <= ref + 0.2 && s < 0.6 ? 0 : 1; } }
+      if (big.length) { let ref = 1e9; for (const l of big) ref = Math.min(ref, score(l)); let top = 0; for (const l of big) top = Math.max(top, score(l)); for (const l of big) { const s = score(l); kind[l] = s < 0.6 && (s <= ref + 0.2 || (top > 0.8 && sym[l] / area[l] < 0.015 && fl[l] / area[l] < 0.05 && tx[l] / area[l] < 0.05)) ? 0 : 1; } }
       else if (!water.some((v) => v)) { let bl = -1, ba = 0; for (let l = 0; l < n; l++) if (area[l] > ba && score(l) < 0.15) { ba = area[l]; bl = l; } if (bl >= 0 && ba > N * 0.2) kind[bl] = 0; }
       const val = new Uint8Array(N).fill(255); for (let i = 0; i < N; i++) if (lab[i] >= 0) val[i] = kind[lab[i]];
       const val0 = new Uint8Array(N); for (let i = 0; i < N; i++) if (lab[i] >= 0 && !kind[lab[i]] && area[lab[i]] > N * 0.01) val0[i] = 1;
@@ -201,8 +230,10 @@
       return { val, val0, lakes, landFrac: tot ? landA / tot : 0, regions: n };
     };
     let r = opts.gaps != null && opts.gaps >= 0 ? opts.gaps : -1; let res;
-    if (r < 0) { const cand = [1, 2, 3, 4, 6, 8, 11, 15].map((k) => Math.round(k * Math.max(1, U / 900) + sw * 0.25)); const runs = cand.map((k) => ({ r: k, res: classify(k) })); if (opts.debug) console.log("runs", JSON.stringify(runs.map((q) => [q.r, q.res.landFrac.toFixed(3), q.res.regions]))); const mx = Math.max(...runs.map((q) => q.res.landFrac));
-      const pick = runs.find((q) => q.res.landFrac >= mx * 0.8 && q.res.landFrac > 0.02) || runs[runs.length - 1]; r = pick.r; res = pick.res; }
+    if (r < 0) { const cand = [1, 2, 3, 4, 6, 8, 11, 15].map((k) => Math.round(k * Math.max(1, U / 900) + sw * 0.25)); const runs = cand.map((k) => ({ r: k, res: classify(k) })); if (opts.debug) console.log("runs", JSON.stringify(runs.map((q) => [q.r, q.res.landFrac.toFixed(3), q.res.regions]))); // a radius that turns the whole page into land has swallowed the sea: ignore it when another radius found a coast
+      const ok = runs.some((q) => q.res.landFrac > 0.05 && q.res.landFrac < 0.92) ? runs.filter((q) => q.res.landFrac < 0.92) : runs;
+      const mx = Math.max(...ok.map((q) => q.res.landFrac));
+      const pick = ok.find((q) => q.res.landFrac >= mx * 0.8 && q.res.landFrac > 0.02) || ok[ok.length - 1]; r = pick.r; res = pick.res; }
     else res = classify(r);
     const land = propagate(res.val, w, h); const lakes = res.lakes;
     // solid blobs drawn in the sea are islands; sea doodles (waves, ships, names) stay sea
@@ -230,7 +261,7 @@
     inkForLabels(ctx);
     items.forEach((it, k) => (it.id = 'd' + k));
     let landPx = 0; for (let i = 0; i < N; i++) landPx += land[i];
-    return { w, h, crop: { x: crop.x / f0, y: crop.y / f0, w: crop.w / f0, h: crop.h / f0 }, srcW: iw, srcH: ih, land, items, ink: stroke, gaps: r, stroke: sw, landFrac: landPx / N, unread: ctx.unread || 0, ms: Math.round(performance.now() - t0), masks: opts.debug ? { stroke, fill, col, cls, mark, ink, dark } : null, debug: opts.debug ? ctx.blobs.map((b) => [b.shape, Math.round(b.cx), Math.round(b.cy), b.s, b.colour, b.onLand, b.n, b.used]) : null };
+    return { kind: 'drawing', w, h, crop: { x: crop.x / f0, y: crop.y / f0, w: crop.w / f0, h: crop.h / f0 }, srcW: iw, srcH: ih, land, items, ink: stroke, gaps: r, stroke: sw, landFrac: landPx / N, unread: ctx.unread || 0, ms: Math.round(performance.now() - t0), masks: opts.debug ? { stroke, fill, col, cls, mark, ink, dark } : null, debug: opts.debug ? ctx.blobs.map((b) => [b.shape, Math.round(b.cx), Math.round(b.cy), b.s, b.colour, b.onLand, b.n, b.used]) : null };
   };
 
   // remove tiny islands and fill tiny holes (keeping coloured lakes)
@@ -340,7 +371,10 @@
     // rings and dots in a crowd of the same mark are trees (stippled woods), not towns
     const kin = (a, o) => a === o || (a === 'ring' && ['round', 'tree', 'pine'].includes(o));
     const crowd = (b, k) => { let c = 0; for (const o of land_) { if (o === b || !kin(b.shape, o.shape) || o.s > b.s * 1.7 || o.s < b.s / 1.7) continue; if (Math.hypot(o.cx - b.cx, o.cy - b.cy) < Math.max(b.s, o.s) * 3.2 + 4) c++; if (c >= k) return true; } return false; };
-    const crowded = land_.filter((b) => (b.shape === 'ring' || b.shape === 'dot') && !b.used && crowd(b, 3)); for (const b of crowded) b.shape = b.shape === 'ring' ? 'round' : 'stipple';
+    // ...unless a name is written beside it, or it is drawn bolder than the trees around it
+    const named = (b) => { let c = 0; for (const o of blobs) { if (o === b || o.x0 < b.x1 - 1 || o.x0 > b.x1 + b.s * 1.2 + c * b.s * 1.5 || Math.abs(o.cy - b.cy) > b.s * 0.7 || o.s > b.s * 1.3 || ['tree', 'pine', 'line', 'big'].includes(o.shape)) continue; c++; if (c >= 3) return true; } return false; };
+    const bolder = (b) => { const t = []; for (const o of land_) if (o !== b && ['tree', 'round', 'pine'].includes(o.shape) && Math.hypot(o.cx - b.cx, o.cy - b.cy) < b.s * 6) t.push(o); return t.length >= 3 && (b.thick > percentile(t.map((o) => o.thick), 0.5) * 1.5 || b.bw > percentile(t.map((o) => o.bw), 0.5) * 1.7); };
+    const crowded = land_.filter((b) => (b.shape === 'ring' || b.shape === 'dot') && !b.used && crowd(b, 3) && !(b.shape === 'ring' && (named(b) || bolder(b)))); for (const b of crowded) b.shape = b.shape === 'ring' ? 'round' : 'stipple';
     const places = []; const dotS = land_.filter((b) => b.shape === 'dot' && !b.used).map((b) => b.s); const dMin = dotS.length > 1 ? Math.max(3, percentile(dotS, 0.15)) : 0;
     for (const b of land_) {
       if (b.used) continue;
@@ -538,6 +572,155 @@
   function findLakes(ctx) {
     const { w, h, N, lakes, items } = ctx; const cc = label(lakes, w, h, false); const groups = Array.from({ length: cc.n }, () => []); for (let i = 0; i < N; i++) if (cc.lab[i] >= 0) groups[cc.lab[i]].push(i);
     for (const px of groups) { if (px.length < 12) continue; let sx = 0, sy = 0; for (const i of px) { sx += i % w; sy += (i / w) | 0; } items.push({ group: 'terrain', terrain: 'lake', px: Int32Array.from(px), cx: sx / px.length, cy: sy / px.length, on: true, conf: 0.85, src: 'colour', colour: 'blue' }); }
+  }
+  // ---------------------------------------------------------------- finished and coloured maps
+  // A painted map has no blank paper: land, sea and terrain are areas of colour, so it is read by colour, not by pen lines.
+  function rgb2lab(r, g, b) {
+    const f = (c) => (c > 0.04045 ? Math.pow((c + 0.055) / 1.055, 2.4) : c / 12.92); r = f(r); g = f(g); b = f(b);
+    const t = (v) => (v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116);
+    const x = t((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047), y = t(r * 0.2126 + g * 0.7152 + b * 0.0722), z = t((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)]; }
+  const hexLab = (hx) => { const n = parseInt(hx.slice(1), 16); return rgb2lab(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
+  const dE = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  // is this a drawing on paper, or a finished map? Drawings are mostly one bright paper colour
+  function looksPainted(px, W, H, c) {
+    // even out the lighting and paper tint first (photos), on a half-size grid
+    const st = 2, gw = Math.floor(c.w / st), gh = Math.floor(c.h / st), G = gw * gh; const ch = [new Float32Array(G), new Float32Array(G), new Float32Array(G)];
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { const s = ((c.y + y * st) * W + c.x + x * st) * 4; for (let k = 0; k < 3; k++) ch[k][y * gw + x] = px[s + k]; }
+    const rb = Math.max(4, Math.round(Math.min(gw, gh) / 30));
+    const maxF = (a) => { const t = new Float32Array(G), o = new Float32Array(G); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { let m = 0; for (let d = -rb; d <= rb; d += 2) { const xx = x + d; if (xx >= 0 && xx < gw) { const v = a[y * gw + xx]; if (v > m) m = v; } } t[y * gw + x] = m; }
+      for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { let m = 0; for (let d = -rb; d <= rb; d += 2) { const yy = y + d; if (yy >= 0 && yy < gh) { const v = t[yy * gw + x]; if (v > m) m = v; } } o[y * gw + x] = m; } return boxMean(o, gw, gh, rb); };
+    const bg = ch.map(maxF); const cor = ch.map((a, k) => { const o = new Float32Array(G); for (let i = 0; i < G; i++) o[i] = Math.min(1, a[i] / Math.max(30, bg[k][i])); return o; });
+    const bins = new Map(); const labs = []; let n = 0;
+    for (let i = 0; i < G; i += 2) { const lab = rgb2lab(cor[0][i], cor[1][i], cor[2][i]); labs.push(lab); n++; if (lab[0] < 55) continue; const k = (Math.round(lab[0] / 6) << 16) | ((Math.round(lab[1] / 6) + 64) << 8) | (Math.round(lab[2] / 6) + 64); bins.set(k, (bins.get(k) || 0) + 1); }
+    let best = 0, bk = 0; for (const [k, v] of bins) if (v > best) { best = v; bk = k; }
+    const mode = [(bk >> 16) * 6, ((bk >> 8) & 255) * 6 - 384, (bk & 255) * 6 - 384]; let near = 0; for (const l of labs) if (dE(l, mode) < 12) near++;
+    // finished maps are textured almost everywhere (trees, hatching, washes); a drawing is flat paper with thin lines
+    const Lc = new Float32Array(G); for (let i = 0; i < G; i++) Lc[i] = 255 * (0.299 * cor[0][i] + 0.587 * cor[1][i] + 0.114 * cor[2][i]);
+    let tex = 0, tn = 0; for (let y = 2; y < gh - 2; y += 2) for (let x = 2; x < gw - 2; x += 2) { let s1 = 0, s2 = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const v = Lc[(y + dy) * gw + x + dx]; s1 += v; s2 += v * v; } const sd = Math.sqrt(Math.max(0, s2 / 25 - (s1 / 25) ** 2)); if (sd > 6) tex++; tn++; }
+    const pa = near / n, tx = tex / tn; const drawing = pa >= 0.95 || (pa >= 0.88 && tx < 0.5) || (tx < 0.33 && pa >= 0.25);
+    return !drawing;
+  }
+  // most common class in a (2r+1)^2 window, per pixel
+  function modeFilter(cl, K, w, h, r) {
+    const best = new Float32Array(w * h).fill(-1), out = new Uint8Array(w * h); const m = new Uint8Array(w * h);
+    for (let k = 0; k < K; k++) { for (let i = 0; i < w * h; i++) m[i] = cl[i] === k ? 1 : 0; const f = boxFrac(m, w, h, r); for (let i = 0; i < w * h; i++) if (f[i] > best[i]) { best[i] = f[i]; out[i] = k; } }
+    return out;
+  }
+  // colours of the terrain in the Map Builder's own styles, plus everyday map colours; trees and mountain symbols count as their terrain
+  function terrainPalettes() {
+    const keep = ['grass', 'plains', 'forest', 'ancient', 'hills', 'mountains', 'desert', 'dunes', 'swamp', 'marsh', 'snow', 'tundra', 'volcanic', 'farmland', 'beach'];
+    const pals = []; const T = MA.THEMES || {};
+    for (const id in T) { const th = T[id]; if (!th.terrain) continue; const p = []; for (const k of keep) if (th.terrain[k]) p.push([k, hexLab(th.terrain[k])]);
+      for (const [f, k] of [['tree', 'forest'], ['treeDark', 'forest'], ['mount', 'mountains'], ['mountShade', 'mountains'], ['snowcap', 'snow']]) if (th[f]) p.push([k, hexLab(th[f])]);
+      pals.push({ id, p, water: [th.shallow, th.deep, th.river].filter(Boolean).map(hexLab) }); }
+    const gen = { forest: ['#3f6b35', '#2e5a2a', '#4f7d3a'], grass: ['#8db35a', '#9fbf6a', '#7fa650'], plains: ['#c9c47e', '#bdb86c'], farmland: ['#d6c27a'], hills: ['#a99a62', '#9c8f5f'], mountains: ['#8c7f6e', '#a39684', '#6f665c'], desert: ['#e3c88b', '#dcb978'], dunes: ['#e9cf95'], swamp: ['#5d6b45', '#6a7350'], marsh: ['#7f9867'], snow: ['#f2f4f6', '#e6eaee'], tundra: ['#b9c2b6'], volcanic: ['#6b3a2c', '#4a2a22'], beach: ['#efe0b0'] };
+    const gp = []; for (const k in gen) for (const c of gen[k]) gp.push([k, hexLab(c)]); pals.push({ id: 'natural', p: gp, water: ['#6aa6d6', '#3d7bb5', '#9cc7e6'].map(hexLab) });
+    return pals;
+  }
+  function paintedMap(px, W0, H0, crop, f0, iw, ih, opts, t0) {
+    const w = crop.w, h = crop.h, N = w * h, U = Math.max(w, h);
+    // colour of every pixel (Lab), lightly smoothed to calm JPEG noise
+    const LAB = [new Float32Array(N), new Float32Array(N), new Float32Array(N)];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = ((y + crop.y) * W0 + x + crop.x) * 4, i = y * w + x; const l = rgb2lab(px[s] / 255, px[s + 1] / 255, px[s + 2] / 255); LAB[0][i] = l[0]; LAB[1][i] = l[1]; LAB[2][i] = l[2]; }
+    const dark = new Uint8Array(N); for (let i = 0; i < N; i++) dark[i] = LAB[0][i] < 38 ? 1 : 0;
+    const Lraw = Float32Array.from(LAB[0]);
+    for (const ch of LAB) { const t = Float32Array.from(ch); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; ch[i] = (t[i] * 4 + t[i - 1] + t[i + 1] + t[i - w] + t[i + w]) / 8; } }
+    // 1. the map's main colours (k-means)
+    const K = 12; const step = Math.max(1, Math.floor(N / 24000)); const S = []; for (let i = 0; i < N; i += step) S.push([LAB[0][i], LAB[1][i], LAB[2][i]]);
+    let rs = 12345; const rnd = () => ((rs = (rs * 1103515245 + 12345) >>> 0) / 4294967296);
+    const C = [S[Math.floor(rnd() * S.length)]]; const dmin = new Float32Array(S.length).fill(1e9);
+    while (C.length < K) { let tot = 0; const c = C[C.length - 1]; for (let j = 0; j < S.length; j++) { const d = dE(S[j], c) ** 2; if (d < dmin[j]) dmin[j] = d; tot += dmin[j]; } let r = rnd() * tot, j = 0; for (; j < S.length - 1; j++) { r -= dmin[j]; if (r <= 0) break; } C.push(S[j].slice()); }
+    for (let it = 0; it < 12; it++) { const acc = C.map(() => [0, 0, 0, 0]); for (const s of S) { let b = 0, bd = 1e9; for (let k = 0; k < K; k++) { const d = dE(s, C[k]); if (d < bd) { bd = d; b = k; } } const a = acc[b]; a[0] += s[0]; a[1] += s[1]; a[2] += s[2]; a[3]++; } for (let k = 0; k < K; k++) if (acc[k][3]) C[k] = [acc[k][0] / acc[k][3], acc[k][1] / acc[k][3], acc[k][2] / acc[k][3]]; }
+    const cl = new Uint8Array(N); for (let i = 0; i < N; i++) { const p = [LAB[0][i], LAB[1][i], LAB[2][i]]; let b = 0, bd = 1e9; for (let k = 0; k < K; k++) { const d = dE(p, C[k]); if (d < bd) { bd = d; b = k; } } cl[i] = b; }
+    const rr = Math.max(2, Math.round(U / 220)); const reg = modeFilter(cl, K, w, h, rr);
+    // 2. sea: the coolest colour family that reaches the edges (looked for a little way in, past any frame)
+    const inset = Math.round(U * 0.045); const ringCnt = new Float32Array(K), all = new Float32Array(K); let ringN = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; all[reg[i]]++; const d = Math.min(x, y, w - 1 - x, h - 1 - y); if (d >= inset && d < inset + Math.max(3, U * 0.02)) { ringCnt[reg[i]]++; ringN++; } }
+    const cool = C.map((c) => -c[2] - 0.5 * c[1]);
+    let seed = 0, bs = -1e9; for (let k = 0; k < K; k++) { if (all[k] < N * 0.01) continue; const sc = cool[k] + 40 * ringCnt[k] / Math.max(1, ringN); if (sc > bs) { bs = sc; seed = k; } }
+    const coolMean = (() => { let s = 0, c = 0; for (let k = 0; k < K; k++) if (k !== seed) { s += cool[k] * all[k]; c += all[k]; } return c ? s / c : 0; })();
+    // the sea often fades from deep to shallow: the same hue, lighter or darker
+    const seaLike = C.map((c, k) => k === seed || dE(c, C[seed]) < 16 || (Math.hypot(c[1] - C[seed][1], c[2] - C[seed][2]) < 7 && Math.abs(c[0] - C[seed][0]) < 28) || (cool[seed] - coolMean > 12 && cool[k] > cool[seed] - 16 && cool[k] > coolMean + 10 && Math.abs(c[0] - C[seed][0]) < 40));
+    // texture: open sea is smooth, land is drawn over (trees, hatching, washes). Needed when sea and land share colours
+    const Lr = new Float32Array(N), L2 = new Float32Array(N); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s0 = ((y + crop.y) * W0 + x + crop.x) * 4, i = y * w + x; const v = (0.299 * px[s0] + 0.587 * px[s0 + 1] + 0.114 * px[s0 + 2]) / 2.55; Lr[i] = v; L2[i] = v * v; }
+    const tr = Math.max(2, Math.round(U / 300)), mL = boxMean(Lr, w, h, tr), mL2 = boxMean(L2, w, h, tr); const tex0 = new Float32Array(N); for (let i = 0; i < N; i++) tex0[i] = Math.sqrt(Math.max(0, mL2[i] - mL[i] * mL[i]));
+    const tex = boxMean(tex0, w, h, rr * 2);
+    const ringTex = []; for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) { const i = y * w + x; const d = Math.min(x, y, w - 1 - x, h - 1 - y); if (d >= inset && d < inset + Math.max(3, U * 0.03) && reg[i] === seed) ringTex.push(tex[i]); }
+    const landCool = (() => { let s = 0, c = 0; for (let k = 0; k < K; k++) if (!seaLike[k] || k === seed) { if (k === seed) continue; s += cool[k] * all[k]; c += all[k]; } return c ? s / c : cool[seed]; })();
+    const distinct = cool[seed] - landCool > 12; const texT = Math.max(2.5, percentile(ringTex.length ? ringTex : [3], 0.8) * 1.6 + 1.5);
+    const blueK = C.map((c, k) => cool[k] > coolMean + 12);
+    const wat = new Uint8Array(N); for (let i = 0; i < N; i++) wat[i] = seaLike[reg[i]] && ((distinct && blueK[reg[i]]) || tex[i] < texT * (distinct ? 1.8 : 1)) ? 1 : 0;
+    const wc = label(wat, w, h, false); const touch = new Uint8Array(wc.n), wa = new Int32Array(wc.n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const l = wc.lab[y * w + x]; if (l < 0) continue; wa[l]++; const d = Math.min(x, y, w - 1 - x, h - 1 - y); if (d <= inset + 2) touch[l] = 1; }
+    const land = new Uint8Array(N), lakes = new Uint8Array(N);
+    for (let i = 0; i < N; i++) { const l = wc.lab[i]; if (l >= 0 && (touch[l] || wa[l] > N * 0.004)) land[i] = 0; else { land[i] = 1; if (l >= 0 && wa[l] > N * 0.0006) lakes[i] = 1; } }
+    // ink-only maps (black and white): sea and blank land are the same paper, so the sea is what can be reached from the edge
+    // without crossing the coastline's ink or the land's drawing
+    let maxChroma = 0; for (let k = 0; k < K; k++) if (all[k] > N * 0.02) maxChroma = Math.max(maxChroma, Math.hypot(C[k][1], C[k][2]));
+    if (maxChroma < 9) { const bar = new Uint8Array(N); for (let i = 0; i < N; i++) if (Lr[i] < 55 || tex0[i] > 7) bar[i] = 1;
+      const b2 = Uint8Array.from(bar); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; if (bar[i]) { b2[i - 1] = b2[i + 1] = b2[i - w] = b2[i + w] = 1; } }
+      const sea = new Uint8Array(N); const st = []; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const d = Math.min(x, y, w - 1 - x, h - 1 - y); const i = y * w + x; if (d >= inset && d <= inset + 2 && !b2[i]) { sea[i] = 1; st.push(i); } }
+      while (st.length) { const c = st.pop(); const cx = c % w, cy = (c / w) | 0; for (const [dx, dy] of N4) { const X = cx + dx, Y = cy + dy; if (X < inset || Y < inset || X >= w - inset || Y >= h - inset) continue; const j = Y * w + X; if (!sea[j] && !b2[j]) { sea[j] = 1; st.push(j); } } }
+      // give back the ink border on the sea side
+      const sd = dist(sea, w, h); for (let i = 0; i < N; i++) { land[i] = sd[i] <= 2.5 && !(Lr[i] < 55 && sd[i] > 1.5) ? 0 : 1; if (sea[i]) land[i] = 0; lakes[i] = 0; } }
+    // the frame outside the inset follows whatever is just inside it
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const d = Math.min(x, y, w - 1 - x, h - 1 - y); if (d >= inset) continue; const X = clamp(x, inset, w - 1 - inset), Y = clamp(y, inset, h - 1 - inset); land[y * w + x] = land[Y * w + X]; lakes[y * w + x] = 0; }
+    // things drawn in the sea (compass, cartouche, sea monsters) are not islands: islands are made of the land's colours
+    { const cc = label(land, w, h, false); const ar = new Int32Array(cc.n); for (let i = 0; i < N; i++) if (cc.lab[i] >= 0) ar[cc.lab[i]]++; let big = 0; for (let l = 1; l < cc.n; l++) if (ar[l] > ar[big]) big = l;
+      const share = new Float32Array(K); for (let i = 0; i < N; i++) if (cc.lab[i] === big) share[reg[i]]++; const landK = share.map((v) => v > ar[big] * 0.04);
+      const ok = new Int32Array(cc.n); for (let i = 0; i < N; i++) { const l = cc.lab[i]; if (l >= 0 && landK[reg[i]]) ok[l]++; }
+      for (let i = 0; i < N; i++) { const l = cc.lab[i]; if (l >= 0 && l !== big && ar[l] < N * 0.03 && ok[l] < ar[l] * 0.55) land[i] = 0; } }
+    cleanMask(land, w, h, Math.max(12, N * 0.00008), lakes);
+    // 3. terrain: match the colours to the closest map style (the Map Builder's own, or everyday colours)
+    const pals = terrainPalettes(); const landCnt = new Float32Array(K); for (let i = 0; i < N; i++) if (land[i] && !lakes[i]) landCnt[reg[i]]++;
+    let pal = pals[pals.length - 1], pbest = 1e9; for (const P of pals) { let tot = 0, wsum = 0; for (let k = 0; k < K; k++) { if (!landCnt[k] || seaLike[k]) continue; let m = 1e9; for (const [, l] of P.p) m = Math.min(m, dE(C[k], l)); tot += m * landCnt[k]; wsum += landCnt[k]; } tot /= Math.max(1, wsum); if (tot < pbest) { pbest = tot; pal = P; } }
+    const tOf = C.map((c) => { let b = 'grass', bd = 1e9; for (const [k, l] of pal.p) { const d = dE(c, l); if (d < bd) { bd = d; b = k; } } return b; });
+    // texture: mountains are drawn with light and shade, so many colours in a small window
+    const reg2 = modeFilter(reg, K, w, h, Math.max(3, Math.round(U / 120)));
+    const tKey = []; const tIdx = new Uint8Array(N).fill(255);
+    for (let i = 0; i < N; i++) { if (!land[i] || lakes[i]) continue; const k = tOf[seaLike[reg2[i]] ? reg[i] : reg2[i]]; let j = tKey.indexOf(k); if (j < 0) { j = tKey.length; tKey.push(k); } tIdx[i] = j; }
+    const items = [];
+    { const cc = labelBy(tIdx, w, h, false); const groups = Array.from({ length: cc.n }, () => []); for (let i = 0; i < N; i++) if (cc.lab[i] >= 0) groups[cc.lab[i]].push(i);
+      for (const g of groups) { if (g.length < N * 0.0012 || maxChroma < 9) continue; const k = tKey[tIdx[g[0]]]; let sx = 0, sy = 0; for (const i of g) { sx += i % w; sy += (i / w) | 0; } items.push({ group: 'terrain', terrain: k, px: Int32Array.from(g), cx: sx / g.length, cy: sy / g.length, on: true, conf: 0.7, src: 'colour', count: 0 }); } }
+    { const cc = label(lakes, w, h, false); const groups = Array.from({ length: cc.n }, () => []); for (let i = 0; i < N; i++) if (cc.lab[i] >= 0 && land[i]) groups[cc.lab[i]].push(i);
+      for (const g of groups) { if (g.length < 12) continue; let sx = 0, sy = 0; for (const i of g) { sx += i % w; sy += (i / w) | 0; } items.push({ group: 'terrain', terrain: 'lake', px: Int32Array.from(g), cx: sx / g.length, cy: sy / g.length, on: true, conf: 0.8, src: 'colour' }); } }
+    // 4. rivers: thin lines of water colour running across the land
+    { const riv = new Uint8Array(N); const wl = pal.water || []; for (let i = 0; i < N; i++) { if (!land[i] || lakes[i]) continue; const p = [LAB[0][i], LAB[1][i], LAB[2][i]]; if (seaLike[cl[i]] || wl.some((l) => dE(p, l) < 14)) riv[i] = 1; }
+      const cc = label(riv, w, h, true); const n = cc.n; const x0 = new Int32Array(n).fill(1e9), y0 = new Int32Array(n).fill(1e9), x1 = new Int32Array(n).fill(-1), y1 = new Int32Array(n).fill(-1), ar = new Int32Array(n);
+      for (let i = 0; i < N; i++) { const l = cc.lab[i]; if (l < 0) continue; ar[l]++; const x = i % w, y = (i / w) | 0; if (x < x0[l]) x0[l] = x; if (x > x1[l]) x1[l] = x; if (y < y0[l]) y0[l] = y; if (y > y1[l]) y1[l] = y; }
+      for (let l = 0; l < n; l++) { const bw = x1[l] - x0[l] + 1, bh = y1[l] - y0[l] + 1, len = Math.hypot(bw, bh); if (len < U * 0.05 || ar[l] > len * 6) continue;
+        const Sk = new Uint8Array(bw * bh); for (let y = y0[l]; y <= y1[l]; y++) for (let x = x0[l]; x <= x1[l]; x++) if (cc.lab[y * w + x] === l) Sk[(y - y0[l]) * bw + x - x0[l]] = 1; thin(Sk, bw, bh);
+        for (const p of skeletonPaths(Sk, bw, bh, U * 0.04)) { let pts = simplify(p.map(([x, y]) => [x + x0[l] + 0.5, y + y0[l] + 0.5]), 1.5); if (pts.length < 2) continue;
+          // flow towards the sea
+          const near = (q) => { let best = 1e9; for (let r = 1; r < U * 0.05; r += 2) { for (let a = 0; a < 6.28; a += 0.5) { const X = Math.round(q[0] + Math.cos(a) * r), Y = Math.round(q[1] + Math.sin(a) * r); if (X < 0 || Y < 0 || X >= w || Y >= h) continue; if (!land[Y * w + X]) return r; } } return best; };
+          if (near(pts[0]) < near(pts[pts.length - 1])) pts.reverse();
+          let L = 0; for (let k = 1; k < pts.length; k++) L += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+          items.push({ group: 'line', kind: 'river', pts, len: L, on: true, conf: 0.7 }); } } }
+    items.forEach((it, k) => (it.id = 'd' + k));
+    let landPx = 0; for (let i = 0; i < N; i++) landPx += land[i];
+    // 8. settlements: small round badges with a dark rim and an emblem inside
+    { const lm = boxMean(Lraw, w, h, Math.max(4, Math.round(U / 60))); const dk = new Uint8Array(N); for (let i = 0; i < N; i++) dk[i] = Lraw[i] < lm[i] - 16 || Lraw[i] < 40 ? 1 : 0;
+      const cc = label(dk, w, h, true); const n = cc.n, x0 = new Int32Array(n).fill(1e9), y0 = new Int32Array(n).fill(1e9), x1 = new Int32Array(n).fill(-1), y1 = new Int32Array(n).fill(-1);
+      for (let i = 0; i < N; i++) { const l = cc.lab[i]; if (l < 0) continue; const x = i % w, y = (i / w) | 0; if (x < x0[l]) x0[l] = x; if (x > x1[l]) x1[l] = x; if (y < y0[l]) y0[l] = y; if (y > y1[l]) y1[l] = y; }
+      const lo = U * 0.007, hi = U * 0.045; const found = [];
+      for (let l = 0; l < n; l++) { const bw = x1[l] - x0[l] + 1, bh = y1[l] - y0[l] + 1; if (bw < lo || bh < lo || bw > hi || bh > hi || Math.abs(bw - bh) > Math.max(bw, bh) * 0.3) continue;
+        const cx = (x0[l] + x1[l]) / 2, cy = (y0[l] + y1[l]) / 2, R = (bw + bh) / 4; const bins = new Uint8Array(24); let rim = 0, tot = 0, inner = 0, innerN = 0;
+        for (let y = y0[l]; y <= y1[l]; y++) for (let x = x0[l]; x <= x1[l]; x++) { const i = y * w + x, d = Math.hypot(x - cx, y - cy);
+          if (d < R * 0.55) { innerN++; if (dk[i]) inner++; }
+          if (cc.lab[i] !== l) continue; tot++; if (d > R * 0.72 && d < R * 1.15) { rim++; bins[Math.floor(((Math.atan2(y - cy, x - cx) + Math.PI) / (2 * Math.PI)) * 24) % 24] = 1; } }
+        let cov = 0; for (const v of bins) cov += v; const lnd = land[Math.round(cy) * w + Math.round(cx)] || land[Math.round(cy) * w + Math.round(Math.min(w - 1, cx + R * 1.5))] || land[Math.round(cy) * w + Math.round(Math.max(0, cx - R * 1.5))];
+        if ((cov >= 19 && rim > tot * 0.3 || cov >= 16 && rim > tot * 0.5 && inner > innerN * 0.15) && innerN && inner / innerN > 0.06 && inner / innerN < 0.85 && lnd) found.push({ cx, cy, R }); }
+      // ...or a pale disc standing out from a dark painted ground
+      { const br = new Uint8Array(N); for (let i = 0; i < N; i++) br[i] = Lraw[i] > lm[i] + 12 && Lraw[i] > 62 ? 1 : 0; const cb = label(br, w, h, false); const m = cb.n, a0 = new Int32Array(m).fill(1e9), b0 = new Int32Array(m).fill(1e9), a1 = new Int32Array(m).fill(-1), b1 = new Int32Array(m).fill(-1), cn = new Int32Array(m);
+        for (let i = 0; i < N; i++) { const l = cb.lab[i]; if (l < 0) continue; cn[l]++; const x = i % w, y = (i / w) | 0; if (x < a0[l]) a0[l] = x; if (x > a1[l]) a1[l] = x; if (y < b0[l]) b0[l] = y; if (y > b1[l]) b1[l] = y; }
+        for (let l = 0; l < m; l++) { const bw = a1[l] - a0[l] + 1, bh = b1[l] - b0[l] + 1; if (bw < lo || bh < lo || bw > hi || bh > hi || Math.abs(bw - bh) > Math.max(bw, bh) * 0.25) continue; const fill = cn[l] / (bw * bh); if (fill < 0.4 || fill > 0.76) continue;
+          const cx = (a0[l] + a1[l]) / 2, cy = (b0[l] + b1[l]) / 2, R = (bw + bh) / 4; const bins = new Uint8Array(24); let out = 0;
+          for (let y = b0[l]; y <= b1[l]; y++) for (let x = a0[l]; x <= a1[l]; x++) { const i = y * w + x; if (cb.lab[i] !== l) continue; const d = Math.hypot(x - cx, y - cy); if (d > R * 1.12) out++; if (d > R * 0.6) bins[Math.floor(((Math.atan2(y - cy, x - cx) + Math.PI) / (2 * Math.PI)) * 24) % 24] = 1; }
+          let cov = 0; for (const v of bins) cov += v; if (cov >= 21 && out < cn[l] * 0.06 && !found.some((f) => Math.hypot(f.cx - cx, f.cy - cy) < R)) found.push({ cx, cy, R: R * 1.08 }); } }
+      if (found.length) { const rs2 = found.map((f) => f.R).sort((a, b) => a - b); const rm = rs2[rs2.length >> 1];
+        for (const f of found) { if (items.some((it) => it.group === 'place' && Math.hypot(it.x - f.cx, it.y - f.cy) < f.R * 2)) continue; items.push({ group: 'place', type: f.R > rm * 1.25 ? 'city' : f.R < rm * 0.8 ? 'village' : 'town', x: f.cx, y: f.cy, size: f.R * 2, on: true, shape: 'badge', conf: 0.75 }); } } }
+    return { kind: 'map', w, h, crop: { x: crop.x / f0, y: crop.y / f0, w: crop.w / f0, h: crop.h / f0 }, srcW: iw, srcH: ih, land, items, ink: dark, gaps: 0, stroke: 2, landFrac: landPx / N, unread: 0, ms: Math.round(performance.now() - t0), style: pal.id, masks: null, debug: opts.debug ? { reg, C, seed, seaLike, texT, distinct } : null };
   }
   SD._internal = { dist, label, thin, skeletonPaths, simplify };
   // ink of a box drawn on a result (for names added later, e.g. by Claude)
