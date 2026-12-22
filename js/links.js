@@ -443,7 +443,7 @@
 
   // ---------------------------------------------------------------- the travel network
   // Nodes are settlements and road junctions. Any road, trail or river that reaches a settlement counts, linked by the tool or drawn by hand.
-  let nCache = null;
+  let nCache = null; Links.forget = () => { nCache = null; }; // the next look at the network works it out afresh
   Links.Heap = Heap;
   Links.network = (w) => {
     let sig = roadSig(w); for (const l of w.lines) if (l.kind === 'river') for (const p of l.points) sig = (sig * 1.0000117 + p[0] * 3.1 + p[1] * 7.7) % 1e9; sig += ':' + w.lines.map((l) => (l.style || '') + (l.link ? l.link.ja + l.link.jb : '') + (l.cross ? Object.values(l.cross).map((c) => c.mode).join('') : '')).join('') + (w.settings.milesPerCell || 5) + w.settlements.map((s) => (s.noThrough ? 1 : 0)).join('') + w.lines.map((l) => (l.barred ? 1 : 0) + (+l.toll || 0) + (l.kind === 'river' ? [l.width, l.taper, l.water && l.water.type, l.water && l.water.depth].join('/') : '')).join() + w.markers.map((m) => (m.type === 'bridge' || m.type === 'ford' ? [m.type, m.x, m.y, m.style, m.clear, m.draw, m.shut, m.barred].join() : '')).join(''); const Sea = MA.SeaRoutes, mouths = []; if (Sea) sig += Sea.sig(w); const SE = MA.Seasons; if (SE) sig += SE.travelSig(w);

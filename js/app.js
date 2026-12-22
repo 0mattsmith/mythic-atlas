@@ -130,8 +130,9 @@
     requestRender(rect) { if (rect && (!this.sceneDirty || this._dirtyRect)) { const d = this._dirtyRect; this._dirtyRect = d ? [Math.min(d[0], rect[0]), Math.min(d[1], rect[1]), Math.max(d[2], rect[2]), Math.max(d[3], rect[3])] : rect.slice(); } else this._dirtyRect = null; this.sceneDirty = true; this.needsRender = true; },
     requestOverlay() { this.needsRender = true; },
     loop() {
-      const frame = (now) => {
-        if (this.anims.length) { this.anims = this.anims.filter((a) => a.step(now)); this.needsRender = true; this._zoomT = now; }
+      const run = this._loopRun = (this._loopRun || 0) + 1; // calling this again replaces the old loop
+      const frame = (now) => { if (run !== this._loopRun) return; this._frameT = performance.now();
+        if (this.anims.length) { this.anims = this.anims.filter((a) => { try { return a.step(now); } catch (e) { console.error(e); return false; } }); this.needsRender = true; this._zoomT = now; }
         const ed = this.ed;
         if (ed) { const cam = ed.view.cam, L = this._drawn;
           const camMoved = !L || L.ed !== ed || L.x !== cam.x || L.y !== cam.y || L.z !== cam.z;
