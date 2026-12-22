@@ -28,8 +28,9 @@
     applyDefaults();
     fillBox.onchange = () => { st.fill = fillBox.checked; applyDefaults(); };
     if (typeSel) typeSel.onchange = () => { st.type = typeSel.value; drawSizes(); applyDefaults(); };
+    const extra = cfg.extra ? cfg.extra(st) : null; if (extra) body.appendChild(extra.el); // more settings from another file
     if (cfg.note) body.appendChild(h('div', { class: 'ts-note' }, cfg.note));
-    return MA.dom.modal({ title: cfg.title, body, buttons: [{ label: 'Cancel', value: null }, { label: cfg.okLabel || 'Build', primary: true, value: () => { const o = { type: st.type, size: st.size, fill: st.fill }; if (groundSel) o.ground = groundSel.value; for (const [k, b] of Object.entries(boxes)) o[k] = b.checked; return o; } }] });
+    return MA.dom.modal({ title: cfg.title, body, buttons: [{ label: 'Cancel', value: null }, { label: cfg.okLabel || 'Build', primary: true, value: () => { const o = { type: st.type, size: st.size, fill: st.fill }; if (groundSel) o.ground = groundSel.value; for (const [k, b] of Object.entries(boxes)) o[k] = b.checked; if (extra) Object.assign(o, extra.read()); return o; } }] });
   }
 
   const TOWN_FEATURES = [['roads', 'Roads'], ['market', 'Market & stalls'], ['tavern', 'Tavern / inn'], ['temple', 'Temple / shrine'], ['river', 'River'], ['coast', 'Sea & harbour coast'], ['walls', 'Walls / palisade'], ['farms', 'Farms'], ['trees', 'Trees & woodland'], ['districts', 'Named districts']];
@@ -79,7 +80,7 @@
         grounds: MA.TownGround.LIST, groundLabel: 'Ground texture', ground: (() => { const w = MA.app && MA.app.world; const t = rebuild && w && stl.townId && w.towns[stl.townId]; return (t && t.terrain) || (stl.type === 'canal_city' ? 'paved' : 'world'); })(),
         features: WCX ? [['world', 'Follow the world map (sea, rivers, roads, land)']].concat(TOWN_FEATURES) : TOWN_FEATURES,
         defaults: (t) => { const d = townDefaults(t); if (WCX) { d.world = true; d.coast = WCX.hasWater; d.river = WCX.rivers.length > 0; } return d; },
-        emptyDefaults: () => (WCX ? { world: true, coast: WCX.hasWater, river: WCX.rivers.length > 0 } : {}), okLabel: rebuild ? 'Rebuild town' : 'Build town',
+        emptyDefaults: () => (WCX ? { world: true, coast: WCX.hasWater, river: WCX.rivers.length > 0 } : {}), okLabel: rebuild ? 'Rebuild town' : 'Build town', extra: MA.TownCrossings ? () => MA.TownCrossings.setupFields(stl, rebuild) : null,
         note: (WCX && WCX.describe() ? WCX.describe() + ' ' : '') + 'Everything stays editable: add, move or delete any building afterwards.',
       });
     },
