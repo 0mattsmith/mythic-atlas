@@ -66,7 +66,7 @@
   const newFolk = () => ({ n: 0, who: {}, done: {} });
   const add = (folk, p) => { p.id = 'p' + (++folk.n); folk.who[p.id] = p; return p; };
   const person = (folk, r, { name, type, role, people, like, home, work = '', at, age = 'adult' }) => {
-    const p = { name, type, role, home, work, at: at || home, age }; if (like && peopleOf(like) === people) { p.species = like.species; p.subrace = like.subrace; } else C.setPeople(p, people, r); return add(folk, p);
+    const p = { name, type, role, home, work, at: at || home, age }; if (like && like.species && peopleOf(like) === people) { p.species = like.species; p.subrace = like.subrace; } else C.setPeople(p, people, r); return add(folk, p);
   };
   let owners = []; // names of building owners in the town that is being settled
   const newName = (folk, r, people, form, family) => { const used = new Set(all(folk).map((p) => p.name).concat(owners)), near = new Set([...used].filter((n) => surname(n) === family).map((n) => n.split(' ')[0])); let name = ''; for (let i = 0; i < 12; i++) { const [first, last] = C.name(r, people, form).split(' '); name = first + ' ' + (family || last); if (!used.has(name) && !near.has(first)) break; } return name; };
@@ -123,18 +123,16 @@
     // ...go home to a family nearby. In a new town the home takes their family name
     const free = lived.filter((b) => HOMES.includes(b.type) && b.type !== 'windmill' && !b.interior && b.owner);
     for (const [b, p] of seek) {
-      const people = peopleOf(p), form = formOf(p); const fit = free.filter((q) => isNew || (C.ofName(q.owner).people === people && C.ofName(q.owner).form !== form)); if (!fit.length || (isNew && free.length < 2)) { if (!p.at) delete folk.who[p.id]; continue; }
+      const people = b.interior ? C.ofName(p.name).people : peopleOf(p), form = formOf(p); const fit = free.filter((q) => isNew || (C.ofName(q.owner).people === people && C.ofName(q.owner).form !== form)); if (!fit.length || (isNew && free.length < 2)) { if (!p.at) delete folk.who[p.id]; continue; }
       const home = fit.sort((a, c) => far(a, b) - far(c, b))[0]; free.splice(free.indexOf(home), 1); p.home = home.id; if (!p.at) p.at = home.id; partners.set(home, p);
       if (isNew) rename(home, newName(folk, rngOf(home, 'n'), people, form < 0 ? 0 : 1 - form, surname(p.name)));
     }
     // the homes
     for (const b of lived) {
       const r = rngOf(b, 'h'); if (heads.has(b)) { if (!b.interior) household(x, b, heads.get(b), null, r); continue; } if (!HOMES.includes(b.type)) continue; const mill = b.type === 'windmill';
-      const lone = b.interior && tokens(b).filter((q) => !q.o.leaderId && !N.isMonster(q.o.type)); if (lone && (lone.length !== 1 || lone[0].o.role !== 'Resident' || !R.isUntouched(lone[0].o, b))) { lone.forEach((q) => { if (!q.o.person) adopt(folk, q.o, b); }); continue; }
-      const old = lone && lone[0].o, name = old ? old.name : b.owner, partner = partners.get(b), people = old && old.species && old.species !== 'none' ? LR.keyOf(old.species, old.subrace) : partner ? peopleOf(partner) : C.ofName(name).people;
-      const job = mill ? { type: 'farmer', role: 'Miller', work: b.id } : trade4(x, b, people, C.ofName(name).form, r, []); if (!job) continue; hire(x, job.work);
-      const head = person(folk, r, Object.assign({ name, people, like: old || partner, home: b.id }, job)); const before = folk.n; household(x, b, head, partner, r);
-      if (old) { Object.assign(old, { type: head.type, role: head.role, color: N.color(head.type), person: head.id }); R.stamp(old); all(folk).filter((p) => +p.id.slice(1) > before && p.at === b.id).forEach((p) => putIn(b.interior, lone[0].fl, p)); }
+      if (b.interior) { for (const q of tokens(b)) if (!q.o.leaderId && !q.o.person && !N.isMonster(q.o.type)) adopt(folk, q.o, b); continue; } // people the user has already met stay as they are: see folk-match.js
+      const partner = partners.get(b), name = b.owner, people = partner && isNew ? peopleOf(partner) : C.ofName(name).people; const job = mill ? { type: 'farmer', role: 'Miller', work: b.id } : trade4(x, b, people, C.ofName(name).form, r, []); if (!job) continue; hire(x, job.work);
+      household(x, b, person(folk, r, Object.assign({ name, people, like: partner, home: b.id }, job)), partner, r);
     }
     // an apprentice for the smith, a servant for the big houses
     for (const b of lived) {
@@ -152,6 +150,13 @@
     for (const p of all(folk)) delete p.grown; owners = [];
     return true;
   };
+  // Someone who lives alone in a home that is already open gets a trade and a family. false when the rules leave nobody
+  F.giveFamily = (t, s, { o, fl, b }) => {
+    const folk = t.folk, x = { folk, s, all: buildings(t), crew: {} }, r = U.rng(U.hashStr(b.id + 'h')), was = folk.who[o.person], who = C.ofName(o.name); for (const p of all(folk)) hire(x, p.work);
+    const job = b.type === 'windmill' ? { type: 'farmer', role: 'Miller', work: b.id } : trade4(x, b, who.people, who.form, r, []); if (!job) return false; if (was) delete folk.who[was.id];
+    const head = person(folk, r, Object.assign({ name: o.name, people: who.people, like: o, home: b.id }, job)), before = folk.n; household(x, b, head, null, r); for (const p of all(folk)) delete p.grown;
+    F.dress(o, head); o.role = head.role; R.stamp(o); for (const p of all(folk)) if (+p.id.slice(1) > before && p.at === b.id) putIn(b.interior, fl, p); return true;
+  };
   // a character who is already in a room joins the register as they are
   const adopt = (folk, o, b) => { const p = add(folk, { home: b.id, work: '', at: b.id, age: o.type === 'baby-face' ? 'child' : 'adult' }); o.person = p.id; copyBack(p, o); return p; };
   const copyBack = (p, o) => { p.name = o.name; p.type = o.type; p.role = o.role; p.species = o.species; p.subrace = o.subrace; };
@@ -164,7 +169,7 @@
   };
   const clearSpot = (it, fl) => { let best = [it.W / 2, it.H / 2], top = -1; for (let y = 3; y <= it.H - 3.5; y++) for (let x = 3; x <= it.W - 3; x++) { let d = 9; for (const o of fl.objects) if (o.type !== 'rug') d = Math.min(d, Math.hypot(Math.max(0, Math.abs(o.x - x) - o.w / 2), Math.max(0, Math.abs(o.y - y) - o.h / 2))); const v = Math.min(d, 2.4) * 10 - Math.hypot(x - it.W / 2, y - it.H * 0.6) * 0.3; if (v > top) { top = v; best = [x, y]; } } return best; };
   const putIn = (it, fl, p) => { const [x, y] = clearSpot(it, fl), o = F.token(p, x, y); fl.objects.push(o); return o; };
-  F.putIn = putIn;
+  F.putIn = putIn; F.whereIs = whereIs; F.kinOf = kinOf; F.newName = newName; F.peopleOf = peopleOf; F.tokens = tokens; F.HOMES = HOMES;
   // For Interior.create: the people of a building. { here: who can be met there, sleep: how many live there }
   F.forRoom = (b, owner, s) => {
     const at = townOf(b); let folk; if (at) { F.settle(at.t, at.s); folk = at.t.folk; if (!folk.done[b.id]) { const real = at.t.objects.find((q) => q.id === b.id), was = real.owner; real.owner = owner; F.settle(at.t, at.s); real.owner = was; folk = at.t.folk; } }
@@ -270,8 +275,8 @@
   const wrap = (o, k, f) => { const base = o[k]; o[k] = function (...args) { return f.call(this, base, ...args); }; };
   // undo covers the register too
   for (const P of [MA.TownEditor.prototype, MA.InteriorEditor.prototype]) {
-    wrap(P, 'snap', function (base) { const s = base.call(this); return s.slice(0, -1) + ',"folk":' + JSON.stringify((this.town || {}).folk || null) + '}'; });
-    wrap(P, 'restore', function (base, s) { const v = JSON.parse(s); if (v.folk) this.town.folk = v.folk; else delete this.town.folk; delete v.folk; return base.call(this, JSON.stringify(v)); });
+    wrap(P, 'snap', function (base) { const s = base.call(this); return s.slice(0, -1) + ',"folk":' + JSON.stringify((this.town || {}).folk || null) + ',"folkMatch":' + JSON.stringify((this.town || {}).folkMatch || null) + '}'; });
+    wrap(P, 'restore', function (base, s) { const v = JSON.parse(s); if (v.folk) this.town.folk = v.folk; else delete this.town.folk; if (v.folkMatch) this.town.folkMatch = v.folkMatch; else delete this.town.folkMatch; delete v.folk; delete v.folkMatch; return base.call(this, JSON.stringify(v)); });
   }
   const boot = () => {
     const a = MA.app;

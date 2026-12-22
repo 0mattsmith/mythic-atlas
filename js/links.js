@@ -254,6 +254,14 @@
       for (let i = 1; i <= n; i++) { const t = i / (n + 1), t2 = t * t, t3 = t2 * t, h1 = t3 - 2 * t2 + t, h2 = 3 * t2 - 2 * t3, h3 = t3 - t2; out.push([tail[0] + ux * h1 + dx * h2 + vx * h3, tail[1] + uy * h1 + dy * h2 + vy * h3]); } out.push(best.q.slice(0, 2)); }
     const done = out.map((p) => round(p)); return first ? done.reverse() : done;
   };
+  // Moves one end of a course by v and keeps its shape: the stretch from that end goes along whole, and only the last part before
+  // the other end stretches (or closes up) so that the other end stays where it is
+  const carry = Links.carry = (points, first, v, w) => {
+    const P = first ? points.slice().reverse() : points.slice(), cum = cumLen(P), T1 = cum[cum.length - 1], far = Math.hypot(v[0], v[1]); if (T1 < 1e-6) return points;
+    const c = D.smoothPts(P), cc = cumLen(c), k0 = cc[cc.length - 1] / T1, a = P[0], b = P[P.length - 1]; const ahead = (v[0] * (a[0] - b[0]) + v[1] * (a[1] - b[1])) / (Math.hypot(a[0] - b[0], a[1] - b[1]) || 1); if (ahead > T1 * 0.6) return reachTo(points, first, [[b[0] + v[0], b[1] + v[1]]]); // nearly on top of the other end: there is no room left to keep the shape
+    const R = Math.min(T1, Math.max(4, far * 2)), all = P.map((p, i) => [cum[i], p]); for (let i = 1; i <= 6; i++) { const s = R * i / 6; if (s < T1 - 0.2 && !cum.some((q) => Math.abs(q - s) < R / 14)) all.push([s, at(c, cc, s * k0).slice(0, 2)]); } all.sort((p, q) => p[0] - q[0]);
+    const out = all.map(([s, p]) => { const t = U.clamp(s / R, 0, 1), k = t * t * (3 - 2 * t); return round([U.clamp(p[0] + v[0] * k, 0, w.W), U.clamp(p[1] + v[1] * k, 0, w.H)]); }); return first ? out.reverse() : out;
+  };
   // which way a course is going at a point, steadied over a short stretch
   function heading(c, cum, s) { const a = at(c, cum, Math.max(0, s - 0.9)), b = at(c, cum, s); return Math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-4 ? Math.atan2(b[1] - a[1], b[0] - a[0]) : b[2]; }
   // Remembers everything tied to these settlements before they are moved: links, plain roads that end there, and the roads and
@@ -270,11 +278,13 @@
   // Puts everything that was held where it belongs now that the settlements are somewhere else. Always works from what was
   // remembered, so it can run on every step of a drag. Links still following their settings find a new route
   // quick: in the middle of a drag that is getting slow, no route is planned: the old one is only taken to the new place
-  Links.follow = (w, h, quick) => {
+  // keep: roads and rivers keep the shape they had and are not planned again (Shift while dragging)
+  Links.follow = (w, h, quick, keep) => {
     const pull = (ln, first, v) => { const p = first ? ln.points[0] : ln.points[ln.points.length - 1]; ln.points = reachTo(ln.points, first, [[p[0] + v[0], p[1] + v[1]]]); };
     for (const [ln, o] of h.held) { ln.points = o.points; if (o.link) ln.link = JSON.parse(o.link); for (const q of o.marks) { q.m.x = q.x; q.m.y = q.y; } }
-    for (const [ln, o] of h.held) { if (!o.ends.length) continue; const L = ln.link; if (L && !quick && !Links.isManual(ln)) { Links.retrace(w, ln); continue; }
-      for (const e of o.ends) { const s = stlById(w, e.id), p = h.was.get(e.id); if (!s) continue; const v = [s.x - p[0], s.y - p[1]]; if (v[0] || v[1]) pull(ln, e.first, v); } if (L && !quick) { L.at = frameSig(w, L); Links.extras(w, ln); } }
+    for (const [ln, o] of h.held) { if (!o.ends.length) continue; const L = ln.link; if (L && !quick && !keep && !Links.isManual(ln)) { Links.retrace(w, ln); continue; }
+      const both = keep && o.ends.length === 2; // the whole line goes along
+      for (const e of o.ends) { const s = stlById(w, e.id), p = h.was.get(e.id); if (!s) continue; const v = [s.x - p[0], s.y - p[1]]; if (!v[0] && !v[1]) continue; if (both) { ln.points = ln.points.map((q) => round([q[0] + v[0], q[1] + v[1]])); break; } if (keep) ln.points = carry(ln.points, e.first, v, w); else pull(ln, e.first, v); } if (L && !quick) { L.at = frameSig(w, L); Links.extras(w, ln); } }
     channels(w, h.ids);
   };
 
@@ -417,6 +427,7 @@
   // ---------------------------------------------------------------- the travel network
   // Nodes are settlements and road junctions. Any road, trail or river that reaches a settlement counts, linked by the tool or drawn by hand.
   let nCache = null;
+  Links.Heap = Heap;
   Links.network = (w) => {
     let sig = roadSig(w); for (const l of w.lines) if (l.kind === 'river') for (const p of l.points) sig = (sig * 1.0000117 + p[0] * 3.1 + p[1] * 7.7) % 1e9; sig += ':' + w.lines.map((l) => (l.style || '') + (l.link ? l.link.ja + l.link.jb : '') + (l.cross ? Object.values(l.cross).map((c) => c.mode).join('') : '')).join('') + (w.settings.milesPerCell || 5) + w.settlements.map((s) => (s.noThrough ? 1 : 0)).join('') + w.lines.map((l) => (l.barred ? 1 : 0) + (+l.toll || 0) + (l.kind === 'river' ? [l.width, l.taper, l.water && l.water.type, l.water && l.water.depth].join('/') : '')).join() + w.markers.map((m) => (m.type === 'bridge' || m.type === 'ford' ? [m.type, m.x, m.y, m.style, m.clear, m.draw, m.shut, m.barred].join() : '')).join(''); const Sea = MA.SeaRoutes, mouths = []; if (Sea) sig += Sea.sig(w);
     if (nCache && nCache.w === w && nCache.sig === sig) return nCache.net;
@@ -481,7 +492,7 @@
     while (heap.p.length) { const k = heap.pop(); if (done.has(k)) continue; done.add(k); if (k !== 's:' + s.id && k.startsWith('s:')) { const t = stlById(w, k.slice(2)); if (t && t.noThrough) continue; }
       const viaGate = prev.has(k) && k.startsWith('s:') && prev.get(k).e.gate;
       for (const e of net.nodes.get(k) || []) { if (e.mode !== mode || (viaGate && e.gate) || (e.fits != null && e.fits < need) || (e.sea && !need)) continue; const v = dist.get(k) + e.days; if (v < (dist.has(e.to) ? dist.get(e.to) : Infinity)) { dist.set(e.to, v); prev.set(e.to, { from: k, e }); heap.push(v, e.to); } } }
-    const out = new Map(); for (const [k, days] of dist) { if (!k.startsWith('s:') || k === 's:' + s.id) continue; const legs = [], via = []; let miles = 0, fits = 2; const tolls = new Map(); for (let q = k; prev.has(q); q = prev.get(q).from) { const p = prev.get(q); if (p.e.sea) legs.push(p.e); if (p.e.ln) { legs.push(p.e); if (p.e.fits != null) fits = Math.min(fits, p.e.fits); if (+p.e.ln.toll) tolls.set(p.e.ln.id, +p.e.ln.toll); } miles += p.e.miles; if (p.from.startsWith('s:') && p.from !== 's:' + s.id) via.push(p.from.slice(2)); } const way = legs.reverse(), t = way.some((e) => e.sea) ? MA.SeaRoutes.tidy(way) : null; out.set(k.slice(2), { days: t ? days + t.days : days, miles: t ? miles + t.miles : miles, sea: !!t, legs: t ? t.legs : way, via: via.reverse(), mode, fits, toll: [...tolls.values()].reduce((a, b) => a + b, 0) }); }
+    const out = new Map(); for (const [k, days] of dist) { if (!k.startsWith('s:') || k === 's:' + s.id) continue; const legs = [], via = [], path = []; let miles = 0, fits = 2; const tolls = new Map(); for (let q = k; prev.has(q); q = prev.get(q).from) { const p = prev.get(q); path.push({ from: p.from, to: q, e: p.e }); if (p.e.sea) legs.push(p.e); if (p.e.ln) { legs.push(p.e); if (p.e.fits != null) fits = Math.min(fits, p.e.fits); if (+p.e.ln.toll) tolls.set(p.e.ln.id, +p.e.ln.toll); } miles += p.e.miles; if (p.from.startsWith('s:') && p.from !== 's:' + s.id) via.push(p.from.slice(2)); } const way = legs.reverse(), t = way.some((e) => e.sea) ? MA.SeaRoutes.tidy(way) : null; out.set(k.slice(2), { days: t ? days + t.days : days, miles: t ? miles + t.miles : miles, sea: !!t, legs: t ? t.legs : way, path: path.reverse(), via: via.reverse(), mode, fits, toll: [...tolls.values()].reduce((a, b) => a + b, 0) }); }
     return out;
   };
   Links.speedFactor = (ln) => (ln.style && TYPES[ln.style] ? TYPES[ln.style].speed / 24 : ln.kind === 'trail' ? 0.9 : 1); // for marching armies

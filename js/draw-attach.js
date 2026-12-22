@@ -4,6 +4,8 @@
    inside it, or on the middle of the river it joins, so js/water-places.js sees the two as joined. The course stays as drawn.
    Roads and trails do the same with settlements and other roads, and are drawn in the surface chosen in the panel on the right, so they
    are the same kind of road as the ones made by linking. Alt turns attaching off while drawing.
+   A road or river that is already there attaches the same way when one of its ends is dragged onto a settlement, and hovering over one
+   lights up what it is connected to.
    Also keeps the left toolbar honest about which of the water tools is in use. Loads after the other water files. */
 'use strict';
 (function (MA) {
@@ -55,6 +57,33 @@
   });
   wrap(WE, 'setTool', function (base, t) { this._attachTo = null; return base(t); });
 
+  // ---------------------------------------------------------------- dragging an end of a line that is already on the map
+  const endDrag = (ed) => { const d = ed.drag, ln = d && d.kind === 'vertex' && d.cp && !d.rp && d.obj; return ln && ed.world.lines.includes(ln) && ln.kind !== 'border' && !ln.closed && !ln.channelOf && (d.vi === 0 || d.vi === ln.points.length - 1) ? d : null; };
+  const endName = (ln, vi) => { const p = ln.points[vi ? ln.points.length - 1 : 0]; return ln.link ? ['a', 'b'].find((k) => Links.endPoint(ln, k) === p) || (vi ? 'b' : 'a') : vi ? 'b' : 'a'; };
+  const setEnd = (ln, vi, x, y) => { const P = ln.points.slice(); P[vi] = [x, y]; ln.points = P; };
+  wrap(WE, 'pointerMove', function (base, e, ...a) {
+    const r = base(e, ...a), d = endDrag(this); if (!d) return r; const [wx, wy] = this.cursor || a, ln = d.obj; let t = e && e.altKey ? null : D.at(this, wx, wy, ln.kind === 'river' ? 'river' : 'road'); if (t && t.ln) t = null; /* joining another line is worked out in links-ui.js and water-places.js */
+    if (t && t.s && ln.link && ln.link[endName(ln, d.vi) === 'a' ? 'b' : 'a'] === t.s.id) t = null; d.onto = t; if (t && t.s) { setEnd(ln, d.vi, t.x, t.y); this.app.requestRender(); } this._attachTo = t; this.app.requestOverlay(); return r;
+  });
+  wrap(WE, 'pointerUp', function (base, ...a) {
+    const d = endDrag(this), t = d && d.onto, s = t && t.s, ln = d && d.obj, w = this.world; if (d) this._attachTo = null; if (s) setEnd(ln, d.vi, s.x, s.y); const r = base(...a); if (!s) return r;
+    try { const e = endName(ln, d.vi), L = ln.link; if (L && L[e] === s.id) return r; if (L && L[e]) Links.detach(w, ln, e); if (!Links.attach(w, ln, e, s)) return r; const town = Links.townOf(w, s); if (town) { for (const k of ['removedWorldRoads', 'removedWorldRivers']) town[k] = (town[k] || []).filter((q) => q !== ln.id); Links.syncTown(w, s, town); }
+      this.app.changed(); this.select({ type: 'line', id: ln.id }); this.app.requestRender(); MA.dom.toast(`Linked to ${s.name}.`); } catch (err) { console.error(err); } return r;
+  });
+
+  // ---------------------------------------------------------------- what a road or river is connected to
+  // { towns, lines }: the settlements it is linked to or runs through, and the roads or rivers it meets
+  D.connected = (w, ln) => {
+    const L = ln.link, P = Links.curve(ln), cum = cumLen(P), lines = new Set(); const towns = w.settlements.filter((s) => (L && (L.a === s.id || L.b === s.id)) || nearestOn(P, cum, s.x, s.y).d < 1);
+    for (const j of Links.joints.find(w)) if (j.ln === ln) lines.add(j.to); else if (j.to === ln) lines.add(j.ln); if (Links.isRoad(ln)) for (const c of Links.crossings(w)) { if (c.a !== ln && c.b !== ln) continue; const k = Links.getCross(c.a, c.b); if (!k || k.mode === 'join') lines.add(c.a === ln ? c.b : c.a); } return { towns, lines: [...lines] }; };
+  let conn = null; const connOf = (ed, ln) => { const v = MA.app._miniVersion; if (!conn || conn.ln !== ln || conn.pts !== ln.points || conn.v !== v) conn = Object.assign({ ln, pts: ln.points, v }, D.connected(ed.world, ln)); return conn; };
+  const trace = (ctx, ln, z, color, extra) => { const P = Links.curve(ln); ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.strokeStyle = color; ctx.lineWidth = Math.max(4 / z, ln.kind === 'river' ? W.riverWidth(ln) : Links.widthOf(ln)) + extra / z; ctx.stroke(); };
+  wrap(WE, 'renderOverlay', function (base, ctx) {
+    base(ctx); const hv = this.hover; if (!hv || hv.type !== 'line' || this.tool !== 'select' || this.drag) return; const ln = this.getSel(hv); if (!ln || ln.kind === 'border' || !ln.points || ln.points.length < 2) return; const z = this.view.cam.z;
+    try { const c = connOf(this, ln); ctx.save(); this.view.apply(ctx); ctx.lineJoin = ctx.lineCap = 'round'; for (const o of c.lines) if (this.lineVisible(o)) trace(ctx, o, z, 'rgba(206,92,24,0.65)', 3); trace(ctx, ln, z, 'rgba(212,160,23,0.6)', 3);
+      if (this.layers.settlements) for (const s of c.towns) if (!s.hidden || MA.app.dmMode) { ctx.beginPath(); ctx.arc(s.x, s.y, this.stlSize(s) / z * 0.68, 0, 7); ctx.strokeStyle = 'rgba(212,160,23,0.95)'; ctx.lineWidth = 3 / z; ctx.stroke(); } ctx.restore(); } catch (e) { console.error(e); }
+  });
+
   // ---------------------------------------------------------------- what lights up
   let edge = null; const outline = (w, b) => { const key = b.id + '|' + W.of(w).ver; if (!edge || edge.w !== w || edge.key !== key) edge = { w, key, path: W.outline(w, b) }; return edge.path; };
   const light = (ctx, ed, t, z) => {
@@ -62,7 +91,7 @@
     if (t.body && t.body.type !== 'sea') { const p = outline(ed.world, t.body); if (p) { ctx.fillStyle = 'rgba(212,160,23,0.14)'; ctx.fill(p, 'evenodd'); ctx.stroke(p); } } else if (t.ln) { const P = Links.curve(t.ln); ctx.save(); ctx.globalAlpha = 0.45; ctx.lineWidth = Math.max(7 / z, (t.ln.kind === 'river' ? W.riverWidth(t.ln) : Links.widthOf(t.ln)) + 3 / z); ctx.beginPath(); P.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke(); ctx.restore(); }
     ctx.beginPath(); ctx.arc(t.x, t.y, 5 / z, 0, 7); ctx.fillStyle = '#d4a017'; ctx.fill(); ctx.lineWidth = 1.5 / z; ctx.strokeStyle = '#fff8e1'; ctx.stroke(); };
   wrap(WE, 'renderOverlay', function (base, ctx) {
-    base(ctx); const d = this.lineDraft, t = lineKind(this) && this._attachTo, f = d && d.from; if (!t && !f) return; const z = this.view.cam.z;
-    try { ctx.save(); this.view.apply(ctx); if (f) light(ctx, this, f, z); if (t) { light(ctx, this, t, z); const c = this.cursor || [t.x, t.y], text = (d ? (t.ln ? 'Join ' : 'End at ') : 'Start at ') + t.name; ctx.font = `${14 / z}px "IM Fell English", serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; const x = c[0] + 16 / z, y = c[1] - 18 / z, tw = ctx.measureText(text).width; ctx.fillStyle = 'rgba(43,29,14,0.88)'; ctx.fillRect(x - 7 / z, y - 11 / z, tw + 14 / z, 22 / z); ctx.fillStyle = '#fff8e1'; ctx.fillText(text, x, y); } ctx.restore(); } catch (e) { console.error(e); }
+    base(ctx); const d = this.lineDraft, pull = !!endDrag(this), t = (lineKind(this) || pull) && this._attachTo, f = d && d.from; if (!t && !f) return; const z = this.view.cam.z;
+    try { ctx.save(); this.view.apply(ctx); if (f) light(ctx, this, f, z); if (t) { light(ctx, this, t, z); const c = this.cursor || [t.x, t.y], text = (pull ? (t.s ? 'Link to ' : 'End at ') : d ? (t.ln ? 'Join ' : 'End at ') : 'Start at ') + t.name; ctx.font = `${14 / z}px "IM Fell English", serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; const x = c[0] + 16 / z, y = c[1] - 18 / z, tw = ctx.measureText(text).width; ctx.fillStyle = 'rgba(43,29,14,0.88)'; ctx.fillRect(x - 7 / z, y - 11 / z, tw + 14 / z, 22 / z); ctx.fillStyle = '#fff8e1'; ctx.fillText(text, x, y); } ctx.restore(); } catch (e) { console.error(e); }
   });
 })(window.MA);

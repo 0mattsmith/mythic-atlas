@@ -24,13 +24,14 @@
   };
   // peoples who share names with others: a random one of these lists for the first name and for the family name
   const MIXED = { 'half-elf': [['human', 'elf'], ['human', 'elf']], 'orc:half-orc': [['human', 'orc:orc'], ['human']] };
+  C.names = NAMES; C.mixed = MIXED;
   const FIRST = {}, LAST = {}; for (const k in NAMES) { for (const n of NAMES[k][0]) FIRST[n] = [k, 0]; for (const n of NAMES[k][1]) FIRST[n] = [k, 1]; for (const n of NAMES[k][2]) LAST[n] = k; }
   C.name = (r, people, form) => {
     const mix = MIXED[people], a = NAMES[mix ? r.pick(mix[0]) : people] || NAMES.human, b = NAMES[mix ? r.pick(mix[1]) : people] || NAMES.human; return r.pick(a[form]) + ' ' + r.pick(b[2]);
   };
   // the people a name belongs to, and its form (0 masculine, 1 feminine, -1 either). Names the user made up count as human
   C.ofName = (name) => { const who = read(name); if (!LR.hasPeople(who.people)) { const near = { elf: 'half-elf', 'orc:orc': 'orc:half-orc' }[who.people]; who.people = near && LR.hasPeople(near) ? near : 'human'; } return who; };
-  const read = (name) => {
+  const read = C.readName = (name) => { // the same, whoever exists in this world
     const [a, ...rest] = String(name || '').trim().split(/\s+/), z = rest.pop(), f = FIRST[a], one = f && f[0], two = LAST[z]; const form = f ? f[1] : -1;
     if (one && two && one !== two) { const both = [one, two]; if (both.includes('human') && both.includes('elf')) return { people: 'half-elf', form }; if (both.includes('human') && both.includes('orc:orc')) return { people: 'orc:half-orc', form }; }
     const p = one && one !== 'human' ? one : two || one; return { people: !p || p === 'kenku' || p === 'triton' ? 'human' : p, form };
