@@ -13,8 +13,10 @@
 
   // ---------------------------------------------------------------- the shoreline
   const SH = new WeakMap(); const R0 = MA.WorldRenderer.prototype;
+  // rivers and their mouths are looked over once each time a shoreline is asked for, never for each point: plans and the 3D view test millions of points
+  let asking = false; const fresh = (world, s) => { if (!asking && W.mouths) { asking = true; try { s.mouths = W.mouths(world); } finally { asking = false; } } return s; };
   W.shoreOf = (world) => {
-    const key = world.W + 'x' + world.H + ':' + world.seed; const had = SH.get(world); if (had && had.key === key) return had.s; const w = world.W, hh = world.H;
+    const key = world.W + 'x' + world.H + ':' + world.seed; const had = SH.get(world); if (had && had.key === key) return fresh(world, had.s); const w = world.W, hh = world.H;
     const s = Object.create(R0); s.W = w; s.H = hh; s.world = world; const r = U.rng(world.seed ^ 0x5bd1e995); // the same jitter as WorldRenderer.setWorld
     const mk = (sp) => { const gw = Math.ceil(w / sp) + 3, gh = Math.ceil(hh / sp) + 3; const a = new Float32Array(gw * gh); for (let i = 0; i < a.length; i++) a[i] = r() * 2 - 1; return { a, gw, gh, sp }; }; s.nA = mk(0.55); s.nB = mk(0.8); s.nC = mk(0.8);
     // height at a point given in cells; 0 or less is sea level water
@@ -29,7 +31,7 @@
     s.lake = (x, y) => { const o = fine(x, y); if (!o) return s.rawLake(x, y); return o.f > 0 ? -Math.min(1, o.f) : o.sea ? -1 : Math.min(1, Math.max(1e-4, -o.f)); };
     s.wet = (x, y) => { const o = fine(x, y); return o ? o.f <= 0 : s.rawHeight(x, y) <= 0 || world.terrain[s.cell(x, y)] === LAKE; };
     // the plain shore (0) is what rivers find their way by; everyone else also gets the mouths where they meet it (js/water-mouths.js)
-    s.wet0 = s.wet; s.sea0 = (x, y) => { const o = fine(x, y); return o ? o.f <= 0 && o.sea : s.rawHeight(x, y) <= 0; }; const height0 = s.height, lake0 = s.lake; const mouth = (x, y) => { const o = W.mouthAt && W.mouthAt(world, x, y); return o && o.f < 0 ? o : null; };
+    s.wet0 = s.wet; s.sea0 = (x, y) => { const o = fine(x, y); return o ? o.f <= 0 && o.sea : s.rawHeight(x, y) <= 0; }; const height0 = s.height, lake0 = s.lake; const mouth = (x, y) => { const M = s.mouths; if (!M || !M.cells.size) return null; const o = W.mouthIn(M, world, x, y); return o && o.f < 0 ? o : null; };
     s.wet = (x, y) => s.wet0(x, y) || !!mouth(x, y);
     s.height = (x, y) => { const e = height0(x, y); if (e <= 0) return e; const o = mouth(x, y); return o && o.z.sea && !s.wet0(x, y) ? Math.min(-0.05, o.f * 8) : e; };
     s.lake = (x, y) => { const l = lake0(x, y); if (l > 0) return l; const o = mouth(x, y); return o && !o.z.sea && !s.wet0(x, y) ? Math.min(1, Math.max(1e-4, -o.f)) : l; };
@@ -37,7 +39,7 @@
     // the body of water at a wet point
     s.body = (x, y) => { const M = W.of(world).mask; let c = s.cell(x, y); if (fine(x, y)) c = U.clamp(Math.floor(y), 0, hh - 1) * w + U.clamp(Math.floor(x), 0, w - 1); if (M[c]) return M[c]; const cx = U.clamp(Math.floor(x), 0, w - 1), cy = U.clamp(Math.floor(y), 0, hh - 1); let best = 0, bd = 1e9; for (let j = Math.max(0, cy - 2); j <= Math.min(hh - 1, cy + 2); j++) for (let i = Math.max(0, cx - 2); i <= Math.min(w - 1, cx + 2); i++) { const id = M[j * w + i]; if (!id) continue; const d = Math.hypot(i + 0.5 - x, j + 0.5 - y); if (d < bd) { bd = d; best = id; } } return best; };
     s.body0 = s.body; s.body = (x, y) => { if (s.wet0(x, y)) return s.body0(x, y); const o = mouth(x, y); return (o && o.z.id) || s.body0(x, y); };
-    SH.set(world, { key, s }); return s;
+    SH.set(world, { key, s }); return fresh(world, s);
   };
 
   // ---------------------------------------------------------------- the world's water inside a settlement
@@ -133,9 +135,11 @@
   const alongTo = (g, t, d) => { const at = U.clamp(t * g.L + d, 0, g.L); let i = 1; while (i < g.cum.length - 1 && g.cum[i] < at) i++; const a = g.P[i - 1], b = g.P[i], f = (at - g.cum[i - 1]) / ((g.cum[i] - g.cum[i - 1]) || 1); return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, at / g.L]; };
   // the nearest open water to a dry point, a little beyond its shore
   const shoreNear = (S, x, y, R) => { for (let r = 0.1; r <= R; r += 0.1) for (let k = 0; k < 24; k++) { const c = Math.cos(k * 0.2618), s = Math.sin(k * 0.2618); if (S.wet0(x + c * r, y + s * r) && S.wet0(x + c * (r + 0.25), y + s * (r + 0.25)) && S.wet0(x + c * (r + 0.5), y + s * (r + 0.5))) return [x + c * (r + 0.5), y + s * (r + 0.5)]; } return null; };
-  W.flowKey = () => (FK ? FK.key : '');
+  W.flowKey = () => (FK ? FK.key + '#' + FK.n : ''); let RUN = 0;
+  // a fingerprint of every river, cheap enough to take often
+  const flowPrint = (world, L) => { let a = 7, b = 11; const add = (v) => { v = +v || 0; a = (a * 31.7 + v * 1009.3 + 1.3) % 1000000007; b = (b * 17.3 + v * 7919.1 + 2.9) % 998244353; }; for (const l of L) { for (const p of l.points) { a = (a * 31.7 + p[0] * 1009.3 + p[1] * 577.7) % 1000000007; b = (b * 17.3 + p[0] * 263.9 + p[1] * 7919.1) % 998244353; } add(l.points.length); add(l.width); add(l.taper == null ? -1 : l.taper); add(l.mouth); add(l.grow === false ? 5 : l.grow ? 6 : 0); add(l.meander === false ? 5 : l.meander === true ? 6 : l.meander == null ? 0 : typeof l.meander === 'number' ? 10 + l.meander : 7); add(l.link ? 1 : 0); add(l.channelOf ? 1 : 0); } return (world.water && world.water.ver) + ':' + L.length + ':' + a + ':' + b; };
   W.flows = (world) => {
-    const L = (world.lines || []).filter((l) => l.kind === 'river' && l.points && l.points.length > 1); const key = (world.water && world.water.ver) + JSON.stringify(L.map((l) => [l.points, l.width, l.taper, l.mouth, l.grow, l.meander, !!l.link, l.channelOf])); if (FK && FK.world === world && FK.key === key) return FK.joins; FK = null;
+    const L = (world.lines || []).filter((l) => l.kind === 'river' && l.points && l.points.length > 1); const key = flowPrint(world, L); if (FK && FK.world === world && FK.key === key && FK.lines.every((l, i) => l === L[i])) return FK.joins; FK = null;
     for (const l of L) { GROW.delete(l); FLOOR.delete(l); FLARE.delete(l); MEETS.delete(l); W.freshGeom(l); }
     const S = W.shoreOf(world), joins = [], at = new Map(); const inTown = (l, p) => l.link && world.settlements.some((s) => (s.id === l.link.a || s.id === l.link.b) && Math.hypot(s.x - p[0], s.y - p[1]) < 3);
     L.forEach((l, li) => { if (l.channelOf) return;
@@ -150,7 +154,7 @@
       const wd = W.riverWidth(l), F = []; let p0 = 0; const w8 = g.P.map((p) => wet(p[0], p[1])); const st = []; for (let i = 0; i < n; i++) { let e = i; while (e + 1 < n && w8[e + 1] === w8[i]) e++; st.push([w8[i], i, e]); i = e; } if (l.flare !== false) st.forEach(([w, x, y], k) => { if (!w || (k && k < st.length - 1 && g.cum[y] - g.cum[x] < 0.7)) return; const land = (q) => (q ? g.cum[q[2]] - g.cum[q[1]] : 0); if (k) F.push([g.cum[x], 1, U.clamp(Math.min(land(st[k - 1]) * 0.4, 1.4 + wd * 4) * U.clamp(W.mouthSize(l) / 1.7, 1, 2.6), 0.2, 9)]); if (k < st.length - 1) F.push([g.cum[y], -1, U.clamp(Math.min(land(st[k + 1]) * 0.25, 0.8 + wd * 2.4), 0.2, 9)]); }); if (F.length) FLARE.set(l, { F, L: g.L }); }
     // upstream first, so a river that has already grown adds its full size
     const done = new Set(), busy = new Set(); const grow = (l) => { if (done.has(l) || busy.has(l)) return; busy.add(l); const a = (at.get(l) || []).slice().sort((p, q) => p.t - q.t); const base = W.riverWidth(l); let extra = 0; const steps = [], floor = []; for (const j of a) { grow(j.from); const wf = W.riverWidth(j.from) * W.riverShare(j.from, 1); if (j.t >= 0.02) extra += 0.55 * Math.pow(wf / base, 2); steps.push([j.t, Math.min(2.2, Math.sqrt(1 + extra))]); floor.push([j.t < 0.02 ? -1 : j.t, wf / base]); } if (steps.length && l.grow !== false) { GROW.set(l, steps); FLOOR.set(l, floor); } busy.delete(l); done.add(l); }; for (const l of L) grow(l);
-    FK = { world, key, joins }; return joins;
+    FK = { world, key, joins, lines: L, n: ++RUN }; return joins;
   };
   W.growth = (ln, t) => { const s = GROW.get(ln); if (!s) return 1; let g = 1; for (const [a, v] of s) { if (t <= a) break; g += (v - g) * Math.min(1, (t - a) / 0.05); } return g; };
   // below a join a river is never narrower than the one that came in

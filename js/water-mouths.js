@@ -51,7 +51,8 @@
   W.riverNear = (z, x, y, r) => { for (let s = 0; s < z.pts.length - 1; s++) { const p = z.pts[s], o = z.pts[s + 1], dx = o[0] - p[0], dy = o[1] - p[1], t = U.clamp(((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1e-9), 0, 1); if (Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) < p[2] + r) return true; } const f = read(z, x, y); return f < 0.05; };
   const read = (z, x, y) => { const n = z.n, u = (x - z.x0) / z.st, v = (y - z.y0) / z.st; if (u < 0 || v < 0 || u >= n - 1 || v >= n - 1) return 9; const a = u | 0, b = v | 0, fx = u - a, fy = v - b, k = b * n + a, F = z.F; const t = F[k] + (F[k + 1] - F[k]) * fx, o = F[k + n] + (F[k + n + 1] - F[k + n]) * fx; return t + (o - t) * fy; };
   const OUT = { f: 0, z: null }; const pick = (l, x, y) => { let m = 9, w = null; for (const z of l) { const f = read(z, x, y); if (f < m) { m = f; w = z; } } if (!w) return null; OUT.f = m; OUT.z = w; return OUT; };
-  W.mouthAt = (world, x, y) => { const M = W.mouths(world); if (!M.cells.size) return null; const l = M.cells.get(Math.floor(y) * world.W + Math.floor(x)); return l ? pick(l, x, y) : null; };
+  W.mouthAt = (world, x, y) => W.mouthIn(W.mouths(world), world, x, y);
+  W.mouthIn = (M, world, x, y) => { if (!M.cells.size) return null; const l = M.cells.get(Math.floor(y) * world.W + Math.floor(x)); return l ? pick(l, x, y) : null; };
   W.mouthOfRun = (world, ln, at, dir) => { const l = W.mouths(world).by.get(ln); return l ? l.find((z) => z.dir === dir && Math.abs(z.at - at) < 0.02) || null : null; };
 
   // ---------------------------------------------------------------- painting
