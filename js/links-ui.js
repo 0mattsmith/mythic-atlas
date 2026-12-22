@@ -10,7 +10,8 @@
 
   // ---------------------------------------------------------------- how roads look on the world map
   const LOOK = { royal: ['#d9cfb4', '#4a3a28', 4.2], cobbled: ['#b9ad95', '#4a3a28', 3.4], gravel: ['#cdb88c', '#6b5338', 3], dirt: ['#bd9462', '#6b4526', 2.6], track: ['#a87c4c', '#6b4526', 2], path: ['#8a5f38', '#6b4526', 1.3] };
-  const paint = (ln, z) => { const k = Links.styleKey(ln), [fill, edge, min] = LOOK[k]; return { key: k, fill: ln.color || fill, edge: ln.color ? U.shade(ln.color, -0.5) : edge, w: Math.max(Links.widthOf(ln), min / z) }; };
+  const grey = (c) => { const [r, g, b] = U.hexToRgb(c), v = r * 0.3 + g * 0.59 + b * 0.11; return U.rgbToHex(v, v, v); }, plainInk = () => { const w = app() && app().world, c = w && U.hexToRgb(MA.World.theme(w).road); return !!c && Math.max(...c) - Math.min(...c) < 12; }; // map styles drawn in black ink
+  const paint = (ln, z) => { const k = Links.styleKey(ln), L = LOOK[k], ink = plainInk(), fill = ink ? grey(L[0]) : L[0], edge = ink ? grey(L[1]) : L[1], min = L[2]; return { key: k, fill: ln.color || fill, edge: ln.color ? U.shade(ln.color, -0.5) : edge, w: Math.max(Links.widthOf(ln), min / z) }; };
   const stroke = (ctx, pts, color, w, dash, cap) => { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = cap || 'butt'; ctx.setLineDash(dash || []); ctx.stroke(); ctx.setLineDash([]); };
   const offset = (pts, o) => pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - (b[1] - a[1]) / l * o, p[1] + (b[0] - a[0]) / l * o]; });
   const body = (ctx, pts, P, z, cap) => { // the road itself; tracks and footpaths have no solid edge
@@ -26,12 +27,11 @@
     else if (P.key === 'gravel') stroke(ctx, pts, 'rgba(90,75,50,0.3)', P.w * 0.7, [P.w * 0.05, P.w * 0.27]);
     else if (P.key === 'dirt') for (const s of [-1, 1]) stroke(ctx, offset(pts, s * P.w * 0.2), 'rgba(90,58,28,0.35)', Math.max(0.5 / z, P.w * 0.07), [P.w * 1.6, P.w * 0.5]);
   };
-  const styled = (ln) => isRoad(ln) && !!(ln.style || ln.link); const Net = MA.RoadNet;
+  const styled = isRoad, chosen = (ln) => isRoad(ln) && !!(ln.style || ln.link); /* every road has a surface: one never given any is a dirt road, or a footpath if it is a trail */ const Net = MA.RoadNet;
   // every visible road, as js/road-net.js wants them
   const roadSpec = (ed, ln, z, th) => {
     const pts = D.smoothPts(ln.points), sel = !!(ed.sel && ed.sel.id === ln.id); const w = ed.world;
     const beats = ln.cross ? Object.keys(ln.cross).filter((k) => ln.cross[k].main === ln.id) : []; for (const k in ln.cross || {}) { const m = ln.cross[k].main; if (m && m !== ln.id) { const o = Links.lineById(w, m); if (o) (S0.beaten[ln.id] = S0.beaten[ln.id] || []).push(m); } }
-    if (!styled(ln)) { const wd = (MA.WORLD_LINES[ln.kind] || MA.WORLD_LINES.road).width * (ln.width || 1), col = ln.color || th.road, lw = Math.max(wd * 0.7, 1.1 / z); return { id: ln.id, ln, pts, sel, beats, rank: 0.5, w: Math.max(wd, 1.6 / z), e: 0, fill: col, edge: col, under: (ctx, p) => stroke(ctx, p, U.rgba(th.paper, 0.6), Math.max(wd * 1.8, 2.5 / z), null, 'round'), thin: (ctx, p) => stroke(ctx, p, col, lw, ln.kind === 'trail' ? [wd * 0.3, wd * 1.4] : [wd * 2.2, wd * 1.1], 'round'), stub: ln.kind === 'trail' ? 0 : lw }; }
     const P = paint(ln, z), thin = P.key === 'path' || P.key === 'track'; return { id: ln.id, ln, pts, sel, beats, rank: styleOf(ln).rank, w: P.w, e: Math.max(0.8 / z, P.w * 0.1), fill: P.fill, edge: P.edge, thin: thin ? (ctx, p) => body(ctx, p, P, z) : null, detail: thin ? null : (ctx, p) => detail(ctx, p, P, z) };
   };
   const S0 = { beaten: {}, nets: new Map() };
@@ -195,7 +195,7 @@
   };
   const linePanel = (ed, ln) => {
     const w = ed.world, L = ln.link, water = Links.isWater(ln); const box = h('div', { class: 'lk' });
-    const opts = Object.entries(TYPES).filter(([, t]) => L || t.kind !== 'river').map(([k, t]) => [k, t.name]); const plain = !L && !ln.style; if (plain) opts.unshift(['', 'Plain ' + MA.WORLD_LINES[ln.kind].name.toLowerCase()]);
+    const opts = Object.entries(TYPES).filter(([, t]) => L || t.kind !== 'river').map(([k, t]) => [k, t.name]); const plain = water && !L && !ln.style; if (plain) opts.unshift(['', 'Plain ' + MA.WORLD_LINES[ln.kind].name.toLowerCase()]);
     box.appendChild(h('label', { class: 'fld' }, h('span', {}, 'Type'), sel(opts, plain ? '' : Links.styleKey(ln), (v) => v && act(ed, () => Links.setType(w, ln, v)), 'Type')));
     if (L) {
       const a = Links.endOf(w, L, 'a'), b = Links.endOf(w, L, 'b'); if (!a || !b) return box; const manual = Links.isManual(ln);
@@ -301,7 +301,7 @@
     const w = ed.world, t = ed.town, s = ed.stl; const key = w.id + t.id + (app()._miniVersion || 0); if (outside && outside.key === key) return outside.list; const F = TR.frame(w, s, t), list = []; const m = 70; const q = (p) => Math.hypot((p[0] - F.W / 2) / (F.W / 2), (p[1] - F.H / 2) / (F.H / 2));
     for (const ln of w.lines) { if (ln.kind === 'border' || ln.points.length < 2) continue; const water = ln.kind === 'river'; if (water && !ln.link && !ln.channelOf) continue; if ((t.removedWorldRoads || []).includes(ln.id) && !ln.link) { /* still there outside */ }
       const P = Links.poly.resample(Links.curve(ln), 0.12).map((p) => F.toTown(p[0], p[1])); if (!P.some((p) => p[0] > -m && p[1] > -m && p[0] < F.W + m && p[1] < F.H + m)) continue;
-      const st = styleOf(ln); const twin = t.lines.find((l) => l[water ? 'fromWorldRiver' : 'fromWorld'] === ln.id); if (water && twin && twin.waterWas != null && [twin.points[0], twin.points[twin.points.length - 1]].some((p) => p[0] <= 0 || p[1] <= 0 || p[0] >= F.W || p[1] >= F.H)) continue; /* the plan's own water already reaches the edge */ const kind = twin ? twin.kind : styled(ln) || water ? st.town : ln.kind === 'trail' ? 'path' : 'road'; const width = twin ? twin.width : water && MA.Water && MA.Water.riverWidth ? MA.Water.riverWidth(ln) * MA.Water.riverShare(ln, 0.5) * F.k : styled(ln) || water ? Math.round(st.townW * U.clamp((ln.width || 1) / st.width, 0.4, 3)) : MA.TOWN_LINES[kind].width; let cur = null;
+      const st = styleOf(ln); const twin = t.lines.find((l) => l[water ? 'fromWorldRiver' : 'fromWorld'] === ln.id); if (water && twin && twin.waterWas != null && [twin.points[0], twin.points[twin.points.length - 1]].some((p) => p[0] <= 0 || p[1] <= 0 || p[0] >= F.W || p[1] >= F.H)) continue; /* the plan's own water already reaches the edge */ const kind = twin ? twin.kind : chosen(ln) || water ? st.town : ln.kind === 'trail' ? 'path' : 'road'; const width = twin ? twin.width : water && MA.Water && MA.Water.riverWidth ? MA.Water.riverWidth(ln) * MA.Water.riverShare(ln, 0.5) * F.k : chosen(ln) || water ? Math.round(st.townW * U.clamp((ln.width || 1) / st.width, 0.4, 3)) : MA.TOWN_LINES[kind].width; let cur = null;
       const flush = () => { if (cur && cur.length > 1) list.push({ id: ln.id, kind, width, points: MA.geom.simplify(cur, 1.5), closed: false, name: '', color: '' }); cur = null; };
       for (const p of P) { if (q(p) >= 0.895 && p[0] > -m && p[1] > -m && p[0] < F.W + m && p[1] < F.H + m) (cur = cur || []).push(p); else flush(); } flush(); }
     list.sort((a, b) => (MA.TOWN_LINES[a.kind].group === 'water' ? 0 : 1) - (MA.TOWN_LINES[b.kind].group === 'water' ? 0 : 1)); outside = { key, list }; return list;

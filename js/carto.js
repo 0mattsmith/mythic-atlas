@@ -250,7 +250,7 @@
   Carto.legend = (ctx, w, th, dm) => {
     const used = new Map(); for (const s of w.settlements) if (!s.hidden || dm) { const d = MA.SETTLEMENTS[s.type]; if (d && !used.has('s:' + s.type)) used.set('s:' + s.type, { icon: s.icon || d.icon, name: d.name, kind: 's' }); }
     for (const m of w.markers) if ((!m.hidden || dm) && !(MA.WorldExtras && MA.WorldExtras.isSpecial(m))) { const d = MA.MARKERS[m.type]; if (d && !used.has('m:' + m.type)) used.set('m:' + m.type, { icon: m.icon || d.icon, name: d.name, kind: 'm' }); }
-    const kinds = new Set(w.lines.map((l) => l.kind)); for (const k of ['river', 'road', 'trail', 'border']) if (kinds.has(k) && MA.WORLD_LINES[k]) used.set('l:' + k, { line: k, name: MA.WORLD_LINES[k].name });
+    const kinds = new Set(w.lines.map((l) => l.kind)), LK = MA.Links && MA.Links.pen ? MA.Links : null; for (const k of ['river', 'road', 'trail', 'border']) if (kinds.has(k) && MA.WORLD_LINES[k]) { if (LK && (k === 'road' || k === 'trail')) { const have = new Set(w.lines.filter((l) => l.kind === k).map(LK.styleKey)); for (const [t, d] of Object.entries(LK.TYPES)) if (have.has(t)) used.set('l:' + t, { line: k, look: t, name: d.name }); } else used.set('l:' + k, { line: k, name: MA.WORLD_LINES[k].name }); }
     const items = [...used.values()].slice(0, 14); if (!items.length) return;
     const unit = Math.min(w.W, w.H); const fs = unit * 0.016, row = fs * 1.9, pad = unit * 0.045; const bw = fs * 13, bh = row * items.length + fs * 2.6;
     const [x, y] = corner(w, w.settings.legendPos || 'tr', bw, bh, pad); ctx.save();
@@ -258,6 +258,7 @@
     D.text(ctx, 'Legend', x + bw / 2, y + fs * 1.25, { size: fs * 1.05, font: 'Cinzel', weight: 700, spacing: 0.1, color: th.ink, halo: null });
     items.forEach((it, i) => { const cy = y + fs * 2.6 + row * (i + 0.5), ix = x + fs * 1.6;
       if (it.line) { const lw = fs * 0.35; ctx.save(); ctx.lineCap = 'round'; if (it.line === 'river') { ctx.strokeStyle = th.ink; ctx.lineWidth = lw * 1.5; ctx.beginPath(); ctx.moveTo(ix - fs * 0.8, cy); ctx.quadraticCurveTo(ix, cy - fs * 0.4, ix + fs * 0.8, cy); ctx.stroke(); ctx.strokeStyle = th.river; ctx.lineWidth = lw; ctx.stroke(); }
+        else if (it.look) { const q = fs * 100, P = Object.assign(MA.Links.pen.paint({ kind: it.line, style: it.look }, 1), { w: lw * (it.look === 'path' ? 0.5 : 1) }); MA.Links.pen.body(ctx, [[ix - fs * 0.8, cy], [ix + fs * 0.8, cy]], P, q / lw); }
         else { ctx.strokeStyle = it.line === 'border' ? th.border : th.road; ctx.lineWidth = lw * 0.8; ctx.setLineDash(it.line === 'trail' ? [lw * 0.4, lw * 1.6] : it.line === 'border' ? [lw * 3, lw, lw * 0.6, lw] : [lw * 2.4, lw * 1.2]); ctx.beginPath(); ctx.moveTo(ix - fs * 0.8, cy); ctx.lineTo(ix + fs * 0.8, cy); ctx.stroke(); } ctx.restore(); }
       else D.badge(ctx, it.icon, ix, cy, fs * 1.5, '#f6ecd2', it.kind === 'm' ? '#8b1a1a' : th.ink, it.kind === 'm' ? '#8b1a1a' : th.ink);
       D.text(ctx, it.name, x + fs * 3, cy, { size: fs * 0.9, font: 'IM Fell English', align: 'left', color: th.ink, halo: null }); });

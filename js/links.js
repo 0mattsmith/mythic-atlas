@@ -1,6 +1,6 @@
 /* D&D Map Builder - links between settlements: roads, paths, rivers and streams that join two places.
    A link is an ordinary world line (kind road / trail / river) with extra data, so selecting, layers, undo, 3D and armies all keep working:
-     ln.style            how a road looks (a key of Links.TYPES); older roads have none and look as they always did
+     ln.style            how a road looks (a key of Links.TYPES); older roads may have none and count as a dirt road, or a footpath if a trail
      ln.link             { a, b, self, direct, wiggle, seed, ja, jb, sa, sb, over, h, at }
                            a, b     settlement ids, or '' for an end in open country, which then sits at pa or pb: [x, y]
                            ja, jb   how it joins each settlement (Links.JOINS)
