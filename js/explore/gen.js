@@ -177,7 +177,9 @@
         let sx = 0, sy = 0, n = 0; for (const p of waterPolys) for (const q of p.points) { sx += q[0]; sy += q[1]; n++; } const wa = Math.atan2(sy / n - town.H / 2, sx / n - town.W / 2);
         const R0 = Math.max(Wm, Hm) / 2; const wetAt = (x, z) => { const i = Math.round(x / SP), j = Math.round(z / SP); if (i < 0 || j < 0 || i >= NX || j >= NZ) return 0; const k = j * NX + i; if (h[k] < -0.3) return { level: 0 }; if (wl[k] > h[k] + 0.3) return { level: wl[k] }; return null; };
         for (let a = 0; a < 32; a++) { const ang = a / 32 * Math.PI * 2; for (let rr = 0.2 * R0; rr <= 3 * R0; rr += SP) { const w0 = wetAt(cx + Math.cos(ang) * rr, cz + Math.sin(ang) * rr); if (w0) { if (!link || rr < link.d) link = { d: rr, a: ang, level: w0.level }; break; } } }
-        if (link) rot = link.a - wa;
+        // water the town generator took from the world map already sits on the right side: keep the plan north-up so its streets meet the world roads
+        const fromWorldWater = waterPolys.some((p) => p.fromWorld);
+        if (link && !fromWorldWater) rot = link.a - wa;
       }
       const cr = Math.cos(rot), sr = Math.sin(rot);
       const toW = (fx, fy) => { const lx = (fx - town.W / 2) * X.FT * scale, lz = (fy - town.H / 2) * X.FT * scale; return [cx + lx * cr - lz * sr, cz + lx * sr + lz * cr]; };
@@ -188,7 +190,7 @@
       let base = Math.max(waterPolys.length ? 2.2 : 1.4, cnt ? sum / cnt : 2); if (link) base = Math.max(link.level + 1.6, Math.min(base, link.level + 3));
       // the ground chosen for the town in the editor (grass, sand, snow, mud...) is the ground you walk on
       const GMAP = { grass: T.grass, meadow: T.plains, snow: T.snow, mud: T.marsh, gravel: T.mountains, sand: T.desert, swamp: T.swamp, paved: 'paved' }; const gK = town.terrain && GMAP[town.terrain] != null ? GMAP[town.terrain] : null;
-      const T0 = { stl, town, generated, cx, cz, Wm, Hm, rot, scale, base, toW, toL, rx, rz, link };
+      const T0 = { stl, town, generated, cx, cz, Wm, Hm, rot, scale, base, toW, toL, rx, rz, link, turned: !!rot };
       G.towns.push(T0);
       const i0 = Math.max(0, Math.floor((cx - RR * 1.3) / SP)), i1 = Math.min(NX - 1, Math.ceil((cx + RR * 1.3) / SP)), j0 = Math.max(0, Math.floor((cz - RR * 1.3) / SP)), j1 = Math.min(NZ - 1, Math.ceil((cz + RR * 1.3) / SP));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -248,7 +250,7 @@
     G.rivers = [];
     const rivLines = (world.lines || []).filter((l) => l.kind === 'river' && l.points && l.points.length > 1);
     for (const ln of rivLines) {
-      let pts = smoothLine(ln.points.map(([x, y]) => [x * CELL, y * CELL]), 4); pts = resample(pts, SP);
+      let pts = MA.draw.smoothPts(ln.points).map(([x, y]) => [x * CELL, y * CELL]); pts = resample(pts, SP); // the same curve the map draws
       if (hAt(pts[0][0], pts[0][1]) < hAt(pts[pts.length - 1][0], pts[pts.length - 1][1])) pts.reverse();
       // a tributary that runs into a river already carved joins it neatly: stop just inside its channel, meet it at its water level
       let joinLevel = -1e4, joinAt = -1;
@@ -293,21 +295,23 @@
       const town = T0.town; const sc = X.FT * T0.scale;
       // a river from the world map runs through this town: it replaces the town plan's own stream
       { const rr = Math.max(T0.rx, T0.rz) * 0.85; T0.worldRiver = G.rivers.some((R) => !R.town && R.pts.some((q) => Math.hypot(q.x - T0.cx, q.z - T0.cz) < rr)); }
+      const planRivers = (town.lines || []).some((l) => l.fromWorldRiver); // newer plans mark the world river they show; their other streams are real
       for (const l of town.lines || []) {
-        if (l.fromWorld && T0.link) continue;
+        if (l.fromWorld && T0.turned) continue;
         const def = MA.TOWN_LINES[l.kind]; if (!def || !l.points || l.points.length < 2) continue; const wp = l.points.map((q) => T0.toW(q[0], q[1])); if (l.closed) wp.push(wp[0]);
         const w = (l.width || def.width) * sc;
+        const curve = () => (MA.geom.curvePts ? MA.geom.curvePts(l.points, l.closed).map((q) => T0.toW(q[0], q[1])) : smoothLine(wp, 3)); // the same curve the town plan draws
         if (def.group === 'roads') { // level the street along a smoothed grade so the road surface always sits on top of the ground
-          const pts = resample(smoothLine(wp, 3), SP * 0.5); const n = pts.length; const Y0 = pts.map(([x, z]) => hAt(x, z)); const Y = Y0.map((_, i) => { let a = 0, c = 0; for (let q = -4; q <= 4; q++) { const ii = U.clamp(i + q, 0, n - 1); a += Y0[ii]; c++; } return a / c; });
+          const pts = resample(curve(), SP * 0.5); const n = pts.length; const Y0 = pts.map(([x, z]) => hAt(x, z)); const Y = Y0.map((_, i) => { let a = 0, c = 0; for (let q = -4; q <= 4; q++) { const ii = U.clamp(i + q, 0, n - 1); a += Y0[ii]; c++; } return a / c; });
           for (let i = 0; i < n - 1; i++) forSeg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], w / 2 + 3, (k, d, t) => { if (mask[k] & (M.RIVER | M.LAKE)) return; const y = Y[i] + (Y[i + 1] - Y[i]) * t - 0.05; const tt = smooth(w / 2 + 0.3, w / 2 + 3, d); h[k] = y + (h[k] - y) * tt; if (d < w / 2 + 1) mask[k] |= M.ROAD; }); }
         else if (def.group === 'walls') { for (let i = 0; i < wp.length - 1; i++) forSeg(wp[i][0], wp[i][1], wp[i + 1][0], wp[i + 1][1], w / 2 + 1.5, (k) => { mask[k] |= M.NOVEG; }); }
         else if (l.kind === 'canal') { // Venetian canals: a level stone-lined channel; water and quay walls are built in terrain.js
-          const pts = resample(smoothLine(wp, 2), 2); const cw = U.clamp(w, 3, 9), hw = cw / 2, base = T0.base;
+          const pts = resample(curve(), 2); const cw = U.clamp(w, 3, 9), hw = cw / 2, base = T0.base;
           for (let i = 0; i < pts.length - 1; i++) forSeg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], hw + 6, (k, d) => { if (d < hw + 2) h[k] = base; else { const t = smooth(0, 1, (d - hw - 2) / 4); h[k] = base + (h[k] - base) * t; } if (d < hw + 4.2) mask[k] |= M.NOVEG | M.PLAZA; });
           G.canals.push({ pts: pts.map((q) => ({ x: q[0], z: q[1], y: base })), w: cw, level: base + 0.06, T0 });
         }
-        else if (def.group === 'water' && !T0.worldRiver) {
-          const pts = resample(smoothLine(wp, 3), SP); const level = T0.base - 1.1; const hw = w / 2; const depth = 1 + w * 0.1;
+        else if (def.group === 'water' && !l.fromWorldRiver && (planRivers || !T0.worldRiver)) { // the world river itself is already carved and drawn
+          const pts = resample(curve(), SP); const level = T0.base - 1.1; const hw = w / 2; const depth = 1 + w * 0.1;
           const seg = { pts: pts.map((p) => ({ x: p[0], z: p[1], y: level, w })), falls: [], town: true };
           for (let i = 0; i < pts.length - 1; i++) forSeg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], hw + 6, (k, d) => { if (d < hw) { const bed = level - 0.3 - depth * (1 - (d / hw) ** 2); if (h[k] > bed) h[k] = bed; wl[k] = Math.max(wl[k], level); mask[k] |= M.RIVER; } else { const t = (d - hw) / 6; const target = level + 0.5; if (h[k] > target) h[k] = target + (h[k] - target) * smooth(0, 1, t); } });
           G.rivers.push(seg);
@@ -328,19 +332,28 @@
     progress(0.72, 'Building roads and bridges'); await tick();
     const crossMarkers = (world.markers || []).filter((m) => m.type === 'bridge' || m.type === 'ford').map((m) => ({ ...m, used: false }));
     G.roads = [];
-    for (const ln of (world.lines || [])) {
+    const LN = MA.Links; const meets = LN ? LN.crossings(world).map((c) => { const x = LN.getCross(c.a, c.b); return x && { x: c.x * CELL, z: c.y * CELL, a: c.a, b: c.b, mode: x.mode, style: x.style || 'stone', top: x.mode === 'bridge' ? LN.topOf(world, c.a, c.b) : null, main: LN.mainOf(world, c.a, c.b) }; }).filter(Boolean) : [];
+    const overs = new Set(meets.filter((c) => c.top).map((c) => c.top.id)); // roads carried over others are laid last, once the ground below is settled
+    for (const ln of (world.lines || []).slice().sort((a, b) => overs.has(a.id) - overs.has(b.id))) {
       if ((ln.kind !== 'road' && ln.kind !== 'trail') || !ln.points || ln.points.length < 2) continue;
       // a world road stops at the edge of a town: inside, only the streets of the town plan are built
-      const full = resample(smoothLine(ln.points.map(([x, y]) => [x * CELL, y * CELL]), 3), SP);
+      const full = resample(MA.draw.smoothPts(ln.points).map(([x, y]) => [x * CELL, y * CELL]), SP); // the same curve the map draws
       // a harbour town turned to face the water: its plan copy of this road would no longer line up, so the world road runs through instead
-      const keepThrough = (T0) => T0.link && (T0.town.lines || []).some((l) => l.fromWorld === ln.id);
+      const keepThrough = (T0) => T0.turned && (T0.town.lines || []).some((l) => l.fromWorld === ln.id);
       const inTown = (x, z) => G.towns.some((T0) => { if (keepThrough(T0)) return false; const dx = x - T0.cx, dz = z - T0.cz; const c = Math.cos(T0.rot), s2 = Math.sin(T0.rot); return Math.hypot((dx * c + dz * s2) / T0.rx, (-dx * s2 + dz * c) / T0.rz) < 0.9; });
-      const runs = []; let cur = []; for (const q of full) { if (inTown(q[0], q[1])) { if (cur.length) cur.push(q); if (cur.length >= 2) runs.push(cur); cur = []; } else { if (!cur.length && runs.prevIn) cur.push(runs.prevIn); cur.push(q); } runs.prevIn = inTown(q[0], q[1]) ? q : null; }
+      // cut exactly at the town's edge, where the street on the plan takes over (30 cm of overlap hides the join)
+      const cut = (out, inn) => { let a = out, b = inn; for (let k = 0; k < 14; k++) { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (inTown(m[0], m[1])) b = m; else a = m; } const L = Math.hypot(inn[0] - out[0], inn[1] - out[1]) || 1; return [b[0] + (inn[0] - out[0]) / L * 0.3, b[1] + (inn[1] - out[1]) / L * 0.3]; };
+      const runs = []; let cur = []; for (const q of full) { const inn = inTown(q[0], q[1]); if (inn) { if (cur.length) cur.push(cut(cur[cur.length - 1], q)); if (cur.length >= 2) runs.push(cur); cur = []; } else { if (!cur.length && runs.prevIn) cur.push(cut(q, runs.prevIn)); cur.push(q); } runs.prevIn = inn ? q : null; }
       if (cur.length >= 2) runs.push(cur);
       for (const pts of runs) roadRun(ln, pts);
     }
     function roadRun(ln, pts) {
-      const trail = ln.kind === 'trail'; const w = trail ? 3.2 : 6; const n = pts.length; if (n < 2) return;
+      const trail = ln.kind === 'trail'; const n = pts.length; if (n < 2) return; const st = LN && ln.style && LN.TYPES[ln.style];
+      const w = st ? st.townW * X.FT * 0.8 * U.clamp((ln.width || 1) / st.width, 0.5, 2) : trail ? 3.2 : 6; const wAt = new Float32Array(n).fill(w);
+      // at a town's edge the road takes on the width of the street it runs into
+      for (const [end, dir] of [[0, 1], [n - 1, -1]]) for (const T0 of G.towns) { const l = (T0.town.lines || []).find((q) => q.fromWorld === ln.id); if (!l || Math.hypot(pts[end][0] - T0.cx, pts[end][1] - T0.cz) > Math.max(T0.rx, T0.rz) * 1.05) continue; const tw = Math.max(2.2, l.width * X.FT * T0.scale); for (let k = 0; k < 8 && k < n; k++) { const i = end + dir * k; wAt[i] = tw + (w - tw) * smooth(1, 7, k); } }
+      // the smaller road opens out where it joins the bigger one
+      const mine = meets.filter((c) => c.a === ln || c.b === ln); for (const c of mine) if (c.mode === 'join' && c.main !== ln) for (let i = 0; i < n; i++) { const d = Math.hypot(pts[i][0] - c.x, pts[i][1] - c.z); if (d < 16) wAt[i] *= 1 + 0.9 * (1 - d / 16) ** 2; }
       const th = new Float32Array(n), wet = new Uint8Array(n), Y = new Float32Array(n);
       for (let i = 0; i < n; i++) { const [x, z] = pts[i]; th[i] = hAt(x, z); const k = G.sampleIndex(x, z); wet[i] = (mask[k] & (M.RIVER | M.LAKE)) || th[i] < 0.1 ? 1 : 0; }
       // smooth the grade (moving average), roads hug the land
@@ -351,12 +364,17 @@
       for (const br of bridges) { const mq = pts[(br.a + br.b) >> 1]; const mk = crossMarkers.find((m) => !m.used && Math.hypot(m.x * CELL - mq[0], m.y * CELL - mq[1]) < Math.max(30, (m.length || 1.4) * CELL * 0.6)); if (!mk) continue; mk.used = true; br.marker = mk;
         if (mk.type === 'ford') { br.ford = mk.style || 'stones'; for (let q = br.a; q <= br.b; q++) Y[q] = wet[q] ? br.water - 0.25 : Math.max(br.water - 0.25, Math.min(Y[q], th[q])); }
         else { br.style = mk.style || (br.stone ? 'stone' : 'wood'); br.stone = br.style === 'stone'; } }
+      // carried over another road: a span above it, with ramps up either side
+      for (const c of mine) { if (c.top !== ln) continue; let m = 0, bd = 1e9; for (let i = 0; i < n; i++) { const d = Math.hypot(pts[i][0] - c.x, pts[i][1] - c.z); if (d < bd) { bd = d; m = i; } } // a slanting crossing needs a longer span
+        const low = c.a === ln ? c.b : c.a, lr = G.roads.filter((R) => R.id === low.id).flatMap((R) => R.pts.map((q, k) => [Math.hypot(q.x - c.x, q.z - c.z), R, k])).sort((q, v) => q[0] - v[0])[0]; let sin = 1, lw = 6; if (lr) { const P = lr[1].pts, p0 = P[Math.max(0, lr[2] - 1)], p1 = P[Math.min(P.length - 1, lr[2] + 1)], t0 = pts[Math.max(0, m - 1)], t1 = pts[Math.min(n - 1, m + 1)]; const ux = p1.x - p0.x, uz = p1.z - p0.z, vx = t1[0] - t0[0], vz = t1[1] - t0[1]; sin = Math.abs(ux * vz - uz * vx) / ((Math.hypot(ux, uz) * Math.hypot(vx, vz)) || 1); lw = lr[1].w; }
+        const half = Math.max(2, Math.ceil(Math.min(45, ((lw + w) / 2 + 3) / Math.max(0.15, sin)) / SP)), a = m - half, b = m + half; if (bd > SP * 2 || a < 1 || b > n - 2 || bridges.some((q) => q.b >= a && q.a <= b)) continue;
+        const under = hAt(c.x, c.z), deck = under + 5.2, ramp = Math.ceil(42 / SP); for (let i = Math.max(0, a - ramp); i <= Math.min(n - 1, b + ramp); i++) { if (bridges.some((q) => i >= q.a && i <= q.b)) continue; const d = i < a ? a - i : i > b ? i - b : 0; const t = smooth(0, 1, 1 - d / ramp); Y[i] = Math.max(Y[i], Y[i] + (deck - Y[i]) * t); } bridges.push({ a, b, water: under, stone: c.style !== 'wood', style: c.style, over: true }); }
       const inBridge = new Uint8Array(n); for (const br of bridges) for (let q = br.a; q <= br.b; q++) inBridge[q] = 1;
       for (let i = 0; i < n - 1; i++) { if (inBridge[i] || inBridge[i + 1]) continue; const a = pts[i], b = pts[i + 1]; const R = w / 2 + 5;
-        forSeg(a[0], a[1], b[0], b[1], R, (k, d, t) => { if (mask[k] & (M.RIVER | M.LAKE)) return; const y = Y[i] + (Y[i + 1] - Y[i]) * t - 0.08; const tt = smooth(w / 2 - 0.5, R, d); h[k] = y + (h[k] - y) * tt; if (d < w / 2 + 0.6) mask[k] |= M.ROAD; });
+        forSeg(a[0], a[1], b[0], b[1], R, (k, d, t) => { if (mask[k] & (M.RIVER | M.LAKE)) return; const y = Y[i] + (Y[i + 1] - Y[i]) * t - 0.08; if (overs.has(ln.id) && (mask[k] & M.ROAD) && y > h[k] + 1.2) return; /* a ramp never buries the road below */ const tt = smooth(w / 2 - 0.5, R, d); h[k] = y + (h[k] - y) * tt; if (d < w / 2 + 0.6) mask[k] |= M.ROAD; });
       }
       for (let i = 0; i < n; i++) if (!inBridge[i]) Y[i] = Math.max(Y[i], hAt(pts[i][0], pts[i][1]));
-      G.roads.push({ kind: ln.kind, w, pts: pts.map((p, i) => ({ x: p[0], z: p[1], y: Y[i] })), bridges, name: ln.name || '' });
+      G.roads.push({ id: ln.id, kind: ln.kind, style: ln.style, w, pts: pts.map((p, i) => ({ x: p[0], z: p[1], y: Y[i], w: wAt[i] })), bridges, name: ln.name || '' });
     }
 
     // ---- re-cut town streams that later terracing or street levelling may have filled ----

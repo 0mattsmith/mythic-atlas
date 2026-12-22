@@ -387,7 +387,7 @@ varying vec2 vRUv; varying vec2 vRd; varying vec3 vRW; uniform sampler2D detailT
       const n = pts.length; if (n < 2) return; const pos = [], uv = [], rd = [], idx = []; let dist = 0; const across = kind === 'cobble' ? [0, 0.25, 0.5, 0.75, 1] : [0, 0.5, 1]; const A = across.length;
       for (let i = 0; i < n; i++) {
         const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; let tx = b.x - a.x, tz = b.z - a.z; const L = Math.hypot(tx, tz) || 1; tx /= L; tz /= L; const nx = -tz, nz = tx; if (i) dist += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
-        for (const t of across) { const o = (t - 0.5) * w; const x = pts[i].x + nx * o, z = pts[i].z + nz * o; pos.push(x, yFn(pts[i], x, z), z); uv.push(t, dist); rd.push(t, w); }
+        const pw = pts[i].w || w; for (const t of across) { const o = (t - 0.5) * pw; const x = pts[i].x + nx * o, z = pts[i].z + nz * o; pos.push(x, yFn(pts[i], x, z), z); uv.push(t, dist); rd.push(t, pw); }
         if (i < n - 1) { const v = i * A; for (let q = 0; q < A - 1; q++) idx.push(v + q, v + q + 1, v + q + A, v + q + 1, v + q + A + 1, v + q + A); } // wound to face up (the old order faced down and was culled)
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('rd', new THREE.Float32BufferAttribute(rd, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(idx); geos[kind].push(g);
@@ -416,7 +416,7 @@ varying vec2 vRUv; varying vec2 vRd; varying vec3 vRW; uniform sampler2D detailT
     for (const R of G.roads) {
       const inB = new Uint8Array(R.pts.length); for (const b of R.bridges) for (let q = b.a; q <= b.b; q++) inB[q] = 1;
       // split into runs off-bridge; bridges get their own deck geometry
-      let run = []; const flush = () => { if (run.length > 1) ribbon(run, R.w, R.kind === 'trail' ? 'trail' : 'dirt', (p, x, z) => Math.max(p.y, G.heightAt(x, z)) + 0.1); run = []; };
+      let run = []; const flush = () => { if (run.length > 1) ribbon(run, R.w, { royal: 'cobble', cobbled: 'cobble', gravel: 'gravel', dirt: 'dirt', track: 'dirt' }[R.style] || (R.kind === 'trail' ? 'trail' : 'dirt'), (p, x, z) => Math.max(p.y, G.heightAt(x, z)) + 0.1); run = []; };
       for (let i = 0; i < R.pts.length; i++) { if (inB[i] && !(i > 0 && !inB[i - 1])) { if (!inB[i]) run.push(R.pts[i]); flush(); continue; } run.push(R.pts[i]); if (inB[i]) flush(); }
       flush();
       for (const b of R.bridges) { const pts = R.pts.slice(b.a, b.b + 1).map((p) => ({ x: p.x, z: p.z, y: p.y }));
@@ -425,11 +425,11 @@ varying vec2 vRUv; varying vec2 vRd; varying vec3 vRW; uniform sampler2D detailT
         bridges.push({ pts, w: R.w + 1.4, stone: b.stone, water: b.water, style: b.style, ford: b.ford }); }
     }
     for (const T0 of G.towns) for (const l of T0.town.lines || []) {
-      if (l.fromWorld && T0.link) continue; // drawn from the world road instead (see gen.js keepThrough)
+      if (l.fromWorld && T0.turned) continue; // drawn from the world road instead (see gen.js keepThrough)
       const def = MA.TOWN_LINES[l.kind]; if (!def || def.group !== 'roads' || !l.points || l.points.length < 2) continue;
-      let wp = l.points.map((q) => T0.toW(q[0], q[1])); wp = G.resample(G.smoothLine(wp, 3), 2.5); const w = Math.max(2.2, (l.width || def.width) * X.FT * T0.scale);
-      const sandy = ['sand', 'gravel'].includes(T0.town.terrain) || [MA.T.desert, MA.T.dunes, MA.T.beach].includes(G.biomeAt ? G.biomeAt(T0.cx, T0.cz) : -1); // dirt vanishes on sand: use packed gravel there
-      const kind = l.kind === 'road_main' ? 'cobble' : l.kind === 'path' ? (sandy ? 'gravel' : 'trail') : sandy ? 'gravel' : 'dirt';
+      let wp = MA.geom.curvePts ? MA.geom.curvePts(l.points, l.closed).map((q) => T0.toW(q[0], q[1])) : G.smoothLine(l.points.map((q) => T0.toW(q[0], q[1])), 3); wp = G.resample(wp, 2.5); const w = Math.max(2.2, (l.width || def.width) * X.FT * T0.scale);
+      const sandy = !l.fromWorld && ['sand', 'gravel'].includes(T0.town.terrain) || [MA.T.desert, MA.T.dunes, MA.T.beach].includes(G.biomeAt ? G.biomeAt(T0.cx, T0.cz) : -1); // dirt vanishes on sand: use packed gravel there
+      const kind = l.kind === 'road_main' ? 'cobble' : l.kind === 'path' ? (sandy ? 'gravel' : 'trail') : sandy || l.surface === 'gravel' ? 'gravel' : 'dirt';
       ribbon(wp.map(([x, z]) => ({ x, z })), w, kind, (p, x, z) => G.heightAt(x, z) + 0.09);
       townRoads.push({ pts: wp, w, kind });
     }
