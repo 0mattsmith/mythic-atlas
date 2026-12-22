@@ -144,7 +144,7 @@
       }
       // the capital stands out, and the great cities come with their towns already built
       w.towns = w.towns || {}; const cap = p.capital && w.settlements.find((st) => st.name === p.capital); if (cap) { cap.icon = 'crown'; cap.scale = 1.35; cap.color = '#7a1f1f'; }
-      for (const st of w.settlements) { if (st !== cap && st.type !== 'city' && st.type !== 'fortified') continue; try { const town = MA.TownGen.generate(st, U.hashStr(st.id) ^ (w.seed >>> 0)); st.townId = town.id; w.towns[town.id] = town; } catch (e) { console.warn(e); } }
+      for (const st of w.settlements) { if (st !== cap && st.type !== 'city' && st.type !== 'fortified') continue; try { const town = MA.TownGen.generate(st, U.hashStr(st.id) ^ (w.seed >>> 0), { worldRef: w }); st.townId = town.id; w.towns[town.id] = town; } catch (e) { console.warn(e); } }
       w.name = p.name; w.preset = p.id; return w;
     },
     thumb(p) { return 'assets/presets/' + p.id + '.jpg'; },

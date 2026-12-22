@@ -24,7 +24,7 @@
     body.appendChild(h('div', { class: 'ts-opts-t' }, cfg.featuresTitle || 'INCLUDE (OPTIONAL)'));
     const opts = h('div', { class: 'ts-opts' }); body.appendChild(opts); const boxes = {};
     for (const [k, label] of cfg.features) { const b = h('input', { type: 'checkbox' }); boxes[k] = b; opts.appendChild(h('label', { class: 'fld chk' }, b, h('span', {}, label))); }
-    const applyDefaults = () => { const d = st.fill ? cfg.defaults(st.type) : {}; for (const k of Object.keys(boxes)) boxes[k].checked = !!d[k]; };
+    const applyDefaults = () => { const d = st.fill ? cfg.defaults(st.type) : (cfg.emptyDefaults ? cfg.emptyDefaults(st.type) : {}); for (const k of Object.keys(boxes)) boxes[k].checked = !!d[k]; };
     applyDefaults();
     fillBox.onchange = () => { st.fill = fillBox.checked; applyDefaults(); };
     if (typeSel) typeSel.onchange = () => { st.type = typeSel.value; drawSizes(); applyDefaults(); };
@@ -45,10 +45,11 @@
     mud: { name: 'Muddy', c: '#8a7050', p: '#cdb48a' }, gravel: { name: 'Gravelly / rocky', c: '#aaa596', p: '#d9cfb6' }, sand: { name: 'Sandy', c: '#e0cc96', p: '#ecdcaa' },
     swamp: { name: 'Boggy / swamp', c: '#76864e', p: '#c9c391' }, paved: { name: 'Paved stone', c: '#c3baa9', p: '#dcd2bb' },
   };
-  const FROM_WORLD = { grass: 'grass', plains: 'grass', valley: 'meadow', farmland: 'grass', forest: 'meadow', ancient: 'meadow', hills: 'gravel', mountains: 'gravel', cliffs: 'gravel', volcanic: 'gravel', desert: 'sand', dunes: 'sand', beach: 'sand', swamp: 'swamp', marsh: 'swamp', snow: 'snow', tundra: 'snow', lake: 'grass' };
+  const FROM_WORLD = { grass: 'grass', plains: 'grass', valley: 'meadow', farmland: 'grass', forest: 'meadow', ancient: 'meadow', hills: 'meadow', mountains: 'gravel', cliffs: 'gravel', volcanic: 'gravel', desert: 'sand', dunes: 'sand', beach: 'sand', swamp: 'swamp', marsh: 'swamp', snow: 'snow', tundra: 'snow', lake: 'grass' };
   MA.TownGround = {
     LIST: [['world', 'Match the world map'], ...Object.entries(GROUND).map(([k, v]) => [k, v.name])],
     fromWorld(w, stl) { try { if (!w || !w.terrain || !stl) return 'grass'; const x = U.clamp(Math.floor(stl.x), 0, w.W - 1), y = U.clamp(Math.floor(stl.y), 0, w.H - 1); const t = MA.TERRAIN[w.terrain[y * w.W + x]]; return FROM_WORLD[t && t.key] || 'grass'; } catch (e) { return 'grass'; } },
+    fromKey(k) { return FROM_WORLD[k] || 'grass'; },
     resolve(k, stl) { return !k || k === 'world' ? this.fromWorld(MA.app && MA.app.world, stl) : (GROUND[k] ? k : 'grass'); },
     color(k, paper) { const g = GROUND[k]; return g ? (paper ? g.p : g.c) : null; },
     // texture details baked into the town's ground bitmap
@@ -69,14 +70,17 @@
   MA.TownSetup = {
     // returns null (cancelled) or { type, size, fill, roads, market, ... } for MA.TownGen.generate
     open(stl, rebuild) {
+      const d0 = MA.SETTLEMENTS[stl.type] || MA.SETTLEMENTS.village; let WCX = null; try { WCX = MA.TownGen && MA.TownGen.worldContext ? MA.TownGen.worldContext(stl, d0.size[0], d0.size[1], {}) : null; } catch (e) { WCX = null; }
       return setupDialog({
         title: (rebuild ? 'Rebuild ' : 'Build ') + stl.name, intro: rebuild ? 'This replaces everything in the town with a new layout. You can undo with Ctrl+Z.' : 'Design this settlement from scratch. It starts as an empty map unless you ask for it to be filled in.',
         types: Object.entries(MA.SETTLEMENTS).map(([k, v]) => [k, v.name]), typeLabel: 'Settlement type', type: stl.type, sizes: MA.TOWN_SIZES, size: defaultSize(stl.type), unit: 'ft',
         baseSize: (t) => (MA.SETTLEMENTS[t] || MA.SETTLEMENTS.village).size,
         fill: !!rebuild, fillLabel: 'Fill it with buildings automatically', fillHint: 'Houses, shops, roads, trees and points of interest, laid out for the settlement type. Leave this unticked to start with an empty map and only the extras you tick below.',
         grounds: MA.TownGround.LIST, groundLabel: 'Ground texture', ground: (() => { const w = MA.app && MA.app.world; const t = rebuild && w && stl.townId && w.towns[stl.townId]; return (t && t.terrain) || (stl.type === 'canal_city' ? 'paved' : 'world'); })(),
-        features: TOWN_FEATURES, defaults: townDefaults, okLabel: rebuild ? 'Rebuild town' : 'Build town',
-        note: 'Everything stays editable: add, move or delete any building afterwards.',
+        features: WCX ? [['world', 'Follow the world map (sea, rivers, roads, land)']].concat(TOWN_FEATURES) : TOWN_FEATURES,
+        defaults: (t) => { const d = townDefaults(t); if (WCX) { d.world = true; d.coast = WCX.hasWater; d.river = WCX.rivers.length > 0; } return d; },
+        emptyDefaults: () => (WCX ? { world: true, coast: WCX.hasWater, river: WCX.rivers.length > 0 } : {}), okLabel: rebuild ? 'Rebuild town' : 'Build town',
+        note: (WCX && WCX.describe() ? WCX.describe() + ' ' : '') + 'Everything stays editable: add, move or delete any building afterwards.',
       });
     },
     dialog: setupDialog,

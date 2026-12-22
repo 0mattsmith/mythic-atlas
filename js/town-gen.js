@@ -67,15 +67,19 @@
       const SZ = (MA.TOWN_SIZES[opts.size] || MA.TOWN_SIZES.medium).k;
       const W = Math.round(def.size[0] * SZ / 10) * 10, H = Math.round(def.size[1] * SZ / 10) * 10;
       const town = { id: U.uid('town'), settlementId: stl.id, W, H, seed, objects: [], lines: [], polys: [], settings: MA.Town.defaultSettings() };
-      const GK = MA.TownGround ? MA.TownGround.resolve(opts.ground || V.ground, stl) : null; if (GK) town.terrain = GK;
+      const WC = MA.TownGen.worldContext(stl, W, H, opts); const gsel = opts.ground || V.ground;
+      const GK = MA.TownGround ? ((!gsel || gsel === 'world') && WC && MA.TownGround.fromKey ? MA.TownGround.fromKey(WC.mainKey) : MA.TownGround.resolve(gsel, stl)) : null; if (GK) town.terrain = GK;
       const groundTrees = { snow: { pine_tree: 6, rock: 2, boulder: 1 }, sand: { bush: 3, rock: 3, boulder: 1, fruit_tree: 0.5 }, gravel: { pine_tree: 2, rock: 4, boulder: 2, bush: 1 }, swamp: { bush: 4, oak_tree: 2, rock: 0.5 }, mud: { bush: 3, oak_tree: 3, pine_tree: 1 } }[GK];
-      const cx = W / 2 + (r() - 0.5) * W * 0.08, cy = H / 2 + (r() - 0.5) * H * 0.08;
+      let cx = W / 2 + (r() - 0.5) * W * 0.08, cy = H / 2 + (r() - 0.5) * H * 0.08;
       const big = ['city', 'fortified'].includes(type), mid = ['town', 'port', 'castle'].includes(type);
       const R = Math.min(W, H) * (V.R || (big ? 0.42 : mid ? 0.36 : 0.3));
       const water = [];
       // --- sea for ports
       let seaDir = null; const wCoast = want('coast');
-      if (wCoast === true || (wCoast == null && (type === 'port' || V.coast))) { seaDir = r.int(0, 3); const pts = []; const depth = (seaDir % 2 === 0 ? H : W) * 0.24; const n = 14;
+      const worldSea = WC && WC.hasWater && wCoast !== false ? MA.TownGen.worldWater(WC, W, H, nz) : null;
+      if (worldSea && worldSea.polys.length) { seaDir = worldSea.dir; const lakeName = () => 'Lake ' + N.place(r);
+        for (const wp of worldSea.polys) { const nm = wp.main ? (WC.lakeShare > 0.6 ? lakeName() : V.water && V.water !== 'lake' ? r.pick(V.water) : (type === 'port' || V.coast) ? 'The Harbour' : r.pick(['The Sea', 'The Bay', 'The Sound'])) : (wp.points.length > 20 && WC.lakeShare > 0.3 ? lakeName() : ''); town.polys.push({ id: U.uid('pl'), kind: 'water', points: wp.points, name: nm, color: '', fromWorld: true }); water.push(wp.points); } }
+      else if (wCoast === true || (wCoast == null && !WC && (type === 'port' || V.coast))) { seaDir = r.int(0, 3); const pts = []; const depth = (seaDir % 2 === 0 ? H : W) * 0.24; const n = 14;
         for (let i = 0; i <= n; i++) { const t = i / n; const off = depth + nz(t * 4, 3) * depth * 0.35; if (seaDir === 0) pts.push([t * W, H - off]); else if (seaDir === 1) pts.push([W - off, t * H]); else if (seaDir === 2) pts.push([t * W, off]); else pts.push([off, t * H]); }
         if (seaDir === 0) pts.push([W + 40, H + 40], [-40, H + 40]); else if (seaDir === 1) pts.push([W + 40, H + 40], [W + 40, -40]); else if (seaDir === 2) pts.push([W + 40, -40], [-40, -40]); else pts.push([-40, H + 40], [-40, -40]);
         town.polys.push({ id: U.uid('pl'), kind: 'water', points: pts, name: V.water === 'lake' ? 'Lake ' + N.place(r) : V.water ? r.pick(V.water) : 'The Harbour', color: '' }); water.push(pts); }
@@ -83,15 +87,24 @@
       // --- river
       const rivers = [];
       const riverChance = { village: 0.35, farming: 0.45, town: 0.4, city: 0.45, fortified: 0.35, castle: 0.3, port: 0.25, mining: 0.5, ruins: 0.35 }[type] || 0.3;
-      const wRiver = want('river'); if (wRiver === true || (wRiver == null && (V.river || r() < riverChance))) { const vert = r() < 0.5; const pts = []; const n = 9; const off = (r() - 0.5) * 0.5; for (let i = 0; i <= n; i++) { const t = i / n; const m = nz(t * 3, 7) * 0.18; if (vert) pts.push([W * (0.5 + off * 0.6 + m), -30 + t * (H + 60)]); else pts.push([-30 + t * (W + 60), H * (0.5 + off * 0.6 + m)]); }
+      const wRiver = want('river'); const worldRivers = WC && wRiver !== false ? WC.rivers : [];
+      for (const wr of worldRivers) { const LT = MA.Links && wr.line.link && MA.Links.TYPES && MA.Links.TYPES[MA.Links.styleKey(wr.line)]; const kind = LT && MA.TOWN_LINES[LT.town] ? LT.town : wr.width < 24 ? 'stream' : 'river'; const l = { id: U.uid('ln'), kind, points: wr.points, width: LT && LT.townW ? LT.townW : wr.width, closed: false, name: wr.line.name || (kind === 'river' ? 'River ' + N.place(r) : ''), fromWorldRiver: wr.line.id }; town.lines.push(l); rivers.push(l); }
+      // terrain from the world map: bog pools in swamp and marsh
+      if (WC && WC.frac('swamp', 'marsh') > 0.15) { let made = 0; const want0 = 3 + Math.round(WC.frac('swamp', 'marsh') * 6); for (let i = 0; i < 300 && made < want0; i++) { const x = r() * W, y = r() * H; const k = WC.keyAt(x, y); if (k !== 'swamp' && k !== 'marsh') continue; if (Math.hypot(x - cx, y - cy) < R * 0.55 || inWater(x, y)) continue; const rr = 14 + r() * 26; const pts = []; for (let q = 0; q < 12; q++) { const a = q / 12 * Math.PI * 2, f = 0.7 + r() * 0.5; pts.push([Math.round((x + Math.cos(a) * rr * f) * 10) / 10, Math.round((y + Math.sin(a) * rr * f * 0.7) * 10) / 10]); } town.polys.push({ id: U.uid('pl'), kind: 'water', points: pts, name: '', color: '', bog: true }); water.push(pts); made++; } }
+      if (!worldRivers.length && (wRiver === true || (wRiver == null && (V.river || (!WC && r() < riverChance))))) { const vert = r() < 0.5; const pts = []; const n = 9; const off = (r() - 0.5) * 0.5; for (let i = 0; i <= n; i++) { const t = i / n; const m = nz(t * 3, 7) * 0.18; if (vert) pts.push([W * (0.5 + off * 0.6 + m), -30 + t * (H + 60)]); else pts.push([-30 + t * (W + 60), H * (0.5 + off * 0.6 + m)]); }
         const kind = ['village', 'farming', 'mining', 'ruins'].includes(type) ? 'stream' : 'river'; const l = { id: U.uid('ln'), kind, points: pts, width: kind === 'river' ? 30 + r() * 12 : 12 + r() * 5, closed: false, name: kind === 'river' ? 'River ' + N.place(r) : '' }; town.lines.push(l); rivers.push(l); }
       const nearRiver = (x, y, pad) => rivers.some((l) => G.distToPolyline(x, y, l.points) < l.width / 2 + pad);
       // --- main roads
       const roads = []; const nMain = want('roads') === false ? 0 : V.nMain || { village: 2, farming: 2, mining: 2, town: 3, city: 4, fortified: 4, castle: 3, port: 3, ruins: 2 }[type] || 2;
       const a0 = r() * Math.PI * 2; const seaAng = seaDir == null ? null : [Math.PI / 2, 0, -Math.PI / 2, Math.PI][seaDir];
-      for (let k = 0; k < nMain; k++) { let ang = a0 + k * Math.PI * 2 / nMain + (r() - 0.5) * 0.5; if (k === 0 && seaAng != null) ang = seaAng;
+      const exitAngs = []; if (WC && nMain > 0 && WC.roads.length) { // world roads crossing the town become its main streets (tagged so MA.ThroughRoads does not add them again)
+        let bestP = null, bd = R * 0.6; for (const c of WC.roads) for (const p of c.points) { const d = Math.hypot(p[0] - cx, p[1] - cy); if (d < bd) { bd = d; bestP = p; } } if (bestP) { cx = bestP[0]; cy = bestP[1]; }
+        for (const c of WC.roads) { const LT = MA.Links && c.line.link && MA.Links.TYPES && MA.Links.TYPES[MA.Links.styleKey(c.line)]; const kind = LT && MA.TOWN_LINES[LT.town] ? LT.town : c.line.kind === 'trail' ? 'path' : (big || mid) ? 'road_main' : 'road'; const l = { id: U.uid('ln'), kind, points: c.points.map((p) => p.slice()), width: LT && LT.townW ? LT.townW : MA.TOWN_LINES[kind].width, closed: false, name: c.line.name || '', fromWorld: c.line.id }; town.lines.push(l); roads.push(l); for (const p of [c.points[0], c.points[c.points.length - 1]]) exitAngs.push(Math.atan2(p[1] - cy, p[0] - cx)); } }
+      const angGap = (a) => exitAngs.reduce((m, e) => { let d = Math.abs(a - e) % (Math.PI * 2); if (d > Math.PI) d = Math.PI * 2 - d; return Math.min(m, d); }, 9);
+      const nRand = !exitAngs.length ? nMain : Math.max(seaAng != null ? 1 : 0, nMain - Math.ceil(exitAngs.length / 2));
+      for (let k = 0; k < nRand; k++) { let ang = a0 + k * Math.PI * 2 / nRand + (r() - 0.5) * 0.5; if (k === 0 && seaAng != null) ang = seaAng; else if (exitAngs.length) { let bA = ang, bG = -1; for (let q = 0; q < 16; q++) { const a = a0 + q / 16 * Math.PI * 2; const gp = angGap(a); if (gp > bG) { bG = gp; bA = a; } } ang = bA; exitAngs.push(ang); }
         const pts = [[cx, cy]]; let x = cx, y = cy; const step = 70; let a = ang;
-        for (let s = 0; s < 40; s++) { a += (r() - 0.5) * 0.35; x += Math.cos(a) * step; y += Math.sin(a) * step; pts.push([x, y]); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) break; if (k === 0 && seaAng != null && inWater(x, y)) break; }
+        for (let s = 0; s < 40; s++) { a += (r() - 0.5) * 0.35; x += Math.cos(a) * step; y += Math.sin(a) * step; pts.push([x, y]); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) break; if (inWater(x, y)) break; }
         const kind = (type === 'ruins' || V.paths) ? 'path' : (big || mid) && k < 2 ? 'road_main' : 'road';
         const l = { id: U.uid('ln'), kind, points: pts, width: MA.TOWN_LINES[kind].width, closed: false, name: '' }; town.lines.push(l); roads.push(l); }
       // --- secondary roads
@@ -108,14 +121,14 @@
       let wallKind = type === 'fortified' ? 'castle_wall' : type === 'city' ? (r() < 0.6 ? 'stone_wall' : null) : type === 'castle' ? 'castle_wall' : (type === 'village' || type === 'mining') && r() < 0.35 ? 'palisade' : type === 'ruins' && r() < 0.5 ? 'stone_wall' : null;
       if ('walls' in V) wallKind = typeof V.walls === 'function' ? V.walls(r) : V.walls;
       { const ww = want('walls'); if (ww === false) wallKind = null; else if (ww === true && !wallKind) wallKind = ['village', 'farming', 'mining'].includes(type) ? 'palisade' : 'stone_wall'; }
-      if (wallKind) { const n = type === 'castle' ? 6 : 12; const WR = type === 'castle' ? Math.min(W, H) * 0.2 : R * 0.95; const pts = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + r() * 0.2; const rr = WR * (0.88 + r() * 0.22); pts.push([cx + Math.cos(a) * rr * (W > H ? 1.15 : 1), cy + Math.sin(a) * rr]); }
+      if (wallKind) { const n = type === 'castle' ? 6 : 12; const WR = type === 'castle' ? Math.min(W, H) * 0.2 : R * 0.95; const pts = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + r() * 0.2; const rr = WR * (0.88 + r() * 0.22); let f = 1; const wx = (ff) => cx + Math.cos(a) * rr * ff * (W > H ? 1.15 : 1), wy = (ff) => cy + Math.sin(a) * rr * ff; while (f > 0.35 && (inWater(wx(f), wy(f)) || inWater(wx(f + 0.08), wy(f + 0.08)))) f -= 0.05; pts.push([U.clamp(wx(f), 12, W - 12), U.clamp(wy(f), 12, H - 12)]); }
         wall = { id: U.uid('ln'), kind: wallKind, points: pts, width: MA.TOWN_LINES[wallKind].width, closed: true, name: '' }; town.lines.push(wall); }
       // --- placement machinery
       const placed = []; const grid = new Map(); const GS = 60;
       const gkey = (x, y) => (Math.floor(x / GS) + 1000) * 10000 + Math.floor(y / GS) + 1000;
       const addGrid = (b) => { const rr = Math.hypot(b.w, b.h) / 2 + 4; for (let gx = Math.floor((b.x - rr) / GS); gx <= Math.floor((b.x + rr) / GS); gx++) for (let gy = Math.floor((b.y - rr) / GS); gy <= Math.floor((b.y + rr) / GS); gy++) { const k = (gx + 1000) * 10000 + gy + 1000; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b); } };
       const overlaps = (b, pad) => { const rr = Math.hypot(b.w, b.h) / 2 + pad + 4; const seen = new Set(); for (let gx = Math.floor((b.x - rr) / GS); gx <= Math.floor((b.x + rr) / GS); gx++) for (let gy = Math.floor((b.y - rr) / GS); gy <= Math.floor((b.y + rr) / GS); gy++) { const arr = grid.get((gx + 1000) * 10000 + gy + 1000); if (!arr) continue; for (const o of arr) { if (seen.has(o)) continue; seen.add(o); if (G.rectsOverlap(b, o, pad)) return true; } } return false; };
-      const fits = (b, opt = {}) => { const m = 8; const cs = G.rectCorners(b); for (const c of cs) { if (c[0] < m || c[1] < m || c[0] > W - m || c[1] > H - m) return false; if (inWater(c[0], c[1]) && !opt.water) return false; if (!opt.ignoreRoads && roadDist(c[0], c[1]) < 1.5) return false; if (nearRiver(c[0], c[1], 3) && !opt.water) return false; if (wall && !opt.ignoreWall && G.distToPolyline(c[0], c[1], wall.points, true) < wall.width / 2 + 4) return false; } if ((!opt.ignoreRoads && roadDist(b.x, b.y) < 1.5) || (inWater(b.x, b.y) && !opt.water) || (nearRiver(b.x, b.y, 3) && !opt.water)) return false; return !overlaps(b, opt.pad != null ? opt.pad : 3); };
+      const fits = (b, opt = {}) => { const m = 8; const cs = G.rectCorners(b); for (const c of cs) { if (c[0] < m || c[1] < m || c[0] > W - m || c[1] > H - m) return false; if (WC && !opt.water && !opt.force && WC.blocked(c[0], c[1])) return false; if (inWater(c[0], c[1]) && !opt.water) return false; if (!opt.ignoreRoads && roadDist(c[0], c[1]) < 1.5) return false; if (nearRiver(c[0], c[1], 3) && !opt.water) return false; if (wall && !opt.ignoreWall && G.distToPolyline(c[0], c[1], wall.points, true) < wall.width / 2 + 4) return false; } if ((!opt.ignoreRoads && roadDist(b.x, b.y) < 1.5) || (inWater(b.x, b.y) && !opt.water) || (nearRiver(b.x, b.y, 3) && !opt.water)) return false; return !overlaps(b, opt.pad != null ? opt.pad : 3); };
       const insideWall = (x, y) => !wall || G.pointInPoly(x, y, wall.points);
       // slots along roads
       const slots = [];
@@ -168,7 +181,7 @@
       const resMix = V.resMix || (big ? { stone_house: 5, wooden_house: 3, cottage: 1, mansion: 0.3 } : type === 'village' || type === 'farming' ? { cottage: 5, wooden_house: 2 } : type === 'mining' ? { cottage: 3, wooden_house: 4 } : { wooden_house: 4, stone_house: 3, cottage: 2 });
       let guard = 0; while (placed.length < maxB && guard++ < maxB * 3) { const t = r.weighted(resMix); const b = tryPlace(t, { maxD: R * 1.2, skip: 0.55, random: true, inside: wall && r() < 0.85 }); if (!b && guard > maxB * 2) break; }
       // --- port: harbour and docks
-      if (fill && (type === 'port' || V.docks) && water.length) { const dockList = V.docks || ['harbour', 'dock', 'dock', 'dock']; const shore = water[0]; const sv = [Math.cos(seaAng), Math.sin(seaAng)]; let made = 0;
+      if (fill && (type === 'port' || V.docks) && water.length && seaAng != null) { const dockList = V.docks || ['harbour', 'dock', 'dock', 'dock']; const shore = water[0]; const sv = [Math.cos(seaAng), Math.sin(seaAng)]; let made = 0;
         for (let i = 2; i < shore.length - 3 && made < dockList.length; i += dockList.length > 4 ? 2 : 3) { const p = shore[i]; const bt = dockList[made]; const off = MA.BUILDINGS[bt].h * 0.42; const h = placeFree(bt, p[0] + sv[0] * off, p[1] + sv[1] * off, seaAng - Math.PI / 2, { water: true, pad: 2 }); if (h) { made++; if (bt === 'harbour') h.name = 'Harbour of ' + stl.name; } }
         for (let i = 0; i < (V.boats || 6); i++) { const p = shore[r.int(1, shore.length - 4)]; const bx = p[0] + sv[0] * (70 + r() * 60) + (r() - 0.5) * 40, by = p[1] + sv[1] * (70 + r() * 60) + (r() - 0.5) * 40; if (inWater(bx, by) && !overlaps({ x: bx, y: by, w: 26, h: 26, rot: 0 }, 2)) town.objects.push({ id: U.uid('ob'), kind: 'decor', type: 'boat', x: bx, y: by, w: 26, h: 9, rot: r() * Math.PI, color: '' }); } }
       // --- farms and windmills on the outskirts
@@ -181,8 +194,8 @@
         for (let i = 0; i < n; i++) { const a0 = off + i * Math.PI * 2 / n, a1 = off + (i + 1) * Math.PI * 2 / n; const pts = [[cx + Math.cos((a0 + a1) / 2) * R * 0.12, cy + Math.sin((a0 + a1) / 2) * R * 0.12]]; for (let k = 0; k <= 6; k++) { const a = a0 + (a1 - a0) * k / 6; pts.push([cx + Math.cos(a) * R * 1.05, cy + Math.sin(a) * R * 1.05]); } town.polys.push({ id: U.uid('pl'), kind: 'district', points: pts.map((p) => [U.clamp(p[0], 4, W - 4), U.clamp(p[1], 4, H - 4)]), name: names[i], color: MA.DISTRICT_COLORS[(i * 3 + r.int(0, 7)) % MA.DISTRICT_COLORS.length] }); } }
       // --- decorations
       const decorFree = (x, y, rad) => x > 6 && y > 6 && x < W - 6 && y < H - 6 && !inWater(x, y) && !nearRiver(x, y, rad + 2) && roadDist(x, y) > rad + 1 && !overlaps({ x, y, w: rad * 2, h: rad * 2, rot: 0 }, 1) && (!wall || G.distToPolyline(x, y, wall.points, true) > wall.width + rad);
-      const nTrees = want('trees') === false ? 0 : Math.round(SZ * SZ * ({ village: 140, farming: 130, town: 110, city: 70, fortified: 70, castle: 120, port: 70, mining: 70, ruins: 160 }[type] || 90) * (V.trees || 1));
-      for (let i = 0; i < nTrees * 3 && i < 2000 * SZ * SZ; i++) { const x = r() * W, y = r() * H; const dC = Math.hypot(x - cx, y - cy); if (dC < R * 0.75 && r() < 0.85) continue; const n2 = nz(x / 120, y / 120); if (n2 < -0.05 && r() < 0.8) continue; const tt = V.treeMix ? r.weighted(V.treeMix) : groundTrees && type !== 'mining' ? r.weighted(groundTrees) : type === 'mining' ? r.weighted({ pine_tree: 5, oak_tree: 1, rock: 2, boulder: 1 }) : r.weighted({ oak_tree: 5, pine_tree: 2, bush: 2, fruit_tree: type === 'farming' ? 2 : 0.3, rock: 0.4 }); const dd = MA.DECOR[tt]; const sc = 0.8 + r() * 0.5; const ww = dd.w * sc; if (!decorFree(x, y, ww / 2)) continue; const o = { id: U.uid('ob'), kind: 'decor', type: tt, x, y, w: ww, h: tt === 'rock' || tt === 'boulder' ? dd.h * sc : ww, rot: r() * Math.PI * 2, color: '' }; town.objects.push(o); addGrid(o); if (town.objects.filter((q) => q.kind === 'decor').length > nTrees) break; }
+      const nTrees = want('trees') === false ? 0 : Math.round(SZ * SZ * ({ village: 140, farming: 130, town: 110, city: 70, fortified: 70, castle: 120, port: 70, mining: 70, ruins: 160 }[type] || 90) * (V.trees || 1) * (WC ? WC.treeMul : 1));
+      for (let i = 0; i < nTrees * 3 && i < 2000 * SZ * SZ; i++) { const x = r() * W, y = r() * H; const dC = Math.hypot(x - cx, y - cy); if (dC < R * 0.75 && r() < 0.85) continue; const n2 = nz(x / 120, y / 120); const wk = WC ? WC.keyAt(x, y) : null; const wm = wk && WORLD_MIX[wk]; if (wm && wm.skip && r() < wm.skip) continue; if (n2 < -0.05 && r() < 0.8 && !(wm && wm.dense)) continue; const tt = wm && wm.hard ? r.weighted(wm.mix) : V.treeMix ? r.weighted(V.treeMix) : wm ? r.weighted(wm.mix) : groundTrees && type !== 'mining' ? r.weighted(groundTrees) : type === 'mining' ? r.weighted({ pine_tree: 5, oak_tree: 1, rock: 2, boulder: 1 }) : r.weighted({ oak_tree: 5, pine_tree: 2, bush: 2, fruit_tree: type === 'farming' ? 2 : 0.3, rock: 0.4 }); const dd = MA.DECOR[tt]; const sc = 0.8 + r() * 0.5; const ww = dd.w * sc; if (!decorFree(x, y, ww / 2)) continue; const o = { id: U.uid('ob'), kind: 'decor', type: tt, x, y, w: ww, h: tt === 'rock' || tt === 'boulder' ? dd.h * sc : ww, rot: r() * Math.PI * 2, color: '' }; town.objects.push(o); addGrid(o); if (town.objects.filter((q) => q.kind === 'decor').length > nTrees) break; }
       // props near specific buildings
       for (const b of placed.slice()) { const cs = Math.cos(b.rot), sn = Math.sin(b.rot); const side = (ox, oy) => [b.x + ox * cs - oy * sn, b.y + ox * sn + oy * cs];
         if (['trading_post', 'general_store', 'harbour', 'blacksmith'].includes(b.type) && r() < 0.8) { const [x, y] = side(b.w / 2 + 6, (r() - 0.5) * b.h * 0.5); if (decorFree(x, y, 4)) town.objects.push({ id: U.uid('ob'), kind: 'decor', type: r() < 0.5 ? 'crates' : 'barrels', x, y, w: 7, h: 7, rot: r() * 6, color: '' }); }
@@ -219,6 +232,80 @@
       if (!c.decorFree(x, y, Math.max(w, h) / 2)) continue; const ob = { id: U.uid('ob'), kind: 'decor', type, x, y, w, h, rot: o.rot != null ? o.rot : c.r() * Math.PI * 2, color: o.colors ? c.r.pick(o.colors) : '' }; c.town.objects.push(ob); c.addGrid(ob); made++; } return made; };
   const poi = (c, type, name, notes, hidden) => { for (let k = 0; k < 60; k++) { const x = c.r() * c.W, y = c.r() * c.H; if (!c.decorFree(x, y, 4)) continue; c.town.objects.push({ id: U.uid('ob'), kind: 'poi', type, x, y, w: 8, h: 8, rot: 0, name, notes, hidden: !!hidden, color: '' }); return; } };
   const TENTS = ['#b8a27a', '#9a6b4a', '#c9b48a', '#7a5a3a', '#a8483a'];
+
+  // ---- what the world map shows under and around a settlement, in town feet (see MA.ThroughRoads.frame)
+  // opts.world === false turns it off; opts.worldRef passes a world that is not the open one (prebuilt maps)
+  const LAND_WORDS = { forest: 'woodland', ancient: 'old forest', hills: 'hills', mountains: 'mountain slopes', cliffs: 'cliffs', swamp: 'boggy ground', marsh: 'marshland', desert: 'desert sand', dunes: 'sand dunes', beach: 'beach', snow: 'snow', tundra: 'frozen tundra', farmland: 'farmland', plains: 'open plains', grass: 'grassland', valley: 'a green valley', volcanic: 'volcanic rock' };
+  MA.TownGen.worldContext = function (stl, W, H, opts) {
+    opts = opts || {}; if (opts.world === false || !stl) return null;
+    const world = opts.worldRef || (MA.app && MA.app.world); const TR = MA.ThroughRoads;
+    if (!world || !TR || !world.terrain || !world.elev || !world.W || !(world.settlements || []).includes(stl)) return null;
+    let F; try { F = TR.frame(world, stl, { W, H }); } catch (e) { return null; }
+    const WW = world.W, WH = world.H, TER = MA.TERRAIN, LAKE = MA.T.lake;
+    const cellWet = (i, j) => { i = U.clamp(i, 0, WW - 1); j = U.clamp(j, 0, WH - 1); const c = j * WW + i; return world.elev[c] <= 0 || world.terrain[c] === LAKE ? 1 : 0; };
+    const keyAtCell = (wx, wy) => { const i = U.clamp(Math.floor(wx), 0, WW - 1), j = U.clamp(Math.floor(wy), 0, WH - 1); const c = j * WW + i; if (world.elev[c] <= 0) return 'sea'; const t = TER[world.terrain[c]]; return t ? t.key : 'grass'; };
+    const wetAt = (fx, fy) => { const q = F.toCell(fx, fy); const u = q[0] - 0.5, v = q[1] - 0.5; const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j; return (cellWet(i, j) * (1 - a) + cellWet(i + 1, j) * a) * (1 - b) + (cellWet(i, j + 1) * (1 - a) + cellWet(i + 1, j + 1) * a) * b; };
+    const keyAt = (fx, fy) => { const q = F.toCell(fx, fy); return keyAtCell(q[0], q[1]); };
+    const S = 20; const counts = {}; let land = 0, wet = 0, tot = 0, lake = 0;
+    for (let y = S / 2; y < H; y += S) for (let x = S / 2; x < W; x += S) { tot++; const k = keyAt(x, y); if (wetAt(x, y) > 0.5) { wet++; if (k === 'lake') lake++; continue; } if (k === 'sea' || k === 'lake') continue; counts[k] = (counts[k] || 0) + 1; land++; }
+    const frac = (...ks) => land ? ks.reduce((s, k) => s + (counts[k] || 0), 0) / land : 0;
+    let mainKey = 'grass', best = 0; for (const [k, n] of Object.entries(counts)) if (n > best) { best = n; mainKey = k; }
+    const centreWet = wetAt(W / 2, H / 2) > 0.5; const wetFrac = tot ? wet / tot : 0; const hasWater = !centreWet && wetFrac > 0.02;
+    // which side the water lies on
+    const edge = [0, 0, 0, 0]; for (let s = 0; s <= 20; s++) { const t = s / 20; edge[0] += wetAt(t * W, H - 2) > 0.5 ? 1 : 0; edge[1] += wetAt(W - 2, t * H) > 0.5 ? 1 : 0; edge[2] += wetAt(t * W, 2) > 0.5 ? 1 : 0; edge[3] += wetAt(2, t * H) > 0.5 ? 1 : 0; }
+    let side = -1, sb = 2; edge.forEach((v, i) => { if (v > sb) { sb = v; side = i; } });
+    // world rivers through the town, densified so long segments are not missed
+    const rivers = []; const Dr = MA.draw;
+    for (const ln of world.lines || []) { if (ln.kind !== 'river' || !ln.points || ln.points.length < 2) continue;
+      const raw = (Dr && Dr.smoothPts ? Dr.smoothPts(ln.points, 3) : ln.points).map((p) => F.toTown(p[0], p[1])); const pts = [];
+      for (let i = 0; i < raw.length - 1; i++) { const a = raw[i], b = raw[i + 1]; const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 20)); for (let s = 0; s < n; s++) pts.push([a[0] + (b[0] - a[0]) * s / n, a[1] + (b[1] - a[1]) * s / n]); } pts.push(raw[raw.length - 1]);
+      const M = 60; const inside = (p) => p[0] > -M && p[1] > -M && p[0] < W + M && p[1] < H + M; let cur = null; const pieces = [];
+      for (let i = 0; i < pts.length; i++) { const p = pts[i]; if (inside(p)) { if (!cur) cur = []; cur.push(p); } else if (cur) { cur.push(p); pieces.push(cur); cur = null; } } if (cur) pieces.push(cur);
+      const wcell = ln.width || (MA.WORLD_LINES.river || {}).width || 0.55;
+      for (const pc of pieces) if (pc.length >= 3) rivers.push({ line: ln, points: (MA.geom.simplify ? MA.geom.simplify(pc, 3) : pc).map((p) => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]), width: U.clamp(wcell * F.k * 0.5, 16, 56) }); }
+    let roads = []; try { roads = TR.crossings(world, stl, { W, H }); } catch (e) { roads = []; }
+    const rough = frac('mountains', 'cliffs') < 0.6; const ROUGH = new Set(['mountains', 'cliffs']);
+    const WC = { world, F, wetAt, keyAt, counts, frac, land, wetFrac, lakeShare: wet ? lake / wet : 0, centreWet, hasWater, side, mainKey, rivers, roads,
+      blocked: (x, y) => rough && ROUGH.has(keyAt(x, y)),
+      treeMul: U.clamp(1 + 1.6 * frac('forest', 'ancient') + 0.4 * frac('mountains', 'cliffs', 'hills') - 0.7 * frac('desert', 'dunes', 'beach'), 0.25, 2.6),
+      describe() { const out = []; const sides = ['south', 'east', 'north', 'west'];
+        if (hasWater) out.push((this.lakeShare > 0.6 ? 'a lake' : 'the sea') + (side >= 0 ? ' to the ' + sides[side] : ''));
+        const rn = [...new Set(rivers.map((rv) => rv.line.name || ''))]; if (rivers.length) out.push(rn.filter(Boolean).length ? rn.filter(Boolean).join(' and ') : 'a river');
+        const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).filter(([, n]) => n / land > 0.18).slice(0, 2).map(([k]) => LAND_WORDS[k] || k); if (top.length) out.push(top.join(' and '));
+        const nr = new Set(roads.map((c) => c.line.id)).size; if (nr) out.push(nr === 1 ? 'a road' : nr + ' roads');
+        return out.length ? 'On the world map this place has ' + out.join(', ') + '. With "Follow the world map" ticked, the town plan matches it.' : ''; },
+    };
+    return WC;
+  };
+  // water polygons from the world map: the main shore runs along the wettest edge (so harbours and docks work), other lakes become blobs
+  MA.TownGen.worldWater = function (WC, W, H, nz) {
+    const S = 16, NX = Math.ceil(W / S) + 1, NY = Math.ceil(H / S) + 1; const g = new Uint8Array(NX * NY);
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const x = Math.min(W, i * S), y = Math.min(H, j * S); g[j * NX + i] = WC.wetAt(x, y) > 0.5 + nz(x / 110, y / 110) * 0.14 ? 1 : 0; }
+    const wet = (i, j) => g[U.clamp(j, 0, NY - 1) * NX + U.clamp(i, 0, NX - 1)];
+    const sc = [0, 0, 0, 0]; for (let i = 0; i < NX; i++) { sc[0] += wet(i, NY - 1); sc[2] += wet(i, 0); } for (let j = 0; j < NY; j++) { sc[1] += wet(NX - 1, j); sc[3] += wet(0, j); } sc[0] /= NX; sc[2] /= NX; sc[1] /= NY; sc[3] /= NY;
+    let dir = -1, best = 0.12; sc.forEach((v, i) => { if (v > best) { best = v; dir = i; } });
+    const polys = []; const cellOf = (a, d) => dir === 0 ? [a, NY - 1 - d] : dir === 1 ? [NX - 1 - d, a] : dir === 2 ? [a, d] : [d, a];
+    if (dir >= 0) { const along = dir % 2 === 0 ? NX : NY, depthMax = dir % 2 === 0 ? NY : NX; const n = Math.min(30, along - 1); let prof = [];
+      for (let s = 0; s <= n; s++) { const a = Math.round(s / n * (along - 1)); let d = 0; while (d < depthMax - 3) { const c = cellOf(a, d); if (!wet(c[0], c[1])) break; d++; } prof.push(d); }
+      prof = prof.map((d, i) => d === 0 ? 0 : (prof[Math.max(0, i - 1)] + d * 2 + prof[Math.min(prof.length - 1, i + 1)]) / 4);
+      const pts = prof.map((d, s) => { const t = s / n, off = d > 0.3 ? d * S - S * 0.4 : -14; return dir === 0 ? [t * W, H - off] : dir === 1 ? [W - off, t * H] : dir === 2 ? [t * W, off] : [off, t * H]; });
+      if (dir === 0) pts.push([W + 40, H + 40], [-40, H + 40]); else if (dir === 1) pts.push([W + 40, H + 40], [W + 40, -40]); else if (dir === 2) pts.push([W + 40, -40], [-40, -40]); else pts.push([-40, H + 40], [-40, -40]);
+      polys.push({ points: pts.map((p) => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]), main: true }); }
+    const used = new Uint8Array(NX * NY); const inMain = (i, j) => polys.length && G.pointInPoly(Math.min(W, i * S), Math.min(H, j * S), polys[0].points);
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const k0 = j * NX + i; if (!g[k0] || used[k0] || inMain(i, j)) continue;
+      const comp = []; const st = [k0]; used[k0] = 1; while (st.length) { const k = st.pop(); comp.push(k); const ci = k % NX, cj = (k / NX) | 0; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = ci + di, nj = cj + dj; if (ni < 0 || nj < 0 || ni >= NX || nj >= NY) continue; const nk = nj * NX + ni; if (g[nk] && !used[nk] && !inMain(ni, nj)) { used[nk] = 1; st.push(nk); } } }
+      if (comp.length < 5) continue; let mx = 0, my = 0; for (const k of comp) { mx += (k % NX) * S; my += ((k / NX) | 0) * S; } mx /= comp.length; my /= comp.length;
+      const B = 24, rad = new Array(B).fill(0); for (const k of comp) { const x = (k % NX) * S - mx, y = ((k / NX) | 0) * S - my; const b = Math.floor(((Math.atan2(y, x) + Math.PI) / (Math.PI * 2)) * B) % B; rad[b] = Math.max(rad[b], Math.hypot(x, y) + S * 0.7); }
+      for (let pass = 0; pass < 3; pass++) for (let b = 0; b < B; b++) if (!rad[b]) rad[b] = (rad[(b + B - 1) % B] + rad[(b + 1) % B]) / 2 || S;
+      polys.push({ points: rad.map((rr, b) => { const a = (b + 0.5) / B * Math.PI * 2 - Math.PI; return [Math.round(U.clamp(mx + Math.cos(a) * rr, -30, W + 30) * 10) / 10, Math.round(U.clamp(my + Math.sin(a) * rr, -30, H + 30) * 10) / 10]; }), main: !polys.length }); }
+    return { dir: dir >= 0 ? dir : null, polys };
+  };
+  // trees and rocks to suit the world terrain at a spot
+  const WORLD_MIX = { forest: { mix: { oak_tree: 4, pine_tree: 3, bush: 2 }, dense: 1 }, ancient: { mix: { oak_tree: 5, pine_tree: 1, bush: 2 }, dense: 1 }, mountains: { mix: { rock: 4, boulder: 3, pine_tree: 2 }, hard: 1 }, cliffs: { mix: { rock: 4, boulder: 4 }, hard: 1 },
+    hills: { mix: { oak_tree: 2, pine_tree: 2, rock: 2, boulder: 1, bush: 1 } }, desert: { mix: { rock: 3, boulder: 1, bush: 1 }, skip: 0.75, hard: 1 }, dunes: { mix: { rock: 1, bush: 1 }, skip: 0.9, hard: 1 }, beach: { mix: { bush: 2, rock: 1 }, skip: 0.7 },
+    snow: { mix: { pine_tree: 5, rock: 2, boulder: 1 } }, tundra: { mix: { pine_tree: 2, rock: 3, boulder: 2 }, skip: 0.4 }, swamp: { mix: { bush: 4, oak_tree: 2 } }, marsh: { mix: { bush: 5, oak_tree: 1 } }, volcanic: { mix: { rock: 3, boulder: 3 }, skip: 0.5, hard: 1 },
+    farmland: { mix: { fruit_tree: 2, oak_tree: 2, bush: 2 }, skip: 0.5 }, plains: { mix: { oak_tree: 3, bush: 3 }, skip: 0.4 } };
+  MA.TownGen.WORLD_MIX = WORLD_MIX;
   MA.TownGen.VARIANTS = {
     mining: { specials: () => ['tavern', 'blacksmith', 'blacksmith', 'general_store', 'barracks', 'stables', 'trading_post', 'shrine'], resMix: { wooden_house: 4, cottage: 3, stone_house: 1 },
       treeMix: { pine_tree: 5, rock: 3, boulder: 2, oak_tree: 1 },
