@@ -49,3 +49,27 @@ body:not([data-mode="world"]) #stage #crumbs { max-width: calc(100% - 24px); }
 .tool-sec.dragging { opacity: .45; }
 .tool-sec.drop-before { box-shadow: 0 -3px 0 0 var(--gold2); }
 .tool-sec.drop-after { box-shadow: 0 3px 0 0 var(--gold2); }
+
+/* favourites, the padlock and hidden sections */
+.tool-lock { flex: none; width: 28px; display: grid; place-items: center; padding: 3px; }
+.tool-lock svg { width: 15px; height: 15px; fill: var(--gold2); }
+.tool-lock.on { background: linear-gradient(#8a6a24, #5e4512); border-color: var(--gold); }
+.tool-sec-title { display: flex; align-items: center; }
+.tool-sec-title .chev { flex: none; }
+.tool-sec-name { flex: 1; min-width: 0; }
+.tool-sec-title[draggable="true"] { cursor: grab; }
+.tool-star { flex: none; padding: 0 3px; font-family: sans-serif; font-size: 14px; line-height: 1; color: #6b4e33; opacity: 0; cursor: pointer; }
+.tool-star.on { color: #a3311f; }
+.tool-sec-title:hover .tool-star, .tool-sec-title:focus-visible .tool-star, .tool-btn:hover .tool-star, .tool-btn:focus-visible .tool-star, .tool-star.on { opacity: 1; }
+.tool-star:hover { color: #c9862b; }
+@media (hover: none) { .tool-star { opacity: .6; } }
+#tools .tool-btn { position: relative; }
+.tool-btn .tool-star { position: absolute; top: 1px; right: 0; padding: 2px 3px; }
+.tool-favs { margin-bottom: 8px; padding: 5px 5px 0; border: 1px solid var(--gold); border-radius: 6px; background: rgba(201,162,39,.14); }
+.tool-favs-t { font-family: var(--title); font-weight: 700; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--gold2); padding: 1px 3px 5px; }
+.tool-favs-grid { margin-bottom: 5px; padding: 5px; border-radius: 5px; background: var(--parch); }
+.tool-favs-grid:empty { display: none; }
+.tool-hid-t { margin-top: 12px; padding: 0 3px 4px; font-family: var(--title); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #d8c494; }
+.tool-hid { min-height: 60px; padding-top: 8px; border-top: 2px dashed #b8a57e; }
+.tool-hid .tool-sec { opacity: .7; }
+.tool-hid-hint { padding: 6px 3px; font-size: 12.5px; font-style: italic; color: #b8a57e; }
