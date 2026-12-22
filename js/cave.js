@@ -203,7 +203,7 @@
     // ----- painting -----
     paintAt(wx, wy) {
       const c = this.cave, p = PAINT[this.tool.slice(6)]; if (!p) return; const r = this.brush; const cx = wx / CS - 0.5, cy = wy / CS - 0.5; let ch = false;
-      for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) { if (x < 1 || y < 1 || x >= c.cols - 1 || y >= c.rows - 1) continue; if (Math.hypot(x - cx, y - cy) > r + 0.25) continue; const i = y * c.cols + x; if (this.g[i] !== p.v) { this.g[i] = p.v; ch = true; } }
+      for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) { if (x < 1 || y < 1 || x >= c.cols - 1 || y >= c.rows - 1) continue; if (r === 0 ? (x !== Math.round(cx) || y !== Math.round(cy)) : Math.hypot(x - cx, y - cy) > r + 0.25) continue; const i = y * c.cols + x; if (this.g[i] !== p.v) { this.g[i] = p.v; ch = true; } }
       if (ch) { this.geom = null; this.app.requestRender(); }
     }
     pointerDown(e, wx, wy, sx, sy) {
@@ -216,7 +216,7 @@
     }
     pointerUp() { if (this.drag && this.drag.kind === 'paint') { this.drag = null; this.cave.grid = enc(this.g); this.app.changed(); return; } super.pointerUp(); }
     keyDown(e) {
-      if (this.isBrush() && (e.key === '[' || e.key === ']')) { this.brush = U.clamp(this.brush + (e.key === ']' ? 1 : -1), 1, 12); this.app.ui.refreshPanel(); this.app.requestOverlay(); return true; }
+      if (this.isBrush() && (e.key === '[' || e.key === ']')) { this.brush = U.clamp(this.brush + (e.key === ']' ? 1 : -1), 0, 12); this.app.ui.refreshPanel(); this.app.requestOverlay(); return true; }
       return super.keyDown(e);
     }
     renderOverlay(ctx) { super.renderOverlay(ctx); if (this.isBrush() && this.cursor) { const z = this.view.cam.z; const r = (this.brush + 0.5) * CS; ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.arc(this.cursor[0], this.cursor[1], r, 0, 7); ctx.stroke(); ctx.strokeStyle = 'rgba(40,20,0,0.9)'; ctx.lineWidth = 1 / z; ctx.stroke(); ctx.restore(); } }
@@ -308,7 +308,7 @@
       }
       if (o && this.sel.type === 'line') { const d = MA.CAVE_LINES[o.kind] || {}; wrap.appendChild(head(d.icon || 'stone-path', o.name || d.name, d.name)); wrap.appendChild(UI.form(o, [{ k: 'kind', label: 'Type', type: 'select', opts: Object.entries(MA.CAVE_LINES).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'name', label: 'Name' }, { k: 'width', label: 'Width (ft)', type: 'range', min: 0.5, max: 20, step: 0.5 }, { k: 'closed', label: 'Closed loop', type: 'checkbox' }], rr)); wrap.appendChild(h('p', { class: 'hint' }, 'Drag the white points to reshape. Double-click the selected line to add a point.')); wrap.appendChild(UI.buttons([{ label: 'Delete', danger: true, icon: 'trash-can', action: () => this.deleteSel() }])); return wrap; }
       wrap.appendChild(toolInfo(this));
-      if (this.isBrush()) wrap.appendChild(UI.form({}, [{ label: 'Brush size', type: 'range', min: 1, max: 12, step: 1, get: () => this.brush, set: (_, v) => { this.brush = v; }, noHistory: true, fmt: (v) => (v * 2 + 1) * CS + ' ft' }], () => app.requestOverlay()));
+      if (this.isBrush()) wrap.appendChild(UI.form({}, [{ label: 'Brush size', type: 'range', min: 0, max: 12, step: 1, get: () => this.brush, set: (_, v) => { this.brush = v; }, noHistory: true, fmt: (v) => (v * 2 + 1) * CS + ' ft' }], () => app.requestOverlay()));
       wrap.appendChild(h('div', { class: 'form-h' }, 'This Cave'));
       const m = this.marker; wrap.appendChild(UI.form(m, [{ k: 'name', label: 'Name', noHistory: true }, { k: 'notes', label: 'Notes & lore', type: 'textarea', rows: 4, noHistory: true }], () => { UI.updateBreadcrumb(); rr(); }));
       let fl = 0; for (let i = 0; i < this.g.length; i++) if (this.g[i]) fl++;

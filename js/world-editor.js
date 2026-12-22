@@ -69,12 +69,14 @@
     setTool(t) { this.finishLine(); this.tool = t; this.measurePts = null; if (t !== 'select') this.sel = this.sel; this.app.requestRender(); }
     // ---------- raster painting ----------
     dab(wx, wy, mode) {
-      const w = this.world, W = w.W, H = w.H, R = this.brush; const r2 = R * R; const x0 = Math.max(0, Math.floor(wx - R)), x1 = Math.min(W - 1, Math.ceil(wx + R)), y0 = Math.max(0, Math.floor(wy - R)), y1 = Math.min(H - 1, Math.ceil(wy + R));
+      const w = this.world, W = w.W, H = w.H, R = this.brush; const r2 = R * R; const one = R < 1; // under 1: paint only the cell under the cursor
+      let x0 = Math.max(0, Math.floor(wx - R)), x1 = Math.min(W - 1, Math.ceil(wx + R)), y0 = Math.max(0, Math.floor(wy - R)), y1 = Math.min(H - 1, Math.ceil(wy + R));
+      if (one) { x0 = x1 = U.clamp(Math.floor(wx), 0, W - 1); y0 = y1 = U.clamp(Math.floor(wy), 0, H - 1); }
       const E = w.elev, Tr = w.terrain; const str = this.strength; const nz = this.noise || (this.noise = U.makeNoise(w.seed + 77));
       let tKey = null; if (mode.startsWith('terrain:')) tKey = T[mode.slice(8)];
       const smoothSrc = mode === 'coast:smooth' ? E.slice() : null; const landBefore = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * W + x; landBefore.push(E[i] > 0 && Tr[i] !== T.lake ? 1 : 0); }
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        const dx = x + 0.5 - wx, dy = y + 0.5 - wy; const d2 = dx * dx + dy * dy; if (d2 > r2) continue; const i = y * W + x; const fall = 1 - Math.sqrt(d2) / (R + 0.001);
+        const dx = x + 0.5 - wx, dy = y + 0.5 - wy; const d2 = dx * dx + dy * dy; if (!one && d2 > r2) continue; const i = y * W + x; const fall = one ? 1 : 1 - Math.sqrt(d2) / (R + 0.001);
         if (tKey != null) {
           if (E[i] <= 0) { if (!this.createLand) continue; E[i] = Math.max(E[i], 6); }
           if (tKey === T.lake && R > 2 && fall < 0.08 && U.hash2(x, y, 5) > 0.5) continue;
@@ -162,7 +164,7 @@
       if (t.startsWith('marker:')) { this.placeMarker(t.slice(7), wx, wy); return; }
       if (t.startsWith('army:') && MA.WorldExtras) { MA.WorldExtras.placeArmy(this, t.slice(5), wx, wy); return; }
       if (t.startsWith('line:')) { if (!this.lineDraft) this.lineDraft = { kind: t.slice(5), points: [[wx, wy]], free: false, pressed: true }; else { const lp = this.lineDraft.points[this.lineDraft.points.length - 1]; if (Math.hypot(lp[0] - wx, lp[1] - wy) * this.view.cam.z > 5) this.lineDraft.points.push([wx, wy]); this.lineDraft.pressed = true; } this.app.requestRender(); return; }
-      if (t === 'coast:island' || t === 'coast:archipelago') { this.checkpoint(); if (t === 'coast:island') MA.WorldGen.stampIsland(this.world, wx, wy, this.brush, (Math.random() * 1e9) | 0); else { const n = 4 + ((Math.random() * 5) | 0); for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, d = Math.random() * this.brush * 2.4; MA.WorldGen.stampIsland(this.world, wx + Math.cos(a) * d, wy + Math.sin(a) * d, Math.max(1.5, this.brush * (0.2 + Math.random() * 0.35)), (Math.random() * 1e9) | 0); } }
+      if (t === 'coast:island' || t === 'coast:archipelago') { this.checkpoint(); if (t === 'coast:island') MA.WorldGen.stampIsland(this.world, wx, wy, Math.max(1, this.brush), (Math.random() * 1e9) | 0); else { const n = 4 + ((Math.random() * 5) | 0); for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, d = Math.random() * this.brush * 2.4; MA.WorldGen.stampIsland(this.world, wx + Math.cos(a) * d, wy + Math.sin(a) * d, Math.max(1.5, this.brush * (0.2 + Math.random() * 0.35)), (Math.random() * 1e9) | 0); } }
         const R = this.brush * 4; this.renderer.markDirty(wx - R, wy - R, wx + R, wy + R); this.rasterChanged(); this.app.changed(); this.app.requestRender(); return; }
       if (t === 'coast:bay' || t === 'coast:peninsula') { this.drag = { kind: 'carve', a: [wx, wy], b: [wx, wy] }; return; }
       if (this.isBrush(t)) { this.checkpoint(); this.strokeSeed = Math.random() * 100; this.dab(wx, wy, t); this.drag = { kind: 'brush', last: [wx, wy] }; this.app.requestRender(); }
@@ -179,7 +181,7 @@
       else if (d.kind === 'measure') { this.measurePts[this.measurePts.length - 1] = [wx, wy]; }
       else if (d.kind === 'erase') this.eraseAt(wx, wy);
       else if (d.kind === 'carve') d.b = [wx, wy];
-      else if (d.kind === 'brush') { const [lx, ly] = d.last; const L = Math.hypot(wx - lx, wy - ly); const step = Math.max(0.5, this.brush * 0.3); if (L >= step) { const n = Math.ceil(L / step); for (let k = 1; k <= n; k++) this.dab(lx + (wx - lx) * k / n, ly + (wy - ly) * k / n, this.tool); d.last = [wx, wy]; } }
+      else if (d.kind === 'brush') { const [lx, ly] = d.last; const L = Math.hypot(wx - lx, wy - ly); const step = this.brush < 1 ? 0.3 : Math.max(0.5, this.brush * 0.3); if (L >= step) { const n = Math.ceil(L / step); for (let k = 1; k <= n; k++) this.dab(lx + (wx - lx) * k / n, ly + (wy - ly) * k / n, this.tool); d.last = [wx, wy]; } }
       if (d.kind === 'pan' || d.kind === 'measure' || d.kind === 'carve' || (d.kind === 'brush' && !this.renderer.dirty)) this.app.requestOverlay(); else if (d.kind === 'brush') { const r = this.renderer.dirty; this.app.requestRender([r[0] - 9, r[1] - 9, r[2] + 9, r[3] + 9]); } else this.app.requestRender();
     }
     pointerUp(e, wx, wy) {
@@ -205,8 +207,8 @@
       if (e.key === 'Escape') { if (this.lineDraft) { this.lineDraft = null; this.app.requestRender(); return true; } if (this.measurePts) { this.measurePts = null; this.app.requestRender(); return true; } if (this.sel) { this.select(null); return true; } }
       if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel) { this.deleteSel(); return true; }
       if (e.key === 'Enter' && this.sel && this.sel.type === 'settlement') { this.app.enterTown(this.getSel()); return true; }
-      if (e.key === '[') { this.brush = Math.max(1, this.brush - 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
-      if (e.key === ']') { this.brush = Math.min(40, this.brush + 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
+      if (e.key === '[') { this.brush = Math.max(0.5, this.brush <= 3 ? this.brush - 0.5 : this.brush - 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
+      if (e.key === ']') { this.brush = Math.min(40, this.brush < 3 ? this.brush + 0.5 : Math.floor(this.brush) + 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
       return false;
     }
     eraseAt(wx, wy) { const hit = this.hitTest(wx, wy); if (!hit || this.posLocked(hit.type, this.getSel(hit))) return; this.sel = hit; this.deleteSel(); }
@@ -298,7 +300,7 @@
       if (this.lineDraft) { const ld = this.lineDraft; const pts = ld.points.concat(c && !ld.free ? [c] : []); ctx.save(); ctx.strokeStyle = '#8b1a1a'; ctx.lineWidth = 2 / z; ctx.setLineDash([6 / z, 4 / z]); ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke(); ctx.restore(); }
       if (this.measurePts) D.measure(ctx, this.view, this.measurePts, (L) => { const mi = L * this.world.settings.milesPerCell; return `${mi.toFixed(mi < 10 ? 1 : 0)} miles · ${(mi / 24).toFixed(1)} days on foot · ${(mi / 40).toFixed(1)} days riding`; });
       if (this.drag && this.drag.kind === 'carve') { const d = this.drag; ctx.save(); ctx.strokeStyle = this.tool === 'coast:bay' ? '#1f5f8b' : '#5b7a1f'; ctx.lineWidth = this.brush * 2 * 0.6; ctx.globalAlpha = 0.3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(d.a[0], d.a[1]); ctx.lineTo(d.b[0], d.b[1]); ctx.stroke(); ctx.restore(); }
-      if (c && this.isBrush() && this.tool !== 'coast:bay' && this.tool !== 'coast:peninsula') { const R = this.tool === 'coast:archipelago' ? this.brush * 2.4 : this.brush; ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.arc(c[0], c[1], R, 0, 7); ctx.stroke(); ctx.strokeStyle = 'rgba(40,20,0,0.9)'; ctx.lineWidth = 1 / z; ctx.stroke(); ctx.restore(); }
+      if (c && this.isBrush() && this.tool !== 'coast:bay' && this.tool !== 'coast:peninsula') { const R = this.tool === 'coast:archipelago' ? this.brush * 2.4 : this.brush; ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); if (R < 1) ctx.rect(Math.floor(c[0]), Math.floor(c[1]), 1, 1); else ctx.arc(c[0], c[1], R, 0, 7); ctx.stroke(); ctx.strokeStyle = 'rgba(40,20,0,0.9)'; ctx.lineWidth = 1 / z; ctx.stroke(); ctx.restore(); }
     }
     popup() {
       if (this.sel && this.sel.type === 'marker' && !this.drag && MA.CAVE_MARKERS) { const m = this.getSel(); if (m && MA.CAVE_MARKERS.includes(m.type)) { const [sx, sy] = this.view.w2s(m.x, m.y); return { x: sx, y: sy - 22, title: m.name || MA.MARKERS[m.type].name, sub: MA.MARKERS[m.type].name, button: 'Enter Cave ▸', action: () => this.app.enterCave(m) }; } }

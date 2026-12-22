@@ -110,10 +110,10 @@
         wrap.appendChild(UI.buttons([o.kind === 'river' ? { label: 'Reverse flow', action: () => { ed.checkpoint(); o.points = o.points.slice().reverse(); app.changed(); } } : null, { label: 'Reset colour', action: () => { ed.checkpoint(); o.color = ''; app.changed(); } }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
       } else {
         wrap.appendChild(toolInfo(ed));
-        if (ed.isBrush()) { const flds = [{ label: 'Brush size', type: 'range', min: 1, max: 40, step: 1, get: () => ed.brush, set: (_, v) => { ed.brush = v; }, noHistory: true }];
+        if (ed.isBrush()) { const flds = [{ label: 'Brush size', type: 'range', min: 0.5, max: 40, step: 0.5, fmt: (v) => +v < 1 ? '1 cell' : String(v), get: () => ed.brush, set: (_, v) => { ed.brush = v; }, noHistory: true }];
           if (/raise|lower|smooth|roughen/.test(ed.tool)) flds.push({ label: 'Strength', type: 'range', min: 1, max: 10, get: () => ed.strength, set: (_, v) => { ed.strength = v; }, noHistory: true });
           if (ed.tool.startsWith('terrain:')) flds.push({ label: 'Terrain brushes may create new land over water', type: 'checkbox', get: () => ed.createLand, set: (_, v) => { ed.createLand = v; }, noHistory: true });
-          wrap.appendChild(UI.form({}, flds, () => app.requestRender())); wrap.appendChild(h('p', { class: 'hint' }, 'Tip: [ and ] change brush size. Hold Space or use the middle mouse button to pan while painting.')); }
+          wrap.appendChild(UI.form({}, flds, () => app.requestRender())); wrap.appendChild(h('p', { class: 'hint' }, 'Tip: [ and ] change brush size. The smallest size paints one map cell at a time, for fine detail. The smallest size paints one map cell at a time, for fine detail. Hold Space or use the middle mouse button to pan while painting.')); }
         if (ed.tool === 'label') wrap.appendChild(UI.form({}, [{ label: 'Label style', type: 'select', opts: [['region', 'Kingdom / region'], ['water', 'Sea / water'], ['place', 'Place name']], get: () => ed.labelStyle, set: (_, v) => { ed.labelStyle = v; }, noHistory: true }]));
         wrap.appendChild(h('div', { class: 'form-h' }, 'This World'));
         wrap.appendChild(UI.form(w, [{ k: 'name', label: 'World name', noHistory: true }], () => UI.updateBreadcrumb()));
