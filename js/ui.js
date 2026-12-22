@@ -120,7 +120,7 @@
     return wrap;
   };
   UI.buttons = (list) => h('div', { class: 'btn-row' }, list.filter(Boolean).map((b) => h('button', { class: 'btn' + (b.primary ? ' primary' : '') + (b.danger ? ' danger' : ''), onclick: b.action, title: b.title || '', html: (b.icon ? MA.icon.svg(b.icon) + ' ' : '') + U.esc(b.label) })));
-  UI.focusField = (k) => { UI.setTab('props'); setTimeout(() => { const el = $(`#panel [data-k="${k}"]`); if (el) { el.focus(); if (el.select) el.select(); } }, 30); };
+  UI.focusField = (k) => { UI.setTab('props'); setTimeout(() => { const el = $(`#panel [data-k="${k}"]`); if (el) { let q = el.closest('.head-shut'); while (q && !q.matches('.form-fold')) q = q.previousElementSibling; if (q) q.click(); el.focus(); if (el.select) el.select(); } }, 30); };
 
   // ---------- right panel ----------
   UI.setTab = (t) => { UI.tab = t; $$('.ptab').forEach((b) => b.classList.toggle('active', b.dataset.tab === t)); UI.refreshPanel(); };
@@ -318,4 +318,27 @@
     let close = () => {};
     MA.dom.modal({ title: 'Your Worlds', body, wide: true, buttons: [{ label: 'Recover deleted…', value: 'deleted' }, { label: 'Load project file…', value: 'import' }, { label: 'New world…', value: 'new' }, { label: 'Close', value: null, primary: true }], onOpen: (box, c) => { close = () => c(null); } }).then((v) => { if (v === 'new') app.newWorldDialog(); if (v === 'import') app.importProject(); if (v === 'deleted' && MA.Safety) MA.Safety.deletedDialog(); });
   };
+
+  // ---------- headings in the right sidebar open and close ----------
+  // Panels are built in many files, so this works on the finished panel: a heading owns what follows it, up to the next heading.
+  const shutHeads = new Set(JSON.parse(localStorage.getItem('ma:panelShut') || '[]'));
+  const headKey = (el) => el.textContent.replace(/[\d.,]+/g, '#').trim();
+  const headEnds = (el) => el.matches('.form-h, .tool-info, .p-head') || !!el.querySelector(':scope > .form-h:first-child');
+  const headKeeps = (el) => !!el.closest('.btn-row') && !!el.querySelector('.btn.danger') || /^◂/.test(el.textContent); // Delete and Back stay in reach
+  const foldPanel = () => {
+    const panel = $('#panel'); $$('.head-shut', panel).forEach((el) => el.classList.remove('head-shut'));
+    for (const t of $$('.form-h', panel)) {
+      const shut = shutHeads.has(headKey(t)); t.classList.add('form-fold'); t.classList.toggle('shut', shut); t.tabIndex = 0; t.setAttribute('role', 'button'); t.setAttribute('aria-expanded', String(!shut));
+      if (shut) for (let el = t.nextElementSibling; el && !headEnds(el); el = el.nextElementSibling) if (!headKeeps(el)) el.classList.add('head-shut');
+    }
+  };
+  const flipHead = (e) => {
+    const t = e.target.closest('.form-fold'); if (!t || e.target.closest('button, input, select, a')) return;
+    const k = headKey(t); if (!shutHeads.delete(k)) shutHeads.add(k); localStorage.setItem('ma:panelShut', JSON.stringify([...shutHeads])); foldPanel(); e.preventDefault();
+  };
+  const watchPanel = () => {
+    const panel = $('#panel'); if (!panel) return; new MutationObserver(foldPanel).observe(panel, { childList: true, subtree: true }); foldPanel();
+    panel.addEventListener('click', flipHead); panel.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.form-fold')) { flipHead(e); e.stopPropagation(); } });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchPanel); else watchPanel();
 })(window.MA);

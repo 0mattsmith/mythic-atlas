@@ -73,3 +73,11 @@ body:not([data-mode="world"]) #stage #crumbs { max-width: calc(100% - 24px); }
 .tool-hid { min-height: 60px; padding-top: 8px; border-top: 2px dashed #b8a57e; }
 .tool-hid .tool-sec { opacity: .7; }
 .tool-hid-hint { padding: 6px 3px; font-size: 12.5px; font-style: italic; color: #b8a57e; }
+
+/* right sidebar: headings open and close what is under them */
+.form-fold { cursor: pointer; user-select: none; }
+.form-fold::before { content: '▸'; display: inline-block; width: 13px; transform-origin: 40% 50%; transform: rotate(90deg); transition: transform .15s; }
+.form-fold.shut::before { transform: none; }
+.form-fold:hover { color: #3a2817; }
+.form-fold:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.head-shut { display: none !important; }
