@@ -21,6 +21,11 @@
 
   // ---------------------------------------------------------------- the leader panel
   let shown = null; // { id or realm, ed, back }: a leader or realm opened from a list, shown in the sidebar instead of the selection
+  // a ruler whose realm is only their own seat is naming it when a new name is typed, so the settlement, court and land come along
+  L.nameRealm = (w, l, v) => {
+    const k = (t) => String(t || '').trim().toLowerCase(), was = l && k(l.realm), seat = l && L.settlement(w, l); if (!was || !k(v) || L.rulerOf(w, l.realm) !== l || !MA.Booklet || !MA.Booklet.setRealm || L.realmNames(w).some((n) => k(n) === k(v))) return false;
+    if (!w.settlements.every((s) => k(s.owner) !== was || s === seat) || !w.markers.every((m) => m.type !== 'army' || k(m.faction) !== was || m.id === l.army)) return false; return !MA.Booklet.setRealm(w, l.realm, v);
+  };
   L.shownRealm = (ed) => { const w = world(); return (shown && shown.realm && shown.ed === ed && w && w.war && w.war.realms[shown.realm] && shown.realm) || ''; };
   L.openRealm = (name) => { const k = String(name || '').trim().toLowerCase(); if (!k || !MA.War) return; MA.War.realm(world(), name); shown = { realm: k, ed: app().ed, back: shown && shown.back }; L.hold(); UI.setTab('props'); $('#panel').scrollTop = 0; app().requestRender(); };
   L.shown = (ed) => (shown && shown.id && shown.ed === ed && L.get(world(), shown.id)) || null;
@@ -60,11 +65,7 @@
     el.appendChild(UI.form(l, f)); el.appendChild(UI.buttons([{ label: 'New name & personality', icon: 'perspective-dice-six-faces-random', action: () => edit(() => L.reroll(w, l)) }]));
 
     el.appendChild(h('div', { class: 'form-h' }, 'Realm & place'));
-    const realm = h('input', { type: 'text', value: l.realm || '', placeholder: 'e.g. Kingdom of Valdren', list: 'ld-realms' }); realm.addEventListener('change', () => edit(() => {
-      // a ruler whose realm is only their own seat is naming it, so the settlement, court and land come along
-      const v = realm.value.trim(), k = (t) => String(t || '').trim().toLowerCase(), was = k(l.realm), mine = was && L.rulerOf(w, l.realm) === l && w.settlements.every((s) => k(s.owner) !== was || s === seat) && w.markers.every((m) => m.type !== 'army' || k(m.faction) !== was || m.id === l.army);
-      if (v && mine && !L.realmNames(w).some((n) => k(n) === k(v)) && MA.Booklet && MA.Booklet.setRealm) MA.Booklet.setRealm(w, l.realm, v); l.realm = v;
-    }));
+    const realm = h('input', { type: 'text', value: l.realm || '', placeholder: 'e.g. Kingdom of Valdren', list: 'ld-realms' }); realm.addEventListener('change', () => edit(() => { const v = realm.value.trim(); L.nameRealm(w, l, v); l.realm = v; }));
     const place = h('div', { class: 'form' }, h('label', { class: 'fld' }, h('span', {}, 'Realm'), realm), h('datalist', { id: 'ld-realms' }, L.realmNames(w).map((n) => h('option', { value: n }))));
     place.appendChild(picker('Lives in', [['', 'Nowhere in particular']].concat(w.settlements.slice().sort((a, b) => a.name.localeCompare(b.name)).map((s) => [s.id, s.name])), l.seat, (v) => edit(() => L.setSeat(w, l, v))));
     const homes = L.homesIn(w, seat); if (homes.length) place.appendChild(picker('Home', [['', 'No home chosen']].concat(homes.map((b) => [b.id, b.name || MA.BUILDINGS[b.type].name])), l.home || '', (v) => edit(() => { L.setHome(w, l, v); if (v && !l.home) MA.dom.toast('Not while they are away: ' + l.fate + '.'); })));

@@ -317,6 +317,14 @@
     x.putImageData(img, 0, 0); FIELD.set(town, { key, c: cv }); return cv;
   }
   let LAYER = null;
+  // where two waters of the world map lie side by side (a river and the sea it was split from) there is no bank: the parts of the outlines they share
+  const SEAMS = new WeakMap();
+  const seams = (items) => {
+    const P = items.filter((it) => it.type === 'poly' && it.o.worldBody).map((it) => it.o); if (P.length < 2 || P.every((o) => o.worldBody === P[0].worldBody)) return null; const key = P.map((o) => o.id + ':' + o.points.length + ':' + o.points[0]).join('|'); const had = SEAMS.get(P[0].points); if (had && had.key === key) return had.path;
+    const near = 7, path = new Path2D(); let any = false; const box = (r) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of r) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } return [x0 - near, y0 - near, x1 + near, y1 + near]; }; const rings = P.flatMap((o) => [o.points].concat(W.holesOf(o)).map((r) => ({ r: D.smoothClosed(r, 2), id: o.worldBody }))); for (const q of rings) { q.r = q.r.concat([q.r[0]]); q.b = box(q.r); }
+    rings.forEach((a, i) => rings.forEach((b, j) => { if (i === j || a.id === b.id || a.b[0] > b.b[2] || b.b[0] > a.b[2] || a.b[1] > b.b[3] || b.b[1] > a.b[3]) return; let on = false; for (let k = 1; k < a.r.length; k++) { const p = a.r[k - 1], q = a.r[k], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; const touch = m[0] > b.b[0] && m[1] > b.b[1] && m[0] < b.b[2] && m[1] < b.b[3] && G.distToPolyline(m[0], m[1], b.r) < near * 0.5; if (touch) { any = true; if (!on) path.moveTo(p[0], p[1]); path.lineTo(q[0], q[1]); } on = touch; } }));
+    const v = any ? path : null; SEAMS.set(P[0].points, { key, path: v }); return v;
+  };
   W.drawTown = (ctx, ed, z) => {
     const town = ed.town; if (!town || !ed.layerOn('water')) return; const items = W.townItems(town, ed.stl, ed.world).filter((it) => ed.layerShown(it.type, it.o)); if (!items.length) return; const pal = ed.pal, th = MA.World.theme(ed.world); if (pal.season) for (const it of items) it.ice = MA.Seasons.townIced(ed.world, ed.stl, town, it);
     ctx.save(); ctx.globalAlpha *= ed.layerState().layerAlpha.water == null ? 1 : +ed.layerState().layerAlpha.water; ctx.lineJoin = ctx.lineCap = 'round';
@@ -324,7 +332,7 @@
     for (const it of items) { const wall = it.p.bank.style === 'wall'; ctx.fillStyle = ctx.strokeStyle = wall ? U.shade(W.WALLS[it.p.bank.wall][1], -0.45) : pal.bank; paint(ctx, it, wall ? wallW(it) + Math.max(0.6, 0.9 / z) : Math.max(0.75, 1 / z) + 0.4); }
     for (const it of items) if (it.p.bank.style === 'wall') { const col = W.WALLS[it.p.bank.wall][1]; ctx.fillStyle = ctx.strokeStyle = col; paint(ctx, it, wallW(it)); if (z > 0.8) { ctx.save(); ctx.lineCap = 'butt'; ctx.strokeStyle = U.shade(col, -0.28); ctx.setLineDash([0.7, 5]); const s = shapeOf(it); ctx.lineWidth = (it.type === 'line' ? s.w : 0) + wallW(it) * 2; ctx.stroke(s.path); ctx.restore(); } ctx.fillStyle = ctx.strokeStyle = U.shade(col, -0.5); paint(ctx, it, Math.max(0.5, 0.7 / z)); }
     // the water itself: all shapes as one, coloured by the depth picture
-    const cw = ctx.canvas.width, ch = ctx.canvas.height; if (!LAYER) LAYER = document.createElement('canvas'); if (LAYER.width !== cw || LAYER.height !== ch) { LAYER.width = cw; LAYER.height = ch; } const x = LAYER.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, cw, ch); x.setTransform(ctx.getTransform()); x.fillStyle = x.strokeStyle = '#000'; x.lineJoin = x.lineCap = 'round'; for (const it of items) paint(x, it, 0);
+    const cw = ctx.canvas.width, ch = ctx.canvas.height; if (!LAYER) LAYER = document.createElement('canvas'); if (LAYER.width !== cw || LAYER.height !== ch) { LAYER.width = cw; LAYER.height = ch; } const x = LAYER.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, cw, ch); x.setTransform(ctx.getTransform()); x.fillStyle = x.strokeStyle = '#000'; x.lineJoin = x.lineCap = 'round'; for (const it of items) paint(x, it, 0); const sm = seams(items); if (sm) { x.lineWidth = 4; x.lineCap = 'butt'; x.stroke(sm); x.lineCap = 'round'; }
     x.globalCompositeOperation = 'source-in'; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; const f = townField(town, items, pal, th); x.drawImage(f, 0, 0, town.W, town.H);
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(LAYER, 0, 0); ctx.restore(); ctx.restore();
     if (!items.every((it) => it.ice)) townLife(ctx, town);
