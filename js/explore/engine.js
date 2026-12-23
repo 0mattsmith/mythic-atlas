@@ -63,7 +63,7 @@
       this.terrain = new X.Terrain(this); await this.tick();
       progress(0.74, 'Pouring rivers and seas'); this.water = X.buildWater(this); await this.tick();
       progress(0.78, 'Laying roads'); this.roads = X.buildRoads(this); await this.tick();
-      progress(0.8, 'Planting forests'); this.veg = new X.Vegetation(this); await this.tick();
+      progress(0.8, 'Planting forests'); this.veg = new X.Vegetation(this); if (MA.Water && MA.Water.rocks3D) MA.Water.rocks3D(this); await this.tick();
       progress(0.84, 'Raising towns and castles'); this.towns = new X.Towns(this); await this.tick();
       progress(0.9, 'Growing grass'); this.grass = new X.Grass(this); this.fx = new X.Particles(this); this.aqua = X.Aquatic ? new X.Aquatic(this) : null; await this.tick();
       this.setupLightPool(); this.setupClouds();

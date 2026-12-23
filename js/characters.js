@@ -21,6 +21,10 @@
     kobold: [['Arix', 'Drekk', 'Kib', 'Urak'], ['Irik', 'Meepa', 'Sziri', 'Zeska'], ['Ashscale', 'Redclaw', 'Smalltail', 'Trapspringer']],
     kenku: [['Clatter', 'Creak', 'Rattle', 'Thud'], ['Chime', 'Rustle', 'Tinkle', 'Whistle'], ['Blackfeather', 'Copperbeak', 'Inkwing', 'Rookfoot']],
     triton: [['Corus', 'Jhimas', 'Molos', 'Vodos'], ['Aryn', 'Feloren', 'Nalia', 'Otanyth'], ['Deepcurrent', 'Pearlwater', 'Saltmarrow', 'Tidewarden']],
+    dragonborn: [['Vaskar', 'Throzzen', 'Korrath', 'Zevrin', 'Drahzul', 'Mazrek', 'Ostrazz', 'Kethrix'], ['Azhira', 'Sorrasa', 'Vethra', 'Kallizen', 'Thessrin', 'Zirrah', 'Ulvraxa', 'Dravenna'], ['Ashclaw', 'Emberscale', 'Flamecrest', 'Ironscale', 'Stormfang', 'Vharros', 'Goldcrest', 'Kerrisk']],
+    tiefling: [['Kazmir', 'Malvek', 'Orthos', 'Xarius', 'Belzan', 'Ravik', 'Sethrin', 'Vorlen'], ['Lilisse', 'Nyxara', 'Seraveth', 'Zelvane', 'Morvaine', 'Kyrisse', 'Velzara', 'Ishara'], ['Cindervane', 'Grimsorrow', 'Vesper', 'Duskhollow', 'Ashgrave', 'Nightbloom', 'Cinderfall', 'Thorne']],
+    aasimar: [['Aurelian', 'Caelum', 'Ithariel', 'Lucan', 'Orien', 'Seraphin', 'Theron', 'Valerius'], ['Aurelia', 'Celestine', 'Elara', 'Liora', 'Seraphine', 'Solenne', 'Talia', 'Vesna'], ['Brightwater', 'Dawnmere', 'Goldhallow', 'Lightborne', 'Silverdawn', 'Starfall', 'Sunward', 'Whitehaven']],
+    goliath: [['Gaurak', 'Thalok', 'Kavrun', 'Maulek', 'Orvak', 'Pelak', 'Taruk', 'Vonrak'], ['Kaela', 'Mirra', 'Nalla', 'Orsa', 'Thala', 'Vanna', 'Ilka', 'Yorra'], ['Cloudpeak', 'Highcrag', 'Rockreach', 'Skyclimber', 'Snowmantle', 'Stonehorn', 'Thunderstep', 'Windcarver']],
   };
   // peoples who share names with others: a random one of these lists for the first name and for the family name
   const MIXED = { 'half-elf': [['human', 'elf'], ['human', 'elf']], 'orc:half-orc': [['human', 'orc:orc'], ['human']] };

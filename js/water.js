@@ -52,7 +52,7 @@
   W.props = (o, world, autoWall) => {
     const type = W.typeOf(o), r = W.rec(o), def = W.TYPES[type], b = r.bank || {};
     return { type, depth: +r.depth > 0 ? +r.depth : W.defaultDepth(type, world), slope: b.slope == null ? null : U.clamp(+b.slope, 0, 1), defSlope: def.slope,
-      bank: { style: b.style || (type === 'canal' || autoWall ? 'wall' : 'natural'), auto: !b.style, slope: b.slope == null ? def.slope : U.clamp(+b.slope, 0, 1), wall: W.WALLS[b.wall] ? b.wall : 'stone' },
+      bank: { style: b.style || (type === 'canal' || (autoWall && !(b.rocks > 0)) ? 'wall' : 'natural'), auto: !b.style && !(b.rocks > 0), rocks: U.clamp(+b.rocks || 0, 0, 1), slope: b.slope == null ? def.slope : U.clamp(+b.slope, 0, 1), wall: W.WALLS[b.wall] ? b.wall : 'stone' },
       fishing: r.fishing == null ? type !== 'canal' : r.fishing !== false && r.fishing !== 'none', life: r.life || [], plants: r.plants || [], tint: r.tint || (o.points && o.color && o.color !== '#4f81bd' ? o.color : ''), notes: r.notes || '' };
   };
   // how dark water of this depth is drawn at its deepest: 0 shallow colour .. 1 deep colour

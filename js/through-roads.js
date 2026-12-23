@@ -114,13 +114,20 @@
   const UI = MA.ui, h = MA.dom.h;
   if (UI && UI.propsPanel) {
     const orig = UI.propsPanel;
+    // the open water boats cross from here without calling anywhere on the way, nearest first
+    let allSea = false; const seaRows = (ed, s) => {
+      const Sea = MA.SeaRoutes; if (!Sea) return []; const R = Sea.from(ed.world, s).filter((r) => !r.j.via.length && (!r.to.hidden || MA.app.dmMode)).sort((a, b) => a.j.days - b.j.days);
+      const show = (r) => { const P = r.legs.flatMap((e) => e.pts), xs = P.map((p) => p[0]), ys = P.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), v = ed.view; MA.app.animateCam(v, { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: MA.util.clamp(Math.min(v.vw * 0.7 / Math.max(1, x1 - x0), v.vh * 0.7 / Math.max(1, y1 - y0)), v.minZ, Math.max(v.minZ, 14)) }, 450); };
+      const rows = R.slice(0, allSea ? R.length : 6).map((r) => h('div', { class: 'tr-row' }, h('span', { html: MA.icon.svg('sailboat') }), h('span', {}, `Sea route to ${r.to.name}`), h('span', { class: 'tr-ends' }, MA.Links.dayText(r.j.days)), h('button', { class: 'btn mini', title: 'Show it on the map', onclick: () => show(r) }, 'Show')));
+      if (R.length > 6) rows.push(UI.buttons([{ label: allSea ? 'Show fewer sea routes' : `Show all ${R.length} sea routes`, action: () => { allSea = !allSea; UI.refreshPanel(); } }])); return rows; };
     UI.propsPanel = (ed) => {
       const el = orig(ed);
       try {
         const app = MA.app;
-        if (ed && ed.kind === 'world' && ed.sel && ed.sel.type === 'settlement' && !(ed.multiList && ed.multiList())) { const s = ed.getSel(); if (s) { const ls = TR.roadsThrough(ed.world, s); if (ls.length) { const town = s.townId && ed.world.towns ? ed.world.towns[s.townId] : null; const rem = new Set(town && town.removedWorldRoads || []);
-          const box = h('div', { class: 'tr-box' }, h('div', { class: 'form-h' }, 'Roads through here'));
+        if (ed && ed.kind === 'world' && ed.sel && ed.sel.type === 'settlement' && !(ed.multiList && ed.multiList())) { const s = ed.getSel(); if (s) { const ls = TR.roadsThrough(ed.world, s), sea = seaRows(ed, s); if (sea.length && !ls.length) el.appendChild(h('div', { class: 'tr-box' }, h('div', { class: 'form-h' }, 'Sea routes from here'), ...sea)); if (ls.length) { const town = s.townId && ed.world.towns ? ed.world.towns[s.townId] : null; const rem = new Set(town && town.removedWorldRoads || []);
+          const box = h('div', { class: 'tr-box' }, h('div', { class: 'form-h' }, sea.length ? 'Roads and sea routes through here' : 'Roads through here'));
           for (const l of ls) box.appendChild(h('div', { class: 'tr-row' + (rem.has(l.id) ? ' off' : '') }, h('span', { html: MA.icon.svg(l.kind === 'trail' ? 'stone-path' : 'road') }), h('span', {}, (l.name || (l.kind === 'trail' ? 'Trail' : 'Road')) + (rem.has(l.id) ? ' (removed from the town)' : '')), TR.rerouteBtn(s, l.id)));
+          box.append(...sea);
           box.appendChild(h('p', { class: 'hint' }, 'World roads stop at the edge of the town (the dashed ring). Inside, they become streets on the town plan, where you can keep, reshape or remove them. Reroute bends the road around the settlement instead.'));
           box.appendChild(UI.buttons([{ label: 'Open the town plan', icon: 'medieval-village-01', action: () => app.enterTown(s) }])); el.appendChild(box); } } }
         if (ed && ed.kind === 'town' && ed.town) {
@@ -135,6 +142,6 @@
       return el;
     };
   }
-  const css = document.createElement('style'); css.textContent = '.tr-box{margin-top:10px}.tr-ends{font-size:11px;opacity:.7;font-style:italic;white-space:nowrap}.tr-row{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:13px}.tr-row svg{width:16px;height:16px;flex:none}.tr-row>span:nth-child(2){flex:1}.tr-row.off{opacity:.6;text-decoration:line-through}.tr-row.off button{text-decoration:none}.btn.mini{padding:2px 8px;font-size:12px;min-height:0}';
+  const css = document.createElement('style'); css.textContent = '.tr-box{margin-top:10px}.tr-ends{font-size:11px;opacity:.7;font-style:italic;white-space:nowrap}.tr-row{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:13px}.tr-row svg{width:16px;height:16px;flex:none}.tr-row>span:nth-child(2){flex:1}.tr-row>.btn.mini{flex:none;width:auto}.tr-row.off{opacity:.6;text-decoration:line-through}.tr-row.off button{text-decoration:none}.btn.mini{padding:2px 8px;font-size:12px;min-height:0}';
   document.head.appendChild(css);
 })(window.MA);

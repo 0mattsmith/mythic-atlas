@@ -8,7 +8,7 @@
                            sa, sb   side it arrives from      over    what carries it across water: stone | wood | rope | ford | none
                            h        fingerprint of the generated points: when it differs, the user has reshaped the line by hand
      ln.cross[otherId]   what happens where two roads meet: { mode: 'join' | 'bridge', top: <line id>, style }
-     ln.barred, ln.toll  a road closed to travellers; gold pieces to use it
+     ln.barred, ln.toll  a road closed to travellers; gold pieces to use it. settlement.toll: gold pieces to enter it
    On bridge markers: clear (feet of headroom), draw (a drawbridge, lifts for boats), shut (drawbridge kept down), barred (closed by land).
    Things a link builds for itself (bridges, a boathouse, the channel round a gated town, streets in a town plan) carry linkOf: <line id>
    so they follow the link when it changes and go when it goes. Loads after war-ui.js. Drawing, traffic and panels are in links-ui.js. */
@@ -446,7 +446,7 @@
   let nCache = null; Links.forget = () => { nCache = null; }; // the next look at the network works it out afresh
   Links.Heap = Heap;
   Links.network = (w) => {
-    let sig = roadSig(w); for (const l of w.lines) if (l.kind === 'river') for (const p of l.points) sig = (sig * 1.0000117 + p[0] * 3.1 + p[1] * 7.7) % 1e9; sig += ':' + w.lines.map((l) => (l.style || '') + (l.link ? l.link.ja + l.link.jb : '') + (l.cross ? Object.values(l.cross).map((c) => c.mode).join('') : '')).join('') + (w.settings.milesPerCell || 5) + w.settlements.map((s) => (s.noThrough ? 1 : 0)).join('') + w.lines.map((l) => (l.barred ? 1 : 0) + (+l.toll || 0) + (l.kind === 'river' ? [l.width, l.taper, l.water && l.water.type, l.water && l.water.depth].join('/') : '')).join() + w.markers.map((m) => (m.type === 'bridge' || m.type === 'ford' ? [m.type, m.x, m.y, m.style, m.clear, m.draw, m.shut, m.barred].join() : '')).join(''); const Sea = MA.SeaRoutes, mouths = []; if (Sea) sig += Sea.sig(w); const SE = MA.Seasons; if (SE) sig += SE.travelSig(w);
+    let sig = roadSig(w); for (const l of w.lines) if (l.kind === 'river') for (const p of l.points) sig = (sig * 1.0000117 + p[0] * 3.1 + p[1] * 7.7) % 1e9; sig += ':' + w.lines.map((l) => (l.style || '') + (l.link ? l.link.ja + l.link.jb : '') + (l.cross ? Object.values(l.cross).map((c) => c.mode).join('') : '')).join('') + (w.settings.milesPerCell || 5) + w.settlements.map((s) => (s.noThrough ? 1 : 0) + (+s.toll || 0)).join() + w.lines.map((l) => (l.barred ? 1 : 0) + (+l.toll || 0) + (l.kind === 'river' ? [l.width, l.taper, l.water && l.water.type, l.water && l.water.depth].join('/') : '')).join() + w.markers.map((m) => (m.type === 'bridge' || m.type === 'ford' ? [m.type, m.x, m.y, m.style, m.clear, m.draw, m.shut, m.barred].join() : '')).join(''); const Sea = MA.SeaRoutes, mouths = []; if (Sea) sig += Sea.sig(w); const SE = MA.Seasons; if (SE) sig += SE.travelSig(w);
     if (nCache && nCache.w === w && nCache.sig === sig) return nCache.net;
     const nodes = new Map(); const edge = (a, b, e) => { if (a === b) return; (nodes.get(a) || nodes.set(a, []).get(a)).push(Object.assign({ to: b }, e)); (nodes.get(b) || nodes.set(b, []).get(b)).push(Object.assign({ to: a }, e, { rev: !e.rev, days: e.back })); };
     const X = Links.crossings(w).filter((c) => { const k = Links.getCross(c.a, c.b); return !k || k.mode === 'join'; }); const mi = +w.settings.milesPerCell || 5; const frames = w.settlements.map((s) => [s, frameOf(w, s)]);
@@ -498,6 +498,8 @@
     for (const [id, v] of best) { const o = stlById(w, id); if (!o) continue; const L = land(o); for (const k in L) traded[k] += L[k] * 0.5 * Math.min(1.5, v); }
     const total = {}; for (const k in local) { total[k] = Math.round(local[k] + (100 - local[k]) * (1 - Math.exp(-traded[k] / 70))); traded[k] = total[k] - local[k]; } const out = { local, traded, total, partners: best.size }; rCache.out.set(s.id, out); return out; };
 
+  // what it costs to enter these settlements (ids), each paid once
+  Links.entryTolls = (w, ids) => [...new Set(ids)].reduce((a, id) => { const s = stlById(w, id); return a + (s && +s.toll || 0); }, 0);
   // quickest journeys from a settlement by 'road' or 'boat': Map(settlement id -> { days, miles, legs, via, fits, toll }). boat: the smallest kind that must get through
   Links.journeys = (w, s, mode, boat) => {
     const need = (BOATS[boat] || BOATS.row).rank; if (mode !== 'boat' || need) return search(w, s, mode, need);
@@ -509,7 +511,7 @@
     while (heap.p.length) { const k = heap.pop(); if (done.has(k)) continue; done.add(k); if (k !== 's:' + s.id && k.startsWith('s:')) { const t = stlById(w, k.slice(2)); if (t && t.noThrough) continue; }
       const viaGate = prev.has(k) && k.startsWith('s:') && prev.get(k).e.gate;
       for (const e of net.nodes.get(k) || []) { if (e.mode !== mode || (viaGate && e.gate) || (e.fits != null && e.fits < need) || (e.sea && !need)) continue; const v = dist.get(k) + e.days; if (v < (dist.has(e.to) ? dist.get(e.to) : Infinity)) { dist.set(e.to, v); prev.set(e.to, { from: k, e }); heap.push(v, e.to); } } }
-    const out = new Map(); for (const [k, days] of dist) { if (!k.startsWith('s:') || k === 's:' + s.id) continue; const legs = [], via = [], path = []; let miles = 0, fits = 2; const tolls = new Map(); for (let q = k; prev.has(q); q = prev.get(q).from) { const p = prev.get(q); path.push({ from: p.from, to: q, e: p.e }); if (p.e.sea) legs.push(p.e); if (p.e.ln) { legs.push(p.e); if (p.e.fits != null) fits = Math.min(fits, p.e.fits); if (+p.e.ln.toll) tolls.set(p.e.ln.id, +p.e.ln.toll); } miles += p.e.miles; if (p.from.startsWith('s:') && p.from !== 's:' + s.id) via.push(p.from.slice(2)); } const way = legs.reverse(), t = way.some((e) => e.sea) ? MA.SeaRoutes.tidy(way) : null; out.set(k.slice(2), { days: t ? days + t.days : days, miles: t ? miles + t.miles : miles, sea: !!t, legs: t ? t.legs : way, path: path.reverse(), via: via.reverse(), mode, fits, toll: [...tolls.values()].reduce((a, b) => a + b, 0) }); }
+    const out = new Map(); for (const [k, days] of dist) { if (!k.startsWith('s:') || k === 's:' + s.id) continue; const legs = [], via = [], path = []; let miles = 0, fits = 2; const tolls = new Map(); for (let q = k; prev.has(q); q = prev.get(q).from) { const p = prev.get(q); path.push({ from: p.from, to: q, e: p.e }); if (p.e.sea) legs.push(p.e); if (p.e.ln) { legs.push(p.e); if (p.e.fits != null) fits = Math.min(fits, p.e.fits); if (+p.e.ln.toll) tolls.set(p.e.ln.id, +p.e.ln.toll); } miles += p.e.miles; if (p.from.startsWith('s:') && p.from !== 's:' + s.id) via.push(p.from.slice(2)); } const way = legs.reverse(), t = way.some((e) => e.sea) ? MA.SeaRoutes.tidy(way) : null; out.set(k.slice(2), { days: t ? days + t.days : days, miles: t ? miles + t.miles : miles, sea: !!t, legs: t ? t.legs : way, path: path.reverse(), via: via.reverse(), mode, fits, toll: [...tolls.values()].reduce((a, b) => a + b, 0) + Links.entryTolls(w, via.concat(k.slice(2))) }); }
     return out;
   };
   Links.speedFactor = (ln) => (ln.style && TYPES[ln.style] ? TYPES[ln.style].speed / 24 : ln.kind === 'trail' ? 0.9 : 1); // for marching armies
