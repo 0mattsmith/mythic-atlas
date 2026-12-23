@@ -37,7 +37,7 @@
   // ---------------------------------------------------------------- settlements: [garrison, walls 0-4, size for recruiting]
   const TOWNS = { village: [40, 0, 1], farming: [40, 0, 1], town: [200, 1, 2], city: [800, 2, 5], fortified: [1200, 4, 5], castle: [450, 4, 3], port: [260, 1, 2], mining: [140, 1, 1], ruins: [0, 0, 0],
     hamlet: [15, 0, 0], frontier_fort: [220, 2, 1], dwarven: [400, 4, 2], elven: [250, 1, 2], monastery: [60, 1, 1], harbour_city: [800, 2, 5], canal_city: [400, 2, 3], wizard_enclave: [80, 2, 1], pirate_cove: [180, 1, 1], abandoned: [0, 0, 0], ghost_town: [0, 0, 0], flooded: [10, 0, 0] };
-  const townStats = (s) => { const d = MA.SETTLEMENTS[s.type] || {}; const v = TOWNS[s.type] || TOWNS[d.base] || TOWNS.village; return { garrison: v[0], walls: v[1], size: v[2] }; };
+  const townStats = (s) => { const d = MA.SETTLEMENTS[s.type] || {}; if (MA.SettlementFolk && !MA.SettlementFolk.habitable(s)) return { garrison: 0, walls: (TOWNS[s.type] || TOWNS[d.base] || TOWNS.village)[1], size: 0 }; const v = TOWNS[s.type] || TOWNS[d.base] || TOWNS.village; return { garrison: v[0], walls: v[1], size: v[2] }; };
   const garrisonOf = (s) => (s.garrison == null ? townStats(s).garrison : Math.max(0, +s.garrison || 0));
   const isPort = (s) => { const d = MA.SETTLEMENTS[s.type] || {}; return s.type === 'port' || !!d.coastal; };
 
@@ -84,6 +84,7 @@
     const add = (name, hint) => { const r = W.realm(w, name, hint); if (!r) return null; const k = keyOf(name); return out[k] || (out[k] = { key: k, r, armies: [], towns: [] }); };
     for (const m of armies(w)) { const e = add(m.faction, m); if (e) e.armies.push(m); }
     for (const t of w.settlements) { const e = add(t.owner); if (e) e.towns.push(t); }
+    if (w.war) for (const k in w.war.realms) if (w.war.realms[k].keep || w.war.realms[k].land) add(w.war.realms[k].name); // made by itself in the Realm manager
     return out;
   };
   const relKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);

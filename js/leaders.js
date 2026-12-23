@@ -128,7 +128,7 @@
   L.capitalOf = (w, realm) => { const k = key(realm); return (k && w.settlements.find((s) => L.isCapital(s) && key(s.owner) === k)) || null; };
   L.setCapital = (w, s, realm) => { const k = key(realm); if (!k) return; for (const x of w.settlements) if (key(x.capital) === k) delete x.capital; s.owner = s.capital = String(realm).trim(); if (MA.War) MA.War.realm(w, realm); };
   // every realm name used on the map
-  L.realmNames = (w) => { const m = new Map(); const add = (n) => { const k = key(n); if (k && !m.has(k)) m.set(k, String(n).trim()); }; w.settlements.forEach((s) => add(s.owner)); w.markers.forEach((a) => { if (a.type === 'army') add(a.faction); }); list(w).forEach((l) => add(l.realm)); return [...m.values()]; };
+  L.realmNames = (w) => { const m = new Map(); const add = (n) => { const k = key(n); if (k && !m.has(k)) m.set(k, String(n).trim()); }; w.settlements.forEach((s) => add(s.owner)); w.markers.forEach((a) => { if (a.type === 'army') add(a.faction); }); list(w).forEach((l) => add(l.realm)); if (w.war) for (const r of Object.values(w.war.realms)) if (r.keep || r.land) add(r.name); return [...m.values()]; };
 
   // the kingdom written across the map nearest to a settlement, if one is close
   const labelNear = (w, s) => { let hit = '', bd = Math.max(w.W, w.H) / 5; for (const b of w.labels) { if (b.style !== 'region' || !/kingdom|realm|empire|duchy|principality|dominion/i.test(b.text)) continue; const d = Math.hypot(b.x - s.x, b.y - s.y); if (d < bd) { bd = d; hit = b.text; } } return hit === hit.toUpperCase() ? hit.toLowerCase().replace(/(^|[\s-])(?!of |the )\S/g, (c) => c.toUpperCase()) : hit; };

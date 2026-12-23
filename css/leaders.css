@@ -16,3 +16,8 @@
 .ht-leader { display: flex; align-items: center; gap: 6px; margin: 4px 0; } .ht-leader svg { width: 16px; height: 16px; fill: currentColor; }
 .ld-kin { display: flex; align-items: center; gap: 4px; } .ld-kin .ld-row { flex: 1; min-width: 0; } .ld-cut { border: 0; background: none; color: #7a1f1f; padding: 8px; cursor: pointer; opacity: .6; } .ld-cut:hover, .ld-cut:focus-visible { opacity: 1; }
 .ld-towns { max-height: 220px; overflow-y: auto; margin: 4px 0 8px; } .ld-town { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 0 8px; border-bottom: 1px dotted #c9ae78; font: 15px var(--hand); }
+/* the Realm manager */
+.rm-dot { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,250,235,.9); box-shadow: 0 0 0 1px #6b4e33; }
+.rm-new { padding-bottom: 10px; border-bottom: 1px dotted #a88a50; } .rm-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0; font-size: 15px; } .rm-line:first-of-type { gap: 8px; }
+.rm-line input[type=text] { flex: 1; min-width: 160px; } .rm-line input[type=text], .rm-line select { padding: 7px 9px; border: 1px solid #a88a50; border-radius: 4px; background: #fffaf0; font: 15px var(--serif); color: var(--ink); } .rm-line select { max-width: 260px; }
+.rm-line input[type=color] { width: 40px; height: 34px; padding: 2px; border: 1px solid #a88a50; border-radius: 4px; background: #fffaf0; cursor: pointer; } .rm-line .btn { width: auto; flex: none; } .rm-chk { cursor: pointer; } .rm-name { flex: 1; font: 16px var(--hand); }

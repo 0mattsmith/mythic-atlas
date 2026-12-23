@@ -18,7 +18,7 @@
     // opts.legacy ('species' | 'plain'): the characters as they were picked before npc-rules.js, with or without species.
     // Only used to recognise characters in older worlds that the app placed and nobody has changed.
     create(b, opts = {}) {
-      const old = opts.legacy, make = old === 'plain' ? MA.NPCS.makePlain : old ? MA.NPCS.makeOld : MA.NPCS.make, stl = old ? null : MA.LoreRules.settlementOf(b), Rules = MA.NPCRules, extra = [], come = (npc) => { extra.push(npc); o.push(npc); };
+      const old = opts.legacy, make = old === 'plain' ? MA.NPCS.makePlain : old ? MA.NPCS.makeOld : MA.NPCS.make, stl = old ? null : MA.LoreRules.settlementOf(b), Rules = MA.NPCRules, roads = old || !MA.SettlementFolk || MA.SettlementFolk.travellers(stl), extra = [], come = (npc) => { extra.push(npc); o.push(npc); };
       const W = Math.max(20, Math.round(Math.max(b.w, 14) / 5) * 5), H = Math.max(15, Math.round(Math.max(b.h, 12) / 5) * 5);
       const it = { W, H, cur: 0, floors: [], settings: { grid: { type: 'square', size: 5, opacity: 0.22, color: '#2a1f16' }, snap: false, floorStyle: ['stone_house', 'temple', 'fortress', 'barracks', 'guard_tower', 'wizard_tower', 'magic_academy', 'mansion', 'noble_estate', 'gate'].includes(b.type) ? 'stone' : b.type === 'blacksmith' || b.type === 'stables' || b.type === 'mine' ? 'dirt' : 'wood', layers: {} } };
       const r = U.rng(U.hashStr(b.id)); const g = { id: U.uid('fl'), name: 'Ground Floor', objects: [], lines: [], polys: [] }; it.floors.push(g); const o = g.objects; const cx = W / 2, cy = H / 2;
@@ -31,7 +31,7 @@
         for (let i = 0; i < Math.max(2, Math.floor((W - 10) / 9)); i++) for (let j = 0; j < Math.max(1, Math.floor((H - 12) / 8)); j++) { const tx = 8 + i * 9, ty = 9 + j * 8; if (tx > W - 6 || ty > H - 5) continue; o.push(F(r() < 0.5 ? 'round_table' : 'table', tx, ty), F('chair', tx - 3.2, ty), F('chair', tx + 3.2, ty)); }
         o.push(NPC(owner, t === 'inn' ? 'Innkeeper' : 'Barkeep', 'meeple', cx + 2, 1.8));
         if (old) come(NPC('Travelling Bard', 'Entertainer', 'woman-elf-face', W - 6, H - 5));
-        else if (Rules.allowed('tavern', 'jester-hat', 'Bard', b)) { const p = MA.LoreRules.pickPeople(r, stl, room); room.push(p); come(make('jester-hat', W - 6, H - 5, r, 'Bard', p)); }
+        else if (roads && Rules.allowed('tavern', 'jester-hat', 'Bard', b)) { const p = MA.LoreRules.pickPeople(r, stl, room); room.push(p); come(make('jester-hat', W - 6, H - 5, r, 'Bard', p)); }
         if (old) come(NPC('Hooded Stranger', 'Mysterious patron', 'hooded-figure', W - 4, 4, 'Watches the door. Knows more than they say.'));
         o.push(ITEM('Cellar Key', 'key', cx - 4, 3.5, 'Kept behind the bar.'));
         const up = { id: U.uid('fl'), name: 'Upper Floor (Rooms)', objects: [F('stairs_down', 3, H - 7)], lines: [], polys: [] }; const rooms = Math.max(2, Math.floor(W / 10));
@@ -53,7 +53,7 @@
         const who = boss || (folk && folk.sleep) ? null : old ? { icon: MA.NPCS.pickIcon(r) } : Rules.pick(r, 'home', b, { people: keeper, stl }); if (who) { const res = make(who.icon, cx, cy + 4, r, who.role, who.people); res.name = owner; res.role = 'Resident'; come(res); }
       }
       // a few visitors who fit the place (npc-rules.js), with their own looks, personalities and secrets
-      const visit = (place, was, x, y) => { const guest = out.shift(); if (guest) { come(MA.Folk.token(guest, x, y)); return; } const who = old ? { icon: MA.NPCS.pickIcon(r, was) } : Rules.pick(r, place, b, { taken: o.map((q) => q.role), present: room, stl }); if (who) { if (who.people) room.push(who.people); come(make(who.icon, x, y, r, who.role, who.people)); } };
+      const visit = (place, was, x, y) => { const guest = out.shift(); if (guest) { come(MA.Folk.token(guest, x, y)); return; } if (!roads) return; const who = old ? { icon: MA.NPCS.pickIcon(r, was) } : Rules.pick(r, place, b, { taken: o.map((q) => q.role), present: room, stl }); if (who) { if (who.people) room.push(who.people); come(make(who.icon, x, y, r, who.role, who.people)); } };
       if (t === 'tavern' || t === 'inn') { const n = 2 + r.int(0, 2); for (let i = 0; i < n; i++) { const tb = o.filter((f) => f.type === 'table' || f.type === 'round_table')[i]; if (!tb) break; visit('tavern', ['folk', 'peoples', 'arms', 'shady'], tb.x, tb.y + 2.6); } }
       else if (['general_store', 'trading_post', 'market', 'temple'].includes(t) && (r() < 0.7 || out.length)) visit(t === 'temple' ? 'temple' : 'shop', t === 'temple' ? ['folk', 'nobles'] : ['folk', 'peoples'], cx + 3, H - 5);
       if (folk) for (const p of folk.crew) extra.push(MA.Folk.putIn(it, g, p)); // soldiers, acolytes, apprentices

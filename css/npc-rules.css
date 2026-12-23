@@ -22,3 +22,7 @@
 .lr-sel { padding: 4px; } .lr-sel select { width: 100%; padding: 4px; border: 1px solid #a88a50; border-radius: 4px; background: #fffaf0; font: 14px var(--serif); color: var(--ink); } .lr-sel select:disabled { opacity: .4; }
 .lr-ties span.nr-name { padding: 7px 0; } .lr-page { min-height: 54vh; }
 @media (max-width: 1760px) { #btn-npcs span, #btn-lore span { display: none; } }
+
+/* one settlement: who lives there (settlement-folk.js) */
+.sf-peoples .nr-row { grid-template-columns: minmax(190px, 1fr) 90px 150px; } .sf-peoples .nr-group { padding-top: 6px; padding-bottom: 6px; } .sf-peoples .nr-name { padding: 6px 6px 6px 0; }
+.sf-sec { margin-bottom: 10px; }

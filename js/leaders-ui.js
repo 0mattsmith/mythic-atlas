@@ -23,8 +23,13 @@
   let shown = null; // { id or realm, ed, back }: a leader or realm opened from a list, shown in the sidebar instead of the selection
   // a ruler whose realm is only their own seat is naming it when a new name is typed, so the settlement, court and land come along
   L.nameRealm = (w, l, v) => {
-    const k = (t) => String(t || '').trim().toLowerCase(), was = l && k(l.realm), seat = l && L.settlement(w, l); if (!was || !k(v) || L.rulerOf(w, l.realm) !== l || !MA.Booklet || !MA.Booklet.setRealm || L.realmNames(w).some((n) => k(n) === k(v))) return false;
-    if (!w.settlements.every((s) => k(s.owner) !== was || s === seat) || !w.markers.every((m) => m.type !== 'army' || k(m.faction) !== was || m.id === l.army)) return false; return !MA.Booklet.setRealm(w, l.realm, v);
+    const k = (t) => String(t || '').trim().toLowerCase(), was = l && k(l.realm), seat = l && L.settlement(w, l); if (!was || !k(v) || L.rulerOf(w, l.realm) !== l || !MA.Booklet || !MA.Booklet.setRealm ) return false;
+    if (!w.settlements.every((s) => k(s.owner) !== was || s === seat) || !w.markers.every((m) => m.type !== 'army' || k(m.faction) !== was || m.id === l.army)) return false;
+    if (k(v) === was || !L.realmNames(w).some((n) => k(n) === k(v))) return !MA.Booklet.setRealm(w, l.realm, v);
+    // a realm made in the Realm manager with nobody and nothing in it yet: they take it over, and it stays as it was made
+    const st = w.war, to = st && st.realms[k(v)], from = st && st.realms[was]; if (!to || (from && from.keep) || w.settlements.some((s) => k(s.owner) === k(v)) || w.markers.some((m) => m.type === 'army' && k(m.faction) === k(v)) || L.list(w).some((x) => k(x.realm) === k(v))) return false;
+    const lore = w.booklet && w.booklet.realms && w.booklet.realms[k(v)], rel = Object.entries(st.rel || {}).filter(([p]) => p.split('|').includes(k(v))), land = from && from.land; delete st.realms[k(v)]; if (MA.Booklet.setRealm(w, l.realm, to.name)) { st.realms[k(v)] = to; return false; }
+    if (land && !to.land) to.land = land; w.war.realms[k(v)] = to; Object.assign(w.war.rel || {}, Object.fromEntries(rel)); if (lore) w.booklet.realms[k(v)] = lore; for (const m of w.markers) if (m.type === 'army' && k(m.faction) === k(v)) m.color = to.color; return true;
   };
   L.shownRealm = (ed) => { const w = world(); return (shown && shown.realm && shown.ed === ed && w && w.war && w.war.realms[shown.realm] && shown.realm) || ''; };
   L.openRealm = (name) => { const k = String(name || '').trim().toLowerCase(); if (!k || !MA.War) return; MA.War.realm(world(), name); shown = { realm: k, ed: app().ed, back: shown && shown.back }; L.hold(); UI.setTab('props'); $('#panel').scrollTop = 0; app().requestRender(); };
@@ -95,7 +100,7 @@
   };
 
   // ---------------------------------------------------------------- going to a leader
-  const toWorld = async () => { const a = app(); if (a.mode === 'interior') await a.exitToTown(); if (a.mode !== 'world') await a.exitToWorld(); };
+  const toWorld = L.toWorld = async () => { const a = app(); if (a.mode === 'interior') await a.exitToTown(); if (a.mode !== 'world') await a.exitToWorld(); };
   const showOnMap = L.showOnMap = async (l) => { const w = world(), a = app(); const m = L.armyOf(w, l), s = L.settlement(w, l); if (!m && !s) return; await toWorld(); a.worldEd.flyTo(m || s, m ? 'marker' : 'settlement'); L.open(l); };
   const goHome = async (l) => {
     const w = world(), a = app(), s = L.settlement(w, l), b = L.building(w, l); if (!s || !b) return; if (a.mode === 'interior' && a.intEd.b.id !== b.id) await a.exitToTown(); if (a.mode !== 'interior') { if (a.mode !== 'town' || a.townEd.stl.id !== s.id) { await toWorld(); await a.enterTown(s); } await a.enterBuilding(b); }
@@ -106,8 +111,8 @@
   L.searchItems = () => { const w = world(); return L.list(w).filter((l) => !l.home && L.visible(l)).map((l) => ({ kind: 'Leader', label: L.fullName(l), sub: L.role(w, l), icon: icon(l), go: () => L.goTo(l) })); };
 
   // ---------------------------------------------------------------- lists on settlements, towns and buildings
-  const row = (l, note) => h('button', { type: 'button', class: 'ld-row' + (L.gone(l) ? ' gone' : ''), onclick: () => L.open(l), html: MA.icon.svg(icon(l)) + `<span><b>${U.esc(L.fullName(l))}</b><small>${U.esc(note)}</small></span>` + (l.hidden ? MA.icon.svg('hidden', 'ld-hid') : '') });
-  const adder = (start, onAdd) => {
+  const row = L.row = (l, note) => h('button', { type: 'button', class: 'ld-row' + (L.gone(l) ? ' gone' : ''), onclick: () => L.open(l), html: MA.icon.svg(icon(l)) + `<span><b>${U.esc(L.fullName(l))}</b><small>${U.esc(note)}</small></span>` + (l.hidden ? MA.icon.svg('hidden', 'ld-hid') : '') });
+  const adder = L.adder = (start, onAdd) => {
     const sel = h('select', { 'aria-label': 'Rank' }, L.rankOptions().map((g) => h('optgroup', { label: g.group }, g.items.map(([k, t]) => h('option', { value: k, selected: k === start }, t)))));
     return h('div', { class: 'ld-add' }, sel, h('button', { type: 'button', class: 'btn primary', onclick: () => onAdd(sel.value) }, 'Add'));
   };

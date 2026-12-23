@@ -28,7 +28,7 @@
     const R = w.booklet && w.booklet.realms; if (R && R[a] && a !== b) { R[b] = R[a]; delete R[a]; } if (a !== b) { M.moved('realm:' + a, 'realm:' + b); if (B.moved) B.moved('realm:' + a, 'realm:' + b); } return '';
   };
 
-  B.setRealm = setRealm;
+  B.setRealm = setRealm; // js/realms.js uses this, B.realms and B.realmStore
 
   // ---------------------------------------------------------------- building blocks
   const field = (o, k, label, x) => Object.assign({ t: 'field', o, key: k, label, get: () => o[k], set: (v) => { if (v || o[k] !== undefined) o[k] = v; } }, x || {});
@@ -93,9 +93,11 @@
   const realms = (w, dm) => {
     const m = new Map(), add = (n) => { const k = key(n); if (!k) return null; if (!m.has(k)) m.set(k, { key: k, name: M.calm(n), label: null, towns: [], armies: [], leaders: [] }); return m.get(k); };
     for (const s of w.settlements) if (dm || !s.hidden) { const r = add(s.owner); if (r) r.towns.push(s); } for (const a of w.markers) if (a.type === 'army' && (dm || !a.hidden)) { const r = add(a.faction); if (r) r.armies.push(a); } for (const l of L.list(w)) if (dm || !l.hidden) { const r = add(l.realm); if (r) r.leaders.push(l); }
+    if (w.war) for (const q of Object.values(w.war.realms)) if (q.keep || q.land) add(q.name);
     for (const b of w.labels) if (b.style === 'region') { const r = add(b.text); if (r) r.label = b; } return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
   };
   const realmStore = (w, r, k) => { const own = () => ((w.booklet || {}).realms || {})[r.key]; return { get: () => (r.label ? r.label[k] : (own() || {})[k]), set: (v) => { if (r.label) { r.label[k] = v; return; } const R = book(w).realms || (book(w).realms = {}); (R[r.key] = R[r.key] || {})[k] = v; } }; };
+  B.realms = realms; B.realmStore = realmStore;
   const leaderItems = (w, l, dm, level) => {
     const ix = M.index(), out = [name(l, 'name', level, l.id, L.role(w, l) + (l.hidden ? ' · hidden from players' : ''), { icon: l.type })], rows = [], s = L.settlement(w, l), a = L.armyOf(w, l), kin = L.family(w, l).filter(([x]) => dm || !x.hidden), heir = L.get(w, l.heir);
     if (s && (dm || !s.hidden)) rows.push(['Seat', [link(ix, s.id, s.name)]]); if (a && (dm || !a.hidden)) rows.push(['Commands', [link(ix, a.id, a.name)]]); if (kin.length) rows.push(['Family', kin.flatMap(([x, k], i) => [{ text: i ? ', ' : '' }, link(ix, x.id, x.name), { text: ' (' + L.kinName(x, k).toLowerCase() + ')' }])]); if (heir && (dm || !heir.hidden)) rows.push(['Heir', [link(ix, heir.id, heir.name)]]); if (l.fate) rows.push(['Fate', [{ text: l.fate }]]);

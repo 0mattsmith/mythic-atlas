@@ -78,11 +78,13 @@
   };
   const COLORS = ['#8b1a1a', '#2f5f9a', '#3f7a4a', '#6a3a7a', '#a8641a', '#1f7a7a', '#9a2f6a'], PLAIN = '#6b4a2a';
   // gives a realm, or a leader who is not its ruler, a boundary around what they already hold
+  const middle = (w) => { const e = app() && app().worldEd, c = e && e.world === w && e.view.cam; return c ? { x: U.clamp(c.x, w.W * 0.1, w.W * 0.9), y: U.clamp(c.y, w.H * 0.1, w.H * 0.9) } : { x: w.W / 2, y: w.H / 2 }; }; // of what you are looking at
   const give = (w, t) => {
-    const size = Math.max(w.W, w.H) * 0.08, seat = t.leader && L.settlement(w, t.leader), at = seat || (t.leader && L.armyOf(w, t.leader)) || { x: w.W / 2, y: w.H / 2 }; const d = { x: at.x, y: at.y, w: size, h: size * 0.85, rot: 0, round: 1, shape: 'oval', pts: SHAPES.oval[2](), add: [], out: [], show: false, style: 'solid', line: 2.6, fill: 0.14 };
+    const size = Math.max(w.W, w.H) * 0.08, seat = t.leader && L.settlement(w, t.leader), at = seat || (t.leader && L.armyOf(w, t.leader)) || middle(w); const d = { x: at.x, y: at.y, w: size, h: size * 0.85, rot: 0, round: 1, shape: 'oval', pts: SHAPES.oval[2](), add: [], out: [], show: false, style: 'solid', line: 2.6, fill: 0.14 };
     if (t.key) { t.box = MA.War.realm(w, t.name); delete t.box.noLand; if (t.box.color === PLAIN) t.box.color = COLORS[U.hashStr(t.key) % COLORS.length]; if (owned(w, t.key).length) { d.follow = true; follow(w, t.key, d); } } t.box.land = d; return d;
   };
   Land.give = (w, l) => give(w, targetOf(w, l));
+  Land.giveRealm = (w, name) => give(w, realmTarget(w, key(name)));
   // fits a realm's boundary around its settlements again when they have changed hands or moved
   const follow = (w, k, d) => { const towns = owned(w, k), fk = towns.map((s) => s.id + ':' + s.x.toFixed(2) + ',' + s.y.toFixed(2)).sort().join(); if (!towns.length || fk === d.fk) return false; d.add = []; Land.fit(w, d, towns); d.fk = fk; d.out = w.settlements.filter((s) => key(s.owner) !== k && covers(d, s)).map((s) => s.id); return true; };
   Land.sync = (w) => {
@@ -101,8 +103,8 @@
   const miles = (w, v) => Math.round(v * (+w.settings.milesPerCell || 5)) + ' mi';
   const names = (a, b) => a.name.localeCompare(b.name);
   L.landSection = (ed, l) => { const t = targetOf(world(), l); return !t.key && !l.land && !L.rank(l).rules && !L.rank(l).leads ? null : section(ed, t); };
-  const section = (ed, t) => {
-    const w = world(), l = t.leader, d = t.box && t.box.land, box = h('div', { class: 'ld-sec ld-land' }, h('div', { class: 'form-h' }, t.key && !(l && L.shown(ed) === l) ? 'Land of this realm' : 'Land they rule')); live = null; const change = (f) => { app().ed.checkpoint(); f(); app().changed(); };
+  const section = (ed, t, own) => {
+    const w = world(), l = t.leader, d = t.box && t.box.land, box = h('div', { class: 'ld-sec ld-land' }, h('div', { class: 'form-h' }, own ? 'Land & borders' : 'Land they rule')); live = null; const change = (f) => { app().ed.checkpoint(); f(); app().changed(); };
     const shared = t.key ? (l ? `${t.name} and ${L.fullName(l)} share this land. Change it for one and it changes for both.` : `The land of ${t.name}. Its next ruler takes it over.`) : l.realm ? `Their own land, apart from the land of ${l.realm}.` : '';
     const redraw = () => app().requestRender();
     if (ed.kind !== 'world') { box.appendChild(h('p', { class: 'hint' }, d ? shared + ' Open the world map to change it.' : 'No land. You can give them some on the world map.')); if (l) box.appendChild(UI.buttons([{ label: 'Show on the map', icon: 'treasure-map', action: () => L.showOnMap(l) }])); return box; }
@@ -127,7 +129,7 @@
     box.appendChild(h('p', { class: 'hint' }, 'On the map: drag a node to reshape, Shift+drag to resize evenly. Drag a small dot to add a node, right-click a node to delete it.'));
     box.appendChild(h('div', { class: 'form' }, h('label', { class: 'fld' }, h('span', {}, 'Shape'), shape), slider('Size', 1, most, 0.5, () => Math.sqrt(d.w * d.h), scale, mi), slider('Width', 1, most, 0.5, () => d.w, (v) => { d.w = v; }, mi), slider('Height', 1, most, 0.5, () => d.h, (v) => { d.h = v; }, mi),
       slider('Turn', -180, 180, 1, () => Math.round((d.rot || 0) * 180 / Math.PI), (v) => { d.rot = v * Math.PI / 180; }, (v) => v + '°'), slider('Rounded corners', 0, 1, 0.05, () => d.round || 0, (v) => { d.round = v; }, (v) => Math.round(v * 100) + '%'),
-      slider('Nodes', 3, MOST, 1, () => d.pts.length, (v) => { if (v === d.pts.length) return; setLocals(d, resample(curve(locals(d), d.round), v)); d.shape = 'custom'; }, String), h('label', { class: 'fld' }, h('span', {}, 'Border'), style), slider('Border width', 1, 10, 0.2, () => d.line || 2.6, (v) => { d.line = v; }, (v) => v.toFixed(1), true), slider('Fill', 0, 0.6, 0.02, () => (d.fill == null ? 0.14 : d.fill), (v) => { d.fill = v; }, (v) => (v ? Math.round(v * 100) + '%' : 'none'), true), h('label', { class: 'fld' }, h('span', {}, 'Colour'), color)));
+      slider('Nodes', 3, MOST, 1, () => d.pts.length, (v) => { if (v === d.pts.length) return; setLocals(d, resample(curve(locals(d), d.round), v)); d.shape = 'custom'; }, String), h('label', { class: 'fld' }, h('span', {}, 'Border'), style), slider('Border width', 1, 10, 0.2, () => d.line || 2.6, (v) => { d.line = v; }, (v) => v.toFixed(1), true), slider('Fill', 0, 0.6, 0.02, () => (d.fill == null ? 0.14 : d.fill), (v) => { d.fill = v; }, (v) => (v ? Math.round(v * 100) + '%' : 'none'), true), own ? null : h('label', { class: 'fld' }, h('span', {}, 'Colour'), color)));
     const count = h('div', { class: 'ld-line' }), list = h('div', { class: 'ld-towns' }), pick = h('select', { 'aria-label': 'Settlement to add' }), claim = h('div'); let was = null;
     const seen = (s) => !s.hidden || app().dmMode;
     const towns = () => {
@@ -136,19 +138,16 @@
       list.replaceChildren(...under.map((s) => h('div', { class: 'ld-town' }, h('span', {}, s.name), h('button', { type: 'button', class: 'ld-cut', title: `Free ${s.name} from this rule`, 'aria-label': `Remove ${s.name}`, onclick: () => { change(() => { custom(); Land.dropTown(d, s); if (t.key && key(s.owner) === t.key) { delete s.owner; delete s.capital; } }); live(); redraw(); } }, '✕'))));
       pick.replaceChildren(h('option', { value: '' }, 'Add a settlement…'), ...w.settlements.filter((s) => !ids.has(s.id) && seen(s)).sort(names).map((s) => h('option', { value: s.id }, s.name)));
       const realm = t.key ? t.name : l.realm || '', others = realm ? under.filter((s) => key(s.owner) !== key(realm)) : [];
-      claim.replaceChildren(...(others.length ? [UI.buttons([{ label: `Make ${others.length === 1 ? others[0].name : `these ${others.length}`} part of ${realm}`, icon: 'flying-flag', title: 'Changes who they belong to, which matters in a war', action: () => { change(() => { others.forEach((s) => { s.owner = realm; }); if (MA.War) MA.War.realm(w, realm); }); live(); } }])] : []));
+      claim.replaceChildren(...(others.length ? [UI.buttons([{ label: `Make ${others.length === 1 ? others[0].name : `these ${others.length}`} part of ${realm}`, icon: 'flying-flag', title: 'Changes who they belong to, which matters in a war', action: () => { change(() => { others.forEach((s) => { s.owner = realm; }); if (MA.War) MA.War.realm(w, realm); }); if (own) UI.refreshPanel(); else live(); } }])] : []));
     }; outs.push(towns);
     pick.addEventListener('change', () => { pick.blur(); const s = w.settlements.find((q) => q.id === pick.value); if (!s) return; change(() => { if (t.key) { s.owner = t.name; if (d.follow) return; } custom(); Land.addTown(d, s); }); live(); redraw(); });
-    for (const el of [count, list, h('label', { class: 'fld' }, pick), claim]) box.appendChild(el);
+    for (const el of own ? [claim] : [count, list, h('label', { class: 'fld' }, pick), claim]) box.appendChild(el);
     box.appendChild(UI.buttons([{ label: 'Fit around its settlements', title: 'Redraws the boundary around every settlement in the list', action: () => { const all = Land.under(w, d); if (!all.length) { MA.dom.toast('Add a settlement first.'); return; } change(() => { custom(); Land.fit(w, d, all); }); live(); redraw(); } }, { label: 'Remove land', danger: true, icon: 'trash-can', action: () => { change(() => { delete t.box.land; if (t.key) t.box.noLand = true; }); UI.refreshPanel(); redraw(); MA.dom.toast(`${t.name} no longer has any land on the map. Press Ctrl+Z to undo.`); } }]));
     live = () => outs.forEach((f) => f()); live(); return box;
   };
 
-  // a realm opened by itself, from the War panel or a settlement
-  L.realmPanel = (ed, k) => {
-    const w = world(), t = realmTarget(w, k), l = t.leader, el = h('div', { class: 'ld-panel' }, h('button', { type: 'button', class: 'ld-back', onclick: () => L.close() }, '◂ Back'), h('div', { class: 'p-head' }, h('span', { class: 'p-ico', html: MA.icon.svg('flying-flag') }), h('div', {}, h('div', { class: 'p-title' }, t.name), h('div', { class: 'p-sub' }, 'Realm'))));
-    const cap = L.capitalOf(w, t.name); if (cap) el.appendChild(h('p', { class: 'ld-line' }, 'Capital: ' + cap.name)); if (l && L.visible(l)) el.appendChild(h('button', { type: 'button', class: 'ld-ruler', onclick: () => L.open(l) }, 'Ruled by ' + L.fullName(l))); el.appendChild(section(ed, t)); return el;
-  };
+  // for the panel of a realm (realms.js), which has its own colour and list of settlements
+  L.realmLand = (ed, k) => section(ed, realmTarget(world(), k), true);
 
   // ---------------------------------------------------------------- the boundary on the map
   const STYLES = [['solid', 'Solid line'], ['dashed', 'Dashed line'], ['dotted', 'Dotted line'], ['none', 'No line']];

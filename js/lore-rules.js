@@ -68,6 +68,10 @@
   LR.late = late;
   // sea-folk only turn up by themselves where there is a shore
   const SEAPEOPLE = ['triton', 'locathah'];
+  // a settlement can have levels of its own (settlement-folk.js)
+  const ownLevel = (key, stl) => (stl && stl.folkRules && stl.folkRules.levels && stl.folkRules.levels[key]) || '';
+  LR.barred = (key, stl) => ownLevel(key, stl) === 'none';
+  LR.loreLevel = (key, stl) => level(rulesFor(stl), zoneOf(stl), key, stl);
   const level = (rules, zone, key, stl) => { const own = (rules.levels || {})[zone]; if (own && own[key]) return own[key]; if (late(key, stl)) return 'none'; if (SEAPEOPLE.includes(key) && stl && !LR.coastal(stl)) return 'none'; return USUAL[zone][key] || 'none'; };
   if (MA.World && MA.World.create) { const create0 = MA.World.create; MA.World.create = function () { const w = create0.apply(this, arguments); w.peoples = 4; return w; }; }
   LR.coastal = (stl) => { if (!stl) return true; const d = MA.SETTLEMENTS[stl.type] || {}; return !!d.coastal || stl.type === 'port'; };
@@ -79,9 +83,9 @@
   LR.settlementOf = (b) => { const w = world(); if (!w || !b) return null; return w.settlements.find((s) => { const t = s.townId && w.towns[s.townId]; return t && t.objects.some((o) => o === b || o.id === b.id); }) || null; };
   // a people for someone new in this settlement. present: peoples already in the room, whose enemies stay away
   LR.pickPeople = (r, stl, present) => {
-    const rules = rulesFor(stl), zone = zoneOf(stl); const pool = LR.peoples().map((p) => [p.key, LR.hasPeople(p.key, rules) && !(present || []).some((q) => q !== p.key && tie(rules, p.key, q) === 'feud') ? WEIGHT[level(rules, zone, p.key, stl)] : 0]);
+    const rules = rulesFor(stl), zone = zoneOf(stl); const pool = LR.peoples().map((p) => [p.key, LR.hasPeople(p.key, rules) && !(present || []).some((q) => q !== p.key && tie(rules, p.key, q) === 'feud') ? WEIGHT[ownLevel(p.key, stl) || level(rules, zone, p.key, stl)] : 0]);
     let t = r() * pool.reduce((a, p) => a + p[1], 0); for (const [key, w] of pool) { t -= w; if (w && t <= 0) return key; }
-    return (LR.peoples().find((p) => LR.hasPeople(p.key, rules)) || { key: 'human' }).key;
+    const left = LR.peoples().filter((p) => LR.hasPeople(p.key, rules) && !LR.barred(p.key, stl)), own = left.filter((p) => ['some', 'most'].includes(ownLevel(p.key, stl))); return (own[0] || left.find((p) => level(rules, zone, p.key, stl) !== 'none') || left[0] || { key: 'human' }).key;
   };
 
   // ---------------------------------------------------------------- the Lore dialog

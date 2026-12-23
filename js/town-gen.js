@@ -39,6 +39,8 @@
   };
   const homeD = ['A modest home with a vegetable patch out back.', 'A family home, smoke curling from the chimney.', 'A tidy dwelling with flower boxes beneath the windows.', 'A cramped house shared by several generations.'];
   MA.Lore = {
+    // what fill() may write about a building, to tell the app's text from the user's
+    texts(type) { const L = LORE[type]; return { descriptions: L ? L.d : homeD, services: L ? L.s : '', npcs: L ? L.n : ['{owner} and family'], quests: L ? L.q : [] }; },
     fill(b, r) {
       r = r || U.rng((Math.random() * 1e9) | 0); const L = LORE[b.type]; const owner = b.owner || MA.Characters.owner(N.person(r), b); b.owner = owner;
       if (!b.name) { if (b.type === 'tavern') b.name = N.tavern(r); else if (b.type === 'inn') b.name = N.tavern(r).replace('The ', 'The ') + ' Inn'; else if (['cottage', 'wooden_house', 'stone_house'].includes(b.type)) b.name = ''; else if (b.type === 'mansion' || b.type === 'noble_estate') b.name = owner.split(' ')[1] + (b.type === 'mansion' ? ' Manor' : ' Estate'); else if (['blacksmith', 'bakery', 'general_store', 'stables'].includes(b.type)) b.name = owner.split(' ')[0] + "'s " + MA.BUILDINGS[b.type].name; else if (['well', 'bridge', 'dock', 'farm', 'guard_tower', 'wall_section'].includes(b.type)) b.name = ''; else b.name = MA.BUILDINGS[b.type].name; }

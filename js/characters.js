@@ -95,7 +95,7 @@
     const mix = MIXED[people], a = NAMES[mix ? r.pick(mix[0]) : people] || NAMES.human, b = NAMES[mix ? r.pick(mix[1]) : people] || NAMES.human; return r.pick(a[form]) + ' ' + r.pick(b[2]);
   };
   // the people a name belongs to, and its form (0 masculine, 1 feminine, -1 either). Names the user made up count as human
-  C.ofName = (name) => { const who = read(name); if (!LR.hasPeople(who.people)) { const near = { elf: 'half-elf', 'orc:orc': 'orc:half-orc' }[who.people]; who.people = near && LR.hasPeople(near) ? near : 'human'; } return who; };
+  C.ofName = (name) => { const who = read(name); if (!LR.hasPeople(who.people)) { const near = { elf: 'half-elf', 'orc:orc': 'orc:half-orc' }[who.people]; who.people = near && LR.hasPeople(near) ? near : 'human'; } const s = current(); if (LR.barred(who.people, s)) who.people = LR.pickPeople(U.rng(U.hashStr(String(name))), s); return who; };
   const read = C.readName = (name) => { // the same, whoever exists in this world
     const [a, ...rest] = String(name || '').trim().split(/\s+/), z = rest.pop(), f = FIRST[a], one = f && f[0], two = LAST[z]; const form = f ? f[1] : -1;
     if (one && two && one !== two) { const both = [one, two]; if (both.includes('human') && both.includes('elf')) return { people: 'half-elf', form }; if (both.includes('human') && both.includes('orc:orc')) return { people: 'orc:half-orc', form }; }

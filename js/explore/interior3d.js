@@ -21,6 +21,7 @@
   };
   X.canEnter = (o) => !!o && !NO_INTERIOR.includes(o.type);
   const ruined = (it) => it.obj.style === 'ruined' || it.obj.type === 'ancient_ruins' || (it.T0 && it.T0.ruined);
+  const deserted = (it) => !!(it.T0 && it.T0.stl && MA.SettlementFolk && !MA.SettlementFolk.habitable(it.T0.stl)); // nobody lives in this settlement
   const groundIndex = (it) => { const i = it.floors.findIndex((f) => !isBelow(f)); return i < 0 ? 0 : i; };
   const isBelow = (f) => /cellar|basement|crypt|dungeon|vault|undercroft|sewer|catacomb/i.test(f.name || '');
   X.ownerOf = function (o) {
@@ -29,7 +30,7 @@
   };
   // 'open' (walk in), 'free' (ruins, nobody home) or 'knock'
   X.access = function (E, it) {
-    const o = it.obj; if (ruined(it)) return 'free'; const t = o.type, h = E.tod;
+    const o = it.obj; if (ruined(it) || deserted(it)) return 'free'; const t = o.type, h = E.tod;
     if (ALWAYS_OPEN.includes(t)) return 'open';
     if (SHOPS.includes(t) && h >= 7 && h < 20) return 'open';
     return 'knock';
