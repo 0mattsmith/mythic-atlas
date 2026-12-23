@@ -1,2 +1,2 @@
 /* Written by push.ps1 when the version is bumped */
-window.MA_VERSION = '1.4.3';
+window.MA_VERSION = '1.5.0';

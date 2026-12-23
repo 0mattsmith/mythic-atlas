@@ -67,9 +67,11 @@
     halfling: { name: 'Halfling Shire', icon: 'hobbit-dwelling', size: [780, 580], r: 0.9, base: 'village' },
     canal_city: { name: 'Canal City (Venetian)', icon: 'arch-bridge', size: [1100, 820], r: 1.2, base: 'town', coastal: true },
     nomad_camp: { name: 'Nomad Camp', icon: 'tipi', size: [700, 520], r: 0.85, base: 'village' },
-    flooded: { name: 'Flooded Village', icon: 'big-wave', size: [820, 620], r: 0.95, base: 'village' },
+    flooded: { name: 'Flooded Settlement', icon: 'big-wave', size: [820, 620], r: 0.95, base: 'village' },
     abandoned: { name: 'Abandoned Village', icon: 'broken-wall', size: [760, 560], r: 0.9, base: 'village' },
     ghost_town: { name: 'Ghost Town', icon: 'haunting', size: [960, 720], r: 1.05, base: 'town' },
+    destroyed: { name: 'Destroyed Settlement', icon: 'damaged-house', size: [820, 620], r: 0.95, base: 'village' },
+    wild_camp: { name: 'Wild Camp', icon: 'campfire', size: [1000, 740], r: 0.8, base: 'village' }, // grows by itself: see events.js
   };
 
   MA.MARKERS = {

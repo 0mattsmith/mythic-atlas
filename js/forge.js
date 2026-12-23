@@ -52,7 +52,7 @@
   };
 
   // ---------------------------------------------------------------- roads between settlements
-  const EMPTY = new Set(['ruins', 'abandoned', 'ghost_town', 'flooded']), WILD = new Set(['pirate_cove', 'nomad_camp']);
+  const EMPTY = new Set(['ruins', 'abandoned', 'ghost_town', 'flooded', 'destroyed']), WILD = new Set(['pirate_cove', 'nomad_camp', 'wild_camp']);
   const size = (s) => (MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village).r;
   const roadFor = (a, b) => { const lo = Math.min(size(a), size(b)), hi = Math.max(size(a), size(b)); if (lo >= 1.4) return 'royal'; if (lo >= 1.1) return 'cobbled'; if (hi >= 1.1) return 'gravel'; return lo >= 0.9 ? 'dirt' : 'track'; };
   // how much of a road runs through the sea, in cells

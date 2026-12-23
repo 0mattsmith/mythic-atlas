@@ -101,7 +101,7 @@ window.MA = window.MA || {};
     const back = D.h('div', { class: 'modal-back' });
     const box = D.h('div', { class: 'modal' + (wide ? ' wide' : '') });
     const close = (v) => { back.remove(); document.removeEventListener('keydown', key, true); resolve(v); };
-    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(null); } };
+    const key = (e) => { if (e.key === 'Escape' && [...document.querySelectorAll('.modal-back')].pop() === back) { e.stopPropagation(); close(null); } };
     box.appendChild(D.h('div', { class: 'modal-title' }, title || ''));
     const b = D.h('div', { class: 'modal-body' }); if (typeof body === 'string') b.innerHTML = body; else if (body) b.appendChild(body); box.appendChild(b);
     const bar = D.h('div', { class: 'modal-buttons' });

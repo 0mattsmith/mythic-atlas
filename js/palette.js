@@ -50,7 +50,7 @@
       for (const ln of t.lines || []) if (ln.name) out.push({ kind: 'Street', label: ln.name, sub: where, icon: 'stone-path', go: async () => { await toTown(s); a.townEd.select({ type: 'line', id: ln.id }); flyScene(a.townEd, ln); } });
       for (const p of t.polys || []) if (p.name) out.push({ kind: 'District', label: p.name, sub: where, icon: 'vertical-banner', go: async () => { await toTown(s); a.townEd.select({ type: 'poly', id: p.id }); flyScene(a.townEd, p); } });
     }
-    return out;
+    return MA.Known ? MA.Known.find(out) : out;
   };
   const tools = () => { const a = app(), ed = a.ed; if (!ed || !ed.toolSections) return []; const out = []; for (const sec of ed.toolSections()) for (const it of sec.items || []) out.push({ kind: 'Tool', label: it.label, sub: sec.title, icon: it.icon, go: () => a.setTool(it.id) }); return out; };
   const commands = () => {

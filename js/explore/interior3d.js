@@ -172,7 +172,8 @@
       // ceiling and beams (not in single-storey ruins: open to the sky)
       if (!this.free) { B.box(W, 0.1, H, W / 2, CH + 0.05, H / 2, style === 'stone' ? '#5e584f' : '#5a4430', 0.04); for (let z = 1.2; z < H - 0.5; z += 2.2) B.box(W, 0.22, 0.2, W / 2, CH - 0.11, z, trim); }
       // walls with door gaps and windows
-      const objs = (F.objects || []); const edgeOf = (o) => { const m = 1.6; if (o.y >= (this.plan.H || 15) - m) return 's'; if (o.y <= m) return 'n'; if (o.x <= m) return 'w'; if (o.x >= (this.plan.W || 20) - m) return 'e'; return null; };
+      const objs = MA.Life ? MA.Life.floor(this.o, F, F.objects || [], E.tod, this.plan) : F.objects || []; // who is in at this hour (life-town.js)
+      const edgeOf = (o) => { const m = 1.6; if (o.y >= (this.plan.H || 15) - m) return 's'; if (o.y <= m) return 'n'; if (o.x <= m) return 'w'; if (o.x >= (this.plan.W || 20) - m) return 'e'; return null; };
       const gaps = { n: [], s: [], w: [], e: [] };
       for (const o of objs) { if (o.kind !== 'furniture' || (o.type !== 'door' && o.type !== 'window')) continue; const e = edgeOf(o); if (!e) continue; const along = e === 'n' || e === 's' ? o.x * K : o.y * K; const half = Math.max(o.w, o.h) * K / 2; gaps[e].push({ a: along - half, b: along + half, door: o.type === 'door', o }); }
       const T = 0.3; const wallH = this.free ? 2.2 : CH;

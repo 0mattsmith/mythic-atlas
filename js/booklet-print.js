@@ -16,7 +16,8 @@
   const refs = (text, o, dm, town) => M.scan(M.index(), text, town).map((s) => (s.e && s.e.id !== o && (dm || !s.e.hidden) ? h('a', { href: '#bp-' + s.e.id }, s.t) : document.createTextNode(s.t)));
   const facts = (v, dm) => v.map((q) => (q.link && (dm || !q.link.hidden) ? h('a', { href: '#bp-' + q.link.id }, q.text) : document.createTextNode(q.text)));
   const mark = (el, id) => { if (id) { el.id = 'bp-' + id; el.dataset.a = id; } return el; };
-  const blocks = (items, dm, town) => items.flatMap((i) => {
+  const blocks = (items, dm, town) => { const out = pieces(items, dm, town); return MA.Known ? MA.Known.page(out, dm) : out; };
+  const pieces = (items, dm, town) => items.flatMap((i) => {
     if (i.secret && !dm) return [];
     if (i.t === 'head' || i.t === 'name') { const t = i.t === 'head' ? i.text : i.get() || i.fallback || 'Unnamed'; return [mark(h('div', { class: 'bp-h bp-h' + i.level }, h('b', {}, t), i.sub ? h('i', {}, i.sub) : null), i.id)]; }
     if (i.t === 'field') { const v = String(i.get() || '').trim(); if (!v) return []; return v.split(/\n+/).map((q, n) => h('p', { class: 'bp-p' + (i.secret ? ' secret' : '') + (n ? '' : ' first') }, i.bare || n ? null : h('b', {}, i.label + '. '), refs(q, i.o && i.o.id, dm, town))); }

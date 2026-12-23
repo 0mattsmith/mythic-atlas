@@ -44,7 +44,7 @@
     const o = ed.kind === 'interior' && ed.sel && ed.sel.type === 'obj' && ed.getSel(); return o && o.leaderId ? L.get(w, o.leaderId) : null;
   };
   const picker = (label, opts, value, onPick) => { const s = h('select', {}, opts.map(([k, t]) => h('option', { value: k, selected: String(k) === String(value) }, t))); s.addEventListener('change', () => onPick(s.value)); return h('label', { class: 'fld' }, h('span', {}, label), s); };
-  const headOf = (l, sub) => h('div', { class: 'p-head' }, h('span', { class: 'p-ico', html: MA.icon.svg(icon(l)) }), h('div', {}, h('div', { class: 'p-title' }, L.fullName(l)), h('div', { class: 'p-sub' }, sub)));
+  const headOf = (l, sub) => h('div', { class: 'p-head' }, h('span', { class: 'p-ico' + (MA.Faces && MA.Faces.of(l) ? ' face-big' : ''), html: MA.Faces ? MA.Faces.pic(l, icon(l)) : MA.icon.svg(icon(l)) }), h('div', {}, h('div', { class: 'p-title' }, L.fullName(l)), h('div', { class: 'p-sub' }, sub)));
 
   // possible heirs: family first, with how they are related
   const heirs = (w, l) => { const kin = new Map(L.family(w, l).map(([x, k]) => [x, L.kinName(x, k)])); const all = L.list(w).filter((x) => x !== l && !L.gone(x)); return all.filter((x) => kin.has(x)).concat(all.filter((x) => !kin.has(x))).map((x) => [x.id, L.fullName(x) + (kin.has(x) ? ` (${kin.get(x).toLowerCase()})` : '')]); };
@@ -91,6 +91,7 @@
     if (rank.rules && heir) el.appendChild(UI.buttons([{ label: `${L.gone(l) ? 'Crown' : 'Step down for'} ${heir.name}`, icon: 'queen-crown', action: () => { const n = edit(() => L.succeed(w, l)); if (n) { MA.dom.toast(L.fullName(n) + ' now rules.'); L.open(n); } } }]));
 
     if (MA.Species) { MA.Species.injectCss(); el.appendChild(MA.Species.npcSection(ed, l)); }
+    if (MA.Known) el.appendChild(MA.Known.ticks(l));
     el.appendChild(h('div', { class: 'form-h' }, 'For the DM'));
     if (app().dmMode) el.appendChild(UI.form(l, [{ k: 'notes', label: 'Motives & secrets', type: 'textarea', rows: 4 }]));
     el.appendChild(UI.form(l, [{ k: 'hidden', label: 'Hidden from players (DM view only)', type: 'checkbox' }]));
@@ -111,7 +112,7 @@
   L.searchItems = () => { const w = world(); return L.list(w).filter((l) => !l.home && L.visible(l)).map((l) => ({ kind: 'Leader', label: L.fullName(l), sub: L.role(w, l), icon: icon(l), go: () => L.goTo(l) })); };
 
   // ---------------------------------------------------------------- lists on settlements, towns and buildings
-  const row = L.row = (l, note) => h('button', { type: 'button', class: 'ld-row' + (L.gone(l) ? ' gone' : ''), onclick: () => L.open(l), html: MA.icon.svg(icon(l)) + `<span><b>${U.esc(L.fullName(l))}</b><small>${U.esc(note)}</small></span>` + (l.hidden ? MA.icon.svg('hidden', 'ld-hid') : '') });
+  const row = L.row = (l, note) => h('button', { type: 'button', class: 'ld-row' + (L.gone(l) ? ' gone' : ''), onclick: () => L.open(l), html: (MA.Faces ? MA.Faces.pic(l, icon(l)) : MA.icon.svg(icon(l))) + `<span><b>${U.esc(L.fullName(l))}</b><small>${U.esc(note)}</small></span>` + (l.hidden ? MA.icon.svg('hidden', 'ld-hid') : '') });
   const adder = L.adder = (start, onAdd) => {
     const sel = h('select', { 'aria-label': 'Rank' }, L.rankOptions().map((g) => h('optgroup', { label: g.group }, g.items.map(([k, t]) => h('option', { value: k, selected: k === start }, t)))));
     return h('div', { class: 'ld-add' }, sel, h('button', { type: 'button', class: 'btn primary', onclick: () => onAdd(sel.value) }, 'Add'));

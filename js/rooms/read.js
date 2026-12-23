@@ -7,12 +7,13 @@
   const KC = 0.27; // caves are drawn on 5 ft cells and would be very long walks at the same scale
   const cross = (a, b, c, d, e, f, g, h) => { const s = (x1, y1, x2, y2, x, y) => (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1), p = s(e, f, g, h, a, b), q = s(e, f, g, h, c, d), r = s(a, b, c, d, e, f), t = s(a, b, c, d, g, h); return ((p > 0) !== (q > 0)) && ((r > 0) !== (t > 0)); };
   const npcLines = (o, dm) => [o.description, dm && o.notes ? 'DM notes: ' + o.notes : ''].filter(Boolean);
-  const person = (o, dm) => ({ o, x: o.x, y: o.y, name: o.name || o.role || 'Someone', role: o.role && o.role !== o.name ? o.role : '', say: npcLines(o, dm).length ? npcLines(o, dm) : ['They nod, and go back to what they were doing.'] });
+  const known = (o, dm, k) => dm || !MA.Known || MA.Known.has(o, k); // what the players have found out about somebody
+  const person = (o, dm) => ({ o, x: o.x, y: o.y, name: known(o, dm, 'name') ? o.name || o.role || 'Someone' : '???', role: !known(o, dm, 'job') ? '???' : o.role && o.role !== o.name ? o.role : '', say: npcLines(o, dm).length && known(o, dm, 'look') ? npcLines(o, dm) : ['They nod, and go back to what they were doing.'] });
   const thingLines = (o, dm, mood) => { const l = [o.description, o.value ? 'Value: ' + o.value : '', dm && o.notes ? 'DM notes: ' + o.notes : ''].filter(Boolean); return l.length ? l : mood ? [mood] : []; };
 
   // ---------------------------------------------------------------- buildings
   function readFloor(b, it, fi, dm, order) {
-    const f = it.floors[fi], W = Math.max(5, Math.round(it.W)), H = Math.max(5, Math.round(it.H)), rank = order.indexOf(fi), below = MA.RoomPlans.levelOf(f.name, fi) < 0, seen = (o) => dm || !o.hidden, obj = f.objects.filter(seen);
+    const f = it.floors[fi], W = Math.max(5, Math.round(it.W)), H = Math.max(5, Math.round(it.H)), rank = order.indexOf(fi), below = MA.RoomPlans.levelOf(f.name, fi) < 0, seen = (o) => dm || !o.hidden, obj = (MA.Life ? MA.Life.floor(b, f, f.objects, null, it) : f.objects).filter(seen);
     const furn = obj.filter((o) => o.kind === 'furniture'), segs = [];
     for (const l of f.lines) { if (l.kind !== 'iwall' || l.hidden && !dm) continue; const p = l.points.map(([x, y]) => [clamp(x, 0, W), clamp(y, 0, H)]); if (l.closed && p.length > 2) p.push(p[0]);
       for (let i = 0; i < p.length - 1; i++) { const [ax, ay] = p[i], [bx, by] = p[i + 1]; if (Math.hypot(bx - ax, by - ay) < 0.4) continue; const e = 0.8; if ((ax < e && bx < e) || (ay < e && by < e) || (ax > W - e && bx > W - e) || (ay > H - e && by > H - e)) continue; segs.push({ a: [ax, ay], b: [bx, by], low: (l.width || 1) < 0.5 }); } }

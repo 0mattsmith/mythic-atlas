@@ -36,7 +36,7 @@
 
   // ---------------------------------------------------------------- settlements: [garrison, walls 0-4, size for recruiting]
   const TOWNS = { village: [40, 0, 1], farming: [40, 0, 1], town: [200, 1, 2], city: [800, 2, 5], fortified: [1200, 4, 5], castle: [450, 4, 3], port: [260, 1, 2], mining: [140, 1, 1], ruins: [0, 0, 0],
-    hamlet: [15, 0, 0], frontier_fort: [220, 2, 1], dwarven: [400, 4, 2], elven: [250, 1, 2], monastery: [60, 1, 1], harbour_city: [800, 2, 5], canal_city: [400, 2, 3], wizard_enclave: [80, 2, 1], pirate_cove: [180, 1, 1], abandoned: [0, 0, 0], ghost_town: [0, 0, 0], flooded: [10, 0, 0] };
+    hamlet: [15, 0, 0], frontier_fort: [220, 2, 1], dwarven: [400, 4, 2], elven: [250, 1, 2], monastery: [60, 1, 1], harbour_city: [800, 2, 5], canal_city: [400, 2, 3], wizard_enclave: [80, 2, 1], pirate_cove: [180, 1, 1], abandoned: [0, 0, 0], ghost_town: [0, 0, 0], flooded: [10, 0, 0], destroyed: [0, 0, 0], wild_camp: [0, 0, 0] };
   const townStats = (s) => { const d = MA.SETTLEMENTS[s.type] || {}; if (MA.SettlementFolk && !MA.SettlementFolk.habitable(s)) return { garrison: 0, walls: (TOWNS[s.type] || TOWNS[d.base] || TOWNS.village)[1], size: 0 }; const v = TOWNS[s.type] || TOWNS[d.base] || TOWNS.village; return { garrison: v[0], walls: v[1], size: v[2] }; };
   const garrisonOf = (s) => (s.garrison == null ? townStats(s).garrison : Math.max(0, +s.garrison || 0));
   const isPort = (s) => { const d = MA.SETTLEMENTS[s.type] || {}; return s.type === 'port' || !!d.coastal; };
@@ -492,6 +492,7 @@
     engage(w); for (const b of S.battles.slice()) round(w, b); for (const g of S.sieges.slice()) siegeHour(w, g); for (const m of armies(w)) if (m.status === 'besieging' && !W.siegeOf(w, m)) m.status = m.orders.length ? 'marching' : 'camped';
     if (S.hours % 6 === 0) for (const m of armies(w)) if (total(m)) upkeep(w, m);
     if (S.hours % 24 === 0) { townsDaily(w); const all = Object.values(W.realms(w)); const month = S.hours % 720 === 0; for (const e of all) if (e.r.ai) { if (month) monthly(w, e, all); think(w, e, all); } }
+    emit('hour', w); // events.js and everything else that lives by the clock
   };
   // Moves the world on by some hours (fractions are fine).
   W.advance = (w, hours) => {

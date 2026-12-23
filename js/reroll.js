@@ -197,7 +197,7 @@
   };
 
   // ---------------------------------------------------------------- places and roads
-  const EMPTY = new Set(['ruins', 'abandoned', 'ghost_town', 'flooded', 'pirate_cove', 'nomad_camp']);
+  const EMPTY = new Set(['ruins', 'abandoned', 'ghost_town', 'flooded', 'destroyed', 'wild_camp', 'pirate_cove', 'nomad_camp']);
   const resettle = (w, p, r) => {
     const { A } = p, want = p.S.length, out = []; if (!want) return out; const sea = distance(w.W, w.H, (i) => w.elev[i] <= 0), lake = distance(w.W, w.H, (i) => w.elev[i] > 0 && w.terrain[i] === T.lake); const no = new Set([T.lake, T.mountains, T.snow, T.volcanic, T.swamp]); const near = (i, rad, f) => { const x = i % w.W, y = (i / w.W) | 0; for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < w.W && Y < w.H && f(Y * w.W + X)) return true; } return false; };
     const cells = []; for (let i = 0; i < A.length; i++) if (A[i] && w.elev[i] > 0 && !no.has(w.terrain[i])) cells.push(i); if (!cells.length) return out; const names = new Set(w.settlements.map((s) => s.name)); const gap = Math.max(4, Math.sqrt(cells.length / want) * 0.62);

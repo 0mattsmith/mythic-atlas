@@ -1,9 +1,10 @@
 # Credits
 
-- **Icons:** game-icons.net — by Lorc, Delapouite and contributors. Licensed under Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/). Retrieved via the `@iconify-json/game-icons` package and bundled in `js/icons.js`.
+- **Icons:** game-icons.net — by Lorc, Delapouite and contributors. Licensed under Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/). Retrieved via the `@iconify-json/game-icons` package and bundled in `js/icons.js` and `js/fauna-icons.js`.
 - **Fonts:** MedievalSharp, IM Fell English and Cinzel — SIL Open Font License 1.1, via Fontsource. Embedded in `css/fonts.css`.
 - **3D engine:** Three.js r187 — MIT License (`js/vendor/LICENSE-three.txt`), https://threejs.org. Bundled in `js/vendor/three.min.js`.
 - **3D characters:** KayKit Character Pack: Adventurers by Kay Lousberg (https://kaylousberg.com) — CC0 1.0 (`assets/3d/LICENSE-KayKit-Adventurers.txt`).
+- **Realistic faces and figures (js/figures/):** body shapes, eyes, brows and hair from the [MakeHuman](http://www.makehumancommunity.org) project, CC0 1.0. Packed by `tools/figures/build-data.py`. Clothes, armour, beards, horns, tusks and skin are made by the app.
 - **3D buildings, props and clouds:** KayKit Medieval Hexagon Pack by Kay Lousberg — CC0 1.0 (`assets/3d/LICENSE-KayKit-Medieval-Hexagon.txt`).
 - **3D cave and dungeon props:** KayKit Dungeon Remastered by Kay Lousberg — CC0 1.0 (`assets/3d/LICENSE-KayKit-Dungeon-Remastered.txt`).
 - **Medieval Village building style:** Medieval Village MegaKit (free version) by Quaternius (https://quaternius.com) — CC0 1.0 (`assets/3d/LICENSE-Quaternius-Medieval-Village.txt`). Packed by `tools/prep-village.mjs` into `js/explore/assets-village.js`.

@@ -255,7 +255,7 @@
       if (l.home) { const b = L.building(w, l); if (!b) delete l.home; else if (away(l)) { dropTokens(w, l); delete l.home; } else { let n = 0; eachToken({ objects: [b] }, (o) => { if (o.leaderId !== l.id) return; if (n++) delete o.leaderId; else copyToToken(w, l, o); }); if (!n) l.home = ''; } }
       if (l.land) for (const k of ['add', 'out']) if ((l.land[k] || []).length) l.land[k] = l.land[k].filter((id) => w.settlements.some((s) => s.id === id));
       if (l.heir && !L.get(w, l.heir)) l.heir = '';
-      if (l.spouse && (L.get(w, l.spouse) || {}).spouse !== l.id) l.spouse = ''; if (l.parents) l.parents = l.parents.filter((id) => L.get(w, id));
+      if (l.spouse && l.spouse[0] !== '#' && (L.get(w, l.spouse) || {}).spouse !== l.id) l.spouse = ''; if (l.parents) l.parents = l.parents.filter((id) => id[0] === '#' || L.get(w, id)); // '#': one of the townsfolk (kin.js)
     }
   };
   // After an undo: an editor's history covers its own objects and the leaders, so characters in other buildings are put right here.

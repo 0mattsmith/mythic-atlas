@@ -14,15 +14,17 @@
   const seen = (o) => !(o.hidden || o.hid) || app().dmMode;
 
   // ---------------------------------------------------------------- running time
+  // is there anything in this world that needs time to run?
+  S.timely = (w) => W.armies(w).length > 0 || !!(MA.Events && MA.Events.lively(w));
   S.play = () => {
     const w = world(); if (S.running || !canRun()) return;
-    if (!W.armies(w).length) { S.open('realms'); MA.dom.toast('There are no armies yet. Place some from the Armies tools, or let the app set up a war for you.'); return; }
+    if (!S.timely(w)) { S.open('realms'); MA.dom.toast('There are no armies yet. Place some from the Armies tools, or let the app set up a war for you.'); return; }
     ed().checkpoint(); W.state(w); S.running = true; S.last = performance.now(); S.saveT = S.last; S.panelT = 0; app().requestRender(); S.bar(); requestAnimationFrame(frame);
   };
   S.pause = () => { if (!S.running) return; S.running = false; app().changed(); UI.refreshPanel(); S.bar(); S.refresh(); };
   S.toggle = () => (S.running ? S.pause() : S.play());
   // jump ahead without watching: one undo step
-  S.skip = (days) => { const w = world(); if (!canRun()) return; if (!W.armies(w).length) { S.play(); return; } if (!S.running) ed().checkpoint(); const from = W.state(w).log.length; W.advance(w, days * 24); app().changed(); UI.refreshPanel(); S.bar(); S.refresh(); const fresh = W.state(w).log.slice(from).filter(seen); MA.dom.toast(W.clock(W.state(w).hours) + (fresh.length ? ': ' + fresh[fresh.length - 1].text : '. Nothing of note happened.'), 'info', 4200); };
+  S.skip = (days) => { const w = world(); if (!canRun()) return; if (!S.timely(w)) { S.play(); return; } if (!S.running) ed().checkpoint(); const from = W.state(w).log.length; W.advance(w, days * 24); app().changed(); UI.refreshPanel(); S.bar(); S.refresh(); const fresh = W.state(w).log.slice(from).filter(seen); MA.dom.toast(W.clock(W.state(w).hours) + (fresh.length ? ': ' + fresh[fresh.length - 1].text : '. Nothing of note happened.'), 'info', 4200); };
   const frame = (now) => {
     if (!S.running) return; if (!canRun()) { S.running = false; if (world()) app().changed(); S.bar(); return; }
     const w = world(); const dt = Math.min(0.1, (now - S.last) / 1000); S.last = now;
@@ -54,7 +56,7 @@
     st.appendChild(b); st.appendChild(h('div', { id: 'warhint', class: 'hidden' })); S.bar();
   };
   // maps without armies show only the War button; the clock joins it once there is an army or time has run
-  S.quiet = () => { const w = world(), s = w.war; return !S.running && !S.panel && !(s && s.hours) && !W.armies(w).length; };
+  S.quiet = () => { const w = world(), s = w.war; return !S.running && !S.panel && !(s && s.hours) && !S.timely(w); };
   S.bar = () => {
     const p = $('#wb-play'); if (!p || !world()) return; const s = world().war; $('#warbar').classList.toggle('quiet', S.quiet()); const t = W.clock(s ? s.hours : 0); const d = $('#wb-day'); if (d.textContent !== t) d.textContent = t;
     if (p._r !== S.running) { p._r = S.running; p.innerHTML = S.running ? icon.pause : icon.play; p.title = (S.running ? 'Pause time' : 'Run time: armies march and fight') + ' (P)'; p.setAttribute('aria-label', S.running ? 'Pause time' : 'Run time'); p.classList.toggle('on', S.running); }

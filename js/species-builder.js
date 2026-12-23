@@ -292,7 +292,7 @@
             chk('headwear', 'Show helmets and hats'));
         };
         drawLeft(); drawLook();
-        preview = Builder._preview = new Preview(cv, info); preview.show(curLook()); drawMake();
+        preview = Builder._preview = MA.Faces ? MA.Faces.preview(Preview, cv, info) : new Preview(cv, info); preview.show(curLook(), def); drawMake();
 
         // --- buttons ---
         const close = (v) => { if (preview) preview.dispose(); back.remove(); document.removeEventListener('keydown', key, true); resolve(v); };

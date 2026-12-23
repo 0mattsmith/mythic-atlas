@@ -180,7 +180,7 @@
   // after a change: anyone already standing where they no longer fit. The user decides who goes
   const review = R.review = async (only, done) => {
     const w = world(), ls = R.misfits(w, only); if (!ls.length) { MA.dom.toast(done); return; }
-    const row = (x, i) => h('label', { class: 'nr-who' }, h('input', { type: 'checkbox', 'data-i': i, checked: !x.mine }), h('span', { html: MA.icon.svg(N.byIcon[x.o.type] ? x.o.type : 'meeple') }), h('span', {}, h('b', {}, x.o.name || 'Someone'), h('small', {}, [x.o.role, (x.b.name || MA.BUILDINGS[x.b.type].name) + ', ' + x.s.name, x.mine ? 'added or changed by you' : ''].filter(Boolean).join(' · '))));
+    const row = (x, i) => h('label', { class: 'nr-who' }, h('input', { type: 'checkbox', 'data-i': i, checked: !x.mine }), h('span', { html: MA.Faces ? MA.Faces.pic(x.o) : MA.icon.svg(N.byIcon[x.o.type] ? x.o.type : 'meeple') }), h('span', {}, h('b', {}, x.o.name || 'Someone'), h('small', {}, [x.o.role, (x.b.name || MA.BUILDINGS[x.b.type].name) + ', ' + x.s.name, x.mine ? 'added or changed by you' : ''].filter(Boolean).join(' · '))));
     const body = h('div', {}, h('p', {}, `${done} ${ls.length === 1 ? 'One character is' : ls.length + ' characters are'} already somewhere they no longer fit. Tick who should leave.`), h('div', { class: 'nr-list' }, ls.map(row)));
     const gone = await MA.dom.modal({ title: 'Already in this world', body, buttons: [{ label: 'Leave everyone', value: null }, { label: 'Remove ticked', primary: true, value: (box) => [...box.querySelectorAll('input:checked')].map((q) => ls[+q.dataset.i]) }] });
     if (!gone || !gone.length) return; const ed = MA.app.ed; ed.checkpoint(); gone.forEach(remove); if (ed.sel && !ed.getSel()) ed.sel = null; MA.app.changed(); UI.refreshPanel(); MA.dom.toast(gone.length === 1 ? 'One character left.' : gone.length + ' characters left.');
@@ -202,7 +202,7 @@
   const boot = () => {
     const a = MA.app, set0 = a.setWorld;
     a.setWorld = function (w) { let n = 0; try { n = R.tidy(w); } catch (e) { console.error(e); } const r = set0.apply(this, arguments); if (n) this.changed(); return r; };
-    const ref = $('#btn-leaders') || $('#btn-species') || $('#btn-explore'); if (ref) ref.after(h('button', { id: 'btn-npcs', class: 'tb sp-tb', title: 'NPC manager: who may turn up in taverns, shops, temples and homes', html: MA.icon.svg('meeple') + '<span>NPCs</span>', onclick: R.manager })); LR.addButton();
+    const ref = $('#btn-leaders') || $('#btn-species') || $('#btn-explore'); if (ref) ref.after(h('button', { id: 'btn-npcs', class: 'tb sp-tb', title: 'Everybody in this world: characters, family trees, daily lives, and who turns up where', html: MA.icon.svg('meeple') + '<span>NPCs</span>', onclick: () => MA.People.open() })); LR.addButton();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(window.MA);

@@ -16,7 +16,7 @@
   const SF = MA.SettlementFolk = {};
   const app = () => MA.app, world = () => MA.app && MA.app.world;
   const wrap = (o, k, f) => { const base = o[k]; o[k] = function (...args) { return f.call(this, base, ...args); }; };
-  const EMPTY = ['ruins', 'abandoned', 'ghost_town'];
+  const EMPTY = ['ruins', 'abandoned', 'ghost_town', 'destroyed'];
   const copy = (o) => JSON.parse(JSON.stringify(o)), count = (n, one, many) => (n === 1 ? '1 ' + one : n + ' ' + many);
   const townOf = (s) => { const w = world(); return (s && s.townId && w && w.towns[s.townId]) || null; };
   const buildings = (t) => t.objects.filter((o) => o.kind === 'building');
@@ -72,7 +72,7 @@
   const isVisitor = (o, b, s) => !o.person && !o.leaderId && !R.STAFF.includes(o.role) && o.role !== 'Resident' && !N.isMonster(o.type) && (!SF.habitable(s) || !['home', null].includes(R.placeOf(b.type)));
   // residents who would leave: not leaders, nor anybody the user added or changed
   const leavers = (t, s) => {
-    const out = F.present(t).filter((x) => !(x.o && (x.o.leaderId || !R.isUntouched(x.o, x.b)))), seen = new Set(out.map((x) => x.o));
+    const out = F.present(t).filter((x) => !(F.isMine && F.isMine(x.p)) && !(x.o && (x.o.leaderId || !R.isUntouched(x.o, x.b)))), seen = new Set(out.map((x) => x.o));
     for (const b of buildings(t)) for (const x of F.tokens(b)) if (!seen.has(x.o) && !x.o.person && !x.o.leaderId && !N.isMonster(x.o.type) && !isVisitor(x.o, b, s) && R.isUntouched(x.o, b)) out.push(x); return out;
   };
   const moveOut = (t, s) => {
@@ -104,7 +104,7 @@
   const barredJob = (o, s) => { const out = (s.folkRules || {}).jobs || []; if (!out.length || R.STAFF.includes(o.role)) return false; const keys = R.keysOfNpc(o); return keys.length > 0 && keys.every((k) => out.includes(k)); };
   SF.misfits = (t, s) => {
     F.settle(t, s); const out = { people: [], guests: [], mine: 0 }, seen = new Set();
-    for (const x of F.present(t)) { seen.add(x.o); if ((x.o && x.o.leaderId) || !(barredNpc(x.p, s) || (!x.p.runs && barredJob(x.p, s)))) continue; if (x.o && !R.isUntouched(x.o, x.b)) out.mine++; else out.people.push(x); }
+    for (const x of F.present(t)) { seen.add(x.o); if ((x.o && x.o.leaderId) || !(barredNpc(x.p, s) || (!x.p.runs && barredJob(x.p, s)))) continue; if ((F.isMine && F.isMine(x.p)) || (x.o && !R.isUntouched(x.o, x.b))) out.mine++; else out.people.push(x); }
     for (const b of buildings(t)) for (const x of F.tokens(b)) if (!seen.has(x.o) && !x.o.person && !x.o.leaderId && (barredNpc(x.o, s) || barredJob(x.o, s))) { if (R.isUntouched(x.o, b)) out.guests.push(x); else out.mine++; }
     return out;
   };

@@ -214,9 +214,10 @@
   F.searchItems = (t, where, openTown) => (t.folk ? F.present(t).filter((x) => !x.o && !(x.p.runs && x.b.owner === x.p.name) && x.b.owner !== x.p.name && seen(x)).map((x) => ({ kind: 'Character', label: x.p.name, sub: `${x.p.role} · ${F.placeName(x.b)} · ${where}`, icon: x.p.type, go: async () => { await openTown(x.b); await meet(x.p); } })) : []);
 
   // ---------------------------------------------------------------- in the sidebar
-  const row = (icon, title, note, go) => h('button', { type: 'button', class: 'ld-row', onclick: go, html: MA.icon.svg(icon) + `<span><b>${U.esc(title)}</b><small>${U.esc(note)}</small></span>` });
-  const portrait = (p) => (N.byIcon[p.type] ? p.type : 'meeple');
-  const spot = (p, x, from) => (x.b.id === from ? 'here' : p.at === p.home ? 'at home' : p.at === p.work ? 'at work, ' + F.placeName(x.b) : 'at ' + F.placeName(x.b));
+  const row = (icon, title, note, go) => h('button', { type: 'button', class: 'ld-row', onclick: go, html: (icon.startsWith('<') ? icon : MA.icon.svg(icon)) + `<span><b>${U.esc(title)}</b><small>${U.esc(note)}</small></span>` });
+  const portrait = (p) => (MA.Faces ? MA.Faces.pic(p) : N.byIcon[p.type] ? p.type : 'meeple');
+  const spot = (p, x, from) => { const L = MA.Life, t = L && L.on() && MA.app.townEd && MA.app.townEd.town, s = t && MA.app.townEd.stl, n = t && t.folk && t.folk.who[p.id] === p && L.town(t, s).byKey.get(s.id + '/' + p.id), q = n && L.where(t, s, n, L.now()), b = q && (q.in || q.out); if (q) return q.walk ? 'on the way' : b ? (b.id === from ? 'here' : b.id === p.home ? 'at home' : b.id === p.work ? 'at work, ' + F.placeName(b) : 'at ' + F.placeName(b)) : ''; return spotOf(p, x, from); }; // where they are at this hour
+  const spotOf = (p, x, from) => (x.b.id === from ? 'here' : p.at === p.home ? 'at home' : p.at === p.work ? 'at work, ' + F.placeName(x.b) : 'at ' + F.placeName(x.b));
   const whoRow = (p, x, label, from) => row(portrait(p), p.name, [label, trade(p), spot(p, x, from)].filter(Boolean).join(' · '), () => meet(p));
   function trade(p) { return p.age === 'elder' ? 'Retired' : p.age === 'child' ? 'Child' : p.role; }
   const workLine = (p, b) => (b ? F.placeName(b) : p.age === 'elder' ? 'Retired' : p.age === 'child' ? 'Too young for a trade' : 'Works from home and around town');
@@ -229,7 +230,7 @@
     const t = ed.town, folk = t.folk, p = folk && folk.who[o.person], box = h('div', { class: 'ld-sec fk-sec' }, h('div', { class: 'form-h' }, 'Home, work & family')), at = (id) => t.objects.find((b) => b.id === id);
     if (!p) {
       box.appendChild(h('p', { class: 'hint' }, 'Passing through: no home in this town.')); const homes = placesIn(t, canLive);
-      if (homes.length) box.appendChild(h('div', { class: 'form' }, choose('Give them a home', [['', 'Choose…']].concat(homes), '', (v) => { if (v) edit(() => { const q = adopt(t.folk || (t.folk = newFolk()), o, ed.b); q.home = v; }); }))); return box;
+      if (homes.length) box.appendChild(h('div', { class: 'form' }, choose('Give them a home', [['', 'Choose…']].concat(homes), '', (v) => { if (v) edit(() => { const q = adopt(t.folk || (t.folk = newFolk()), o, ed.b); q.home = v; q.life = { mine: 1, side: '' }; }); }))); return box;
     }
     const home = at(p.home), work = at(p.work);
     box.appendChild(home ? row('house', F.placeName(home), 'Home' + (home.id === ed.b.id ? ' · here' : ''), () => goTo(home.id)) : h('p', { class: 'hint' }, 'No home.')); box.appendChild(work ? row((MA.BUILDINGS[work.type] || {}).icon || 'house', F.placeName(work), (p.runs === work.id ? 'Runs this place' : 'Work') + (work.id === ed.b.id ? ' · here' : ''), () => goTo(work.id)) : h('p', { class: 'hint' }, workLine(p) + '.'));
