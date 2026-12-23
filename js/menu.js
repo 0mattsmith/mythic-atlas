@@ -1,6 +1,7 @@
 /* D&D Map Builder - right-click menus. The browser's own context menu is switched off everywhere in the
-   app: the map gets a menu for whatever is under the cursor (or for empty ground), and text boxes get a
-   small Cut / Copy / Paste menu. A right-drag on the map still pans. */
+   app: the map gets a menu for whatever is under the cursor (or for empty ground), text boxes get a small
+   Cut / Copy / Paste menu, and everything else gets a short menu for that part of the screen, so a right-click
+   always opens something. A right-drag on the map still pans. */
 'use strict';
 (function (MA) {
   const U = MA.util, { h, $ } = MA.dom;
@@ -8,13 +9,21 @@
 
   const Menu = MA.Menu = {
     init() {
+      // The right button's own press, from down to up. The map and the globe open their menus when it is let go; elsewhere the
+      // browser's contextmenu event does it, which comes on press or on release depending on the system.
+      let press = null; const SLACK = 8;
+      const own = (t) => t.id === 'map' || t.id === 'overlay' || (t.tagName === 'CANVAS' && !!t.closest('#globe, .ws-root'));
+      document.addEventListener('pointerdown', (e) => { if (e.button === 2) press = { x: e.clientX, y: e.clientY, down: true, dragged: false, own: own(e.target) && !(MA.app && MA.app.transitioning && !e.target.closest('#globe, .ws-root')) }; }, true);
+      document.addEventListener('pointermove', (e) => { if (press && press.down && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLACK) press.dragged = true; }, true);
+      const lift = (e) => { const p = press; if (!p || e.button !== 2) return; p.down = false; if (p.wait && !p.dragged && e.type === 'pointerup') p.wait(); setTimeout(() => { if (press === p) press = null; }, 400); };
+      document.addEventListener('pointerup', lift, true); document.addEventListener('pointercancel', lift, true);
       document.addEventListener('contextmenu', (e) => {
         e.preventDefault(); if (MA.Explore && MA.Explore.active) return;
-        const t = e.target; const tag = (t.tagName || '').toLowerCase();
+        const t = e.target, x = e.clientX, y = e.clientY; if (!t.closest || (box && box.contains(t)) || (press && press.own) || t.closest('.sp-sw')) return; // the menu that just opened, the map's own press, and colour dots that a right-click removes
+        const tag = (t.tagName || '').toLowerCase();
         const textual = (tag === 'input' && /^(text|search|number|url|email|)$/i.test(t.type || '')) || tag === 'textarea' || t.isContentEditable;
-        if (textual) { this.openText(e.clientX, e.clientY, t); return; }
-        if (t.id === 'map' || t.id === 'overlay') return; // handled on pointer up (so a right-drag can pan)
-        this.close();
+        const show = () => { if (textual) this.openText(x, y, t); else if (!press && t.id === 'map' && !MA.app.transitioning) { if (e.pointerType !== 'touch') { const r = t.getBoundingClientRect(); this.openMap(x, y, ...MA.app.ed.view.s2w(x - r.left, y - r.top)); } } else this.openPart(x, y, t); };
+        if (press && press.down) press.wait = show; else if (!press || !press.dragged) show();
       }, true);
       document.addEventListener('mousedown', (e) => { if (box && !box.contains(e.target)) this.close(); }, true);
       document.addEventListener('keydown', (e) => { if (box && e.key === 'Escape') { e.stopPropagation(); this.close(); } }, true);
@@ -76,9 +85,52 @@
         { label: 'Select all', kbd: 'Ctrl+A', action: () => { el.focus(); if (el.select) el.select(); else document.execCommand('selectAll'); } },
       ]);
     },
+    // ---------- everything that is not the map ----------
+    openPart(x, y, t) {
+      const app = MA.app, { $$ } = MA.dom, items = [], picked = window.getSelection(), text = String(picked).trim(); const press = (s) => { const b = typeof s === 'string' ? $(s) : s; if (b) b.click(); };
+      if (text && picked.containsNode(t, true)) items.push({ label: 'Copy', icon: 'files', kbd: 'Ctrl+C', action: () => navigator.clipboard.writeText(text).catch(() => MA.dom.toast('Press Ctrl+C to copy.')) }, 'sep');
+      // a window over the app: only what belongs to it
+      let win = t; while (win.parentElement && win.parentElement !== document.body) win = win.parentElement;
+      if (win !== document.body && win !== document.documentElement && !win.contains($('#stage')) && win.id !== 'toasts') {
+        const b = t.closest('button'); if (b && !b.disabled) { const name = (b.textContent.trim() || b.title || '').replace(/\s+/g, ' ').slice(0, 40); if (name) items.push({ label: name, action: () => press(b) }, 'sep'); }
+        items.push({ label: 'Select all text', action: () => picked.selectAllChildren(win.querySelector('.modal-body') || win) });
+        const shut = win.querySelector('.wz-close, .sk-x'); if (!win.matches('.bp-wait')) items.push({ label: 'Close this window', kbd: 'Esc', action: () => { if (shut) press(shut); else if (win.id === 'globe') MA.Globe.close(); else win.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } });
+        this.open(x, y, items); return;
+      }
+      if (t.closest('#popup') && !app.transitioning && app.ed.getSel()) { this.open(x, y, this.objectItems(app.ed, app.ed.sel.type, app.ed.getSel(), false)); return; } // the card above a selected settlement
+      const star = (el) => { const s = el.querySelector('.tool-star'); if (s) items.push({ label: s.classList.contains('on') ? 'Remove from Favourites' : 'Add to Favourites', action: () => press(s) }); };
+      if (t.closest('#left')) {
+        const tool = t.closest('.tool-btn'), sec = t.closest('.tool-sec-title'), alls = $$('#tools .tool-alls .tool-all'), lock = $('#tools .tool-lock');
+        if (tool) { items.push({ title: tool.dataset.label || 'Tool' }, { label: 'Use this tool', action: () => press(tool) }); star(tool); items.push('sep'); }
+        if (sec) { items.push({ title: sec.parentElement.dataset.title }, { label: sec.getAttribute('aria-expanded') === 'true' ? 'Close this section' : 'Open this section', action: () => press(sec) }); star(sec); items.push('sep'); }
+        items.push({ label: 'Expand all', action: () => press(alls[0]) }, { label: 'Collapse all', action: () => press(alls[1]) });
+        if (lock) { const on = lock.classList.contains('on'); items.push({ label: on ? 'Lock the sections' : 'Unlock to move and hide sections', icon: on ? 'padlock' : 'padlock-open', action: () => press(lock) }); } items.push('sep');
+      }
+      if (t.closest('#right')) {
+        const head = t.closest('.form-fold'); if (head) items.push({ title: head.textContent.trim() }, { label: head.classList.contains('shut') ? 'Open this section' : 'Close this section', action: () => press(head) }, 'sep');
+        for (const [k, label] of [['props', 'Properties'], ['layers', 'Layers'], ['map', 'Settings']]) items.push({ label, check: (MA.ui.tab || 'props') === k, action: () => MA.ui.setTab(k) }); items.push('sep');
+      }
+      if (t.closest('#minimap-wrap')) items.push({ label: $('#minimap-wrap').classList.contains('hidden') ? 'Show the minimap' : 'Hide the minimap', action: () => press('#btn-minimap') }, 'sep');
+      this.open(x, y, items.concat(this.generalItems()));
+    },
+    // what makes sense anywhere in the app
+    generalItems() {
+      const app = MA.app, ed = app && app.ed, busy = !ed || app.transitioning; const at = (k) => !busy && ed.history && ed.history[k].length;
+      const items = [{ label: 'Undo', icon: 'anticlockwise-rotation', kbd: 'Ctrl+Z', disabled: !at('undoStack'), action: () => app.undo() }, { label: 'Redo', kbd: 'Ctrl+Y', disabled: !at('redoStack'), action: () => app.redo() }, 'sep',
+        { label: 'Select tool', icon: 'arrow-cursor', kbd: 'V', disabled: busy, action: () => app.setTool('select') }, { label: 'Fit to screen', kbd: '0', disabled: busy, action: () => ed.fit(true) }, 'sep',
+        { label: 'Save now', icon: 'save', kbd: 'Ctrl+S', disabled: !ed, action: () => app.saveNow().then(() => MA.dom.toast('Saved.')) }, { label: 'Quick search…', icon: 'magnifying-glass', kbd: 'Ctrl+K', disabled: busy, action: () => MA.Palette && MA.Palette.open() }];
+      if (!busy && (app.mode === 'town' || app.mode === 'cave')) items.push({ label: 'Back to the world map', icon: 'treasure-map', action: () => app.exitToWorld() });
+      if (!busy && app.mode === 'interior') items.push({ label: 'Back to the town', icon: 'medieval-village-01', action: () => app.exitToTown() });
+      return items;
+    },
     // ---------- the map ----------
+    // a right-click on the map always ends with a menu, whatever the tool, the state or an add-on made of it
+    openMap(cx, cy, wx, wy) {
+      this.close(); const tries = [() => this.openCanvas(cx, cy, wx, wy), () => this.open(cx, cy, this.groundItems(MA.app.ed, wx, wy)), () => this.open(cx, cy, this.generalItems())];
+      for (const f of tries) { try { f(); } catch (e) { console.error(e); this.close(); } if (box || document.querySelector('.modal-back')) return; }
+    },
     openCanvas(cx, cy, wx, wy) {
-      const app = MA.app, ed = app.ed; if (!ed) return; if (ed.commitDraft && ed.draft) return;
+      const app = MA.app, ed = app.ed; if (!ed) return;
       let hit = ed.hitTest(wx, wy); let locked = false;
       if (!hit) { hit = ed.hitTest(wx, wy, 'locked'); locked = !!hit; }
       const o = hit && ed.getSel(hit);

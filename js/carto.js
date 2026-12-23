@@ -127,7 +127,7 @@
 
   // ---------------------------------------------------------------- text helpers
   const fontOf = (opt) => `${opt.italic ? 'italic ' : ''}${opt.weight ? opt.weight + ' ' : ''}${opt.size}px "${opt.font || 'MedievalSharp'}", serif`;
-  const glyphRun = (ctx, text, opt) => { ctx.font = fontOf(opt); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'; const sp = (opt.spacing || 0) * opt.size; const ch = [...String(text)]; const ws = ch.map((c) => ctx.measureText(c).width + sp); const total = ws.reduce((a, b) => a + b, 0) - sp; return { ch, ws, total, sp }; };
+  const glyphRun = (ctx, text, opt) => { const k = opt.size / 100; ctx.font = fontOf(Object.assign({}, opt, { size: 100 })); /* measured large: tiny sizes are rounded by the browser */ if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'; const sp = (opt.spacing || 0) * opt.size; const ch = [...String(text)]; const ws = ch.map((c) => ctx.measureText(c).width * k + sp); ctx.font = fontOf(opt); const total = ws.reduce((a, b) => a + b, 0) - sp; return { ch, ws, total, sp }; };
   const paintGlyphs = (ctx, items, opt) => {
     const { color = '#2a1d10', halo = 'rgba(240,226,190,0.9)', haloW = 0.22 } = opt; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (let pass = halo ? 0 : 1; pass < 2; pass++) for (const it of items) { ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.a); if (!pass) { ctx.lineJoin = 'round'; ctx.strokeStyle = halo; ctx.lineWidth = opt.size * haloW; ctx.strokeText(it.c, 0, 0); } else { ctx.fillStyle = color; ctx.fillText(it.c, 0, 0); } ctx.restore(); }
@@ -144,14 +144,42 @@
   const baseText = D.text;
   D.text = (ctx, text, x, y, opt) => (opt && opt.curve && Math.abs(opt.curve) > 0.01 && text ? D.textCurved(ctx, text, x, y, opt) : baseText(ctx, text, x, y, opt));
   // text along a polyline (river and road names). Returns false when the line is too short.
+  // The letters never follow every bend: the stretch under the name is turned into one gentle curve, lifted clear of the bank, and
+  // the letters are spaced along that curve, so they keep their size and spacing whatever shape the line is dragged into.
+  // opt.gap: space between bank and lettering. opt.half(t): half the line's width at t (0..1 along pts); without it opt.offset is the whole distance.
+  // opt.always: a line too short or too curled for its name gets it straight across, above it
+  const nameSpot = (P, T, opt, flip) => {
+    const n = P.length, cum = [0]; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const L = cum[n - 1]; if (!(L > 0)) return null;
+    const gap = opt.half ? opt.gap || 0 : opt.offset || 0, half = (s) => (opt.half ? opt.half(flip ? 1 - s / L : s / L) : 0);
+    const at = (s) => { s = U.clamp(s, 0, L); let a = 0, b = n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (cum[m] <= s) a = m; else b = m; } const t = (s - cum[a]) / ((cum[b] - cum[a]) || 1); return [P[a][0] + (P[b][0] - P[a][0]) * t, P[a][1] + (P[b][1] - P[a][1]) * t]; };
+    // the name's own frame: the middle of the stretch, x along it, y down. fit: bend with the line, or stay straight
+    const frame = (s0, s1, o, ang, fit) => {
+      const c = Math.cos(ang), q = Math.sin(ang), Q = [], k = 48; for (let i = 0; i <= k; i++) { const s = s0 + (s1 - s0) * i / k, p = at(s), dx = p[0] - o[0], dy = p[1] - o[1]; Q.push([(dx * c + dy * q) / T, (dy * c - dx * q) / T, half(s) / T]); }
+      let f1 = 0, f2 = 0, f3 = 0; if (fit) { // least squares: y = f0 + f1 x + f2 x2 + f3 x3
+        const A = [0, 1, 2, 3].map(() => [0, 0, 0, 0, 0]); for (const [x, y] of Q) { const v = [1, x, x * x, x * x * x]; for (let i = 0; i < 4; i++) { for (let j = 0; j < 4; j++) A[i][j] += v[i] * v[j]; A[i][4] += v[i] * y; } }
+        for (let i = 0; i < 4; i++) A[i][i] += 1e-6; for (let i = 0; i < 4; i++) for (let r = 0; r < 4; r++) if (r !== i) { const m = A[r][i] / A[i][i]; for (let j = i; j < 5; j++) A[r][j] -= m * A[i][j]; }
+        f1 = U.clamp(A[1][4] / A[1][1], -0.35, 0.35); f2 = U.clamp(A[2][4] / A[2][2], -0.55, 0.55); f3 = U.clamp(A[3][4] / A[3][3], -0.5, 0.5); }
+      const f = (x) => f1 * x + f2 * x * x + f3 * x * x * x; let up = 1e9, mean = 0, m = 0;
+      Q.forEach(([x, y, h], i) => { if (Math.abs(x) > 0.54) return; const a = Q[Math.max(0, i - 1)], b = Q[Math.min(k, i + 1)], tall = Math.min(1.5, Math.hypot(b[0] - a[0], b[1] - a[1]) / (Math.abs(b[0] - a[0]) || 1e-9)); const top = y - (h + gap / T) * tall - f(x); up = Math.min(up, top); mean += top; m++; }); if (!m) return null;
+      return { o, c, q, f, up, loose: mean / m - up };
+    };
+    let best = null; const mid = L * (opt.at == null ? 0.5 : opt.at);
+    if (L >= T * 1.15) for (let k = 0; k <= 24; k++) { const d = Math.ceil(k / 2) * (k % 2 ? 1 : -1) * T * 0.25, s = mid + d; if (Math.abs(d) > L * 0.4 || s < T * 0.5 || s > L - T * 0.5) continue; if (best && Math.abs(d) / T * 0.05 >= best.cost) break;
+      let r = T * 0.5, a, b, w = 0; for (let g = 0; g < 12; g++) { a = at(s - r); b = at(s + r); w = Math.hypot(b[0] - a[0], b[1] - a[1]); if (w >= T * 1.02 || s - r <= 0 || s + r >= L || r > T * 1.6) break; r *= 1.12; } if (w < T * 0.9) continue;
+      const s0 = Math.max(0, s - r), s1 = Math.min(L, s + r); let ang = Math.atan2(b[1] - a[1], b[0] - a[0]); if (ang > Math.PI / 2) ang -= Math.PI; else if (ang <= -Math.PI / 2) ang += Math.PI; const v = frame(s0, s1, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ang, true); if (!v) continue; v.cost = v.loose + Math.abs(d) / T * 0.05 + (r / T - 0.5) * 0.3; if (!best || v.cost < best.cost) best = v; }
+    if (!best && opt.always) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } best = frame(0, L, [(x0 + x1) / 2, (y0 + y1) / 2], 0, false); }
+    return best;
+  };
+  // opt.of: the line itself. Its spot is kept until its shape, its name or the zoom changes
+  const SPOTS = new WeakMap(); const spotOf = (pts, T, opt) => {
+    const flip = pts[pts.length - 1][0] < pts[0][0], find = () => nameSpot(flip ? pts.slice().reverse() : pts, T, opt, flip); if (!opt.of) return find(); let a = pts.length; for (const p of pts) a = (a * 1.0000001 + p[0] * 3.7 + p[1] * 11.3) % 1e9; for (let i = 0; opt.half && i <= 8; i++) a += opt.half(i / 8) * (i + 1.3); const key = [T, a, opt.gap, opt.offset, opt.at].join(); const had = SPOTS.get(opt.of); if (had && had.key === key) return had.v; const v = find(); SPOTS.set(opt.of, { key, v }); return v;
+  };
   D.textPath = (ctx, text, pts, opt) => {
     if (!text || !pts || pts.length < 2) return false; ctx.save(); ctx.globalAlpha *= opt.alpha == null ? 1 : opt.alpha;
-    const run = glyphRun(ctx, text, opt); let P = pts; const n = P.length; if (P[n - 1][0] < P[0][0]) P = P.slice().reverse();
-    const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const L = cum[cum.length - 1];
-    if (L < run.total * 1.15) { ctx.restore(); return false; }
-    const at = (s) => { s = U.clamp(s, 0, L); let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const a = P[i - 1], b = P[i], seg = cum[i] - cum[i - 1] || 1, t = (s - cum[i - 1]) / seg; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
-    const off = opt.offset || 0; const start = (opt.at == null ? 0.5 : opt.at) * L - run.total / 2; const items = []; let s = start; const span = Math.max(run.total / run.ch.length, opt.size * 0.6);
-    for (let i = 0; i < run.ch.length; i++) { const mid = s + (run.ws[i] - run.sp) / 2; const p = at(mid), p0 = at(mid - span), p1 = at(mid + span); const a = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]); items.push({ c: run.ch[i], x: p[0] + Math.sin(a) * off, y: p[1] - Math.cos(a) * off, a }); s += run.ws[i]; }
+    const run = glyphRun(ctx, text, opt), T = run.total, v = T > 0 && spotOf(pts, T, opt); if (!v) { ctx.restore(); return false; }
+    // walk along the curve from its middle, so the gaps between letters are measured along the curve itself
+    const K = 160, X = [], S = [0]; for (let i = 0; i <= K; i++) { X.push((i / K - 0.5) * 1.3); if (i) S.push(S[i - 1] + Math.hypot(X[i] - X[i - 1], v.f(X[i]) - v.f(X[i - 1]))); } const zero = S[K / 2]; const xAt = (d) => { let i = 1; while (i < K && S[i] - zero < d) i++; return X[i - 1] + (X[i] - X[i - 1]) * U.clamp((d - S[i - 1] + zero) / (S[i] - S[i - 1]), 0, 1); };
+    const items = [], base = Math.atan2(v.q, v.c); let s = -T / 2; for (let i = 0; i < run.ch.length; i++) { const x = xAt((s + (run.ws[i] - run.sp) / 2) / T), y = v.f(x) + v.up, a = Math.atan2(v.f(x + 0.01) - v.f(x - 0.01), 0.02); items.push({ c: run.ch[i], x: v.o[0] + (x * v.c - y * v.q) * T, y: v.o[1] + (x * v.q + y * v.c) * T, a: base + a }); s += run.ws[i]; }
     paintGlyphs(ctx, items, opt); ctx.restore(); return true;
   };
 

@@ -65,6 +65,7 @@
       c('Fit to screen', 'compass', () => a.ed.fit(true), '0'), c('Zoom in', 'magnifying-glass', () => a.zoomBy(1.3), '+'), c('Zoom out', '', () => a.zoomBy(1 / 1.3), '-'), c('Show / hide minimap', '', () => $('#btn-minimap').click()),
       c('Layers', 'stack', () => MA.ui.setTab('layers')), c('Settings', 'cog', () => MA.ui.setTab('map')), c('Help & shortcuts', 'info', () => a.help(), '?'), c('Take the tour', 'direction-sign', () => MA.Tour && MA.Tour.start()),
       MA.Booklet ? c('World booklet: read, edit and print all the lore', 'spell-book', () => MA.Booklet.open(), '', 'book pdf timeline history print') : null,
+      ...(MA.Codex ? MA.Codex.entries().filter((e) => e.key !== 'booklet').map((e) => c(`${e.label} (${MA.Codex.name})`, e.icon, e.open, '', 'manager npc ' + (e.note || ''))) : []),
       MA.Globe ? c('Globe: planets and their maps', 'world', () => MA.Globe.open(), '', 'planet earth spin sphere') : null,
       MA.Explore ? c('Explore in 3D', 'mountain-road', () => $('#btn-explore').click()) : null,
       MA.WarUI && a.mode === 'world' ? c('Run / pause time (armies march and fight)', 'crossed-swords', () => MA.WarUI.toggle(), 'P', 'war simulation play') : null, MA.WarUI && a.mode === 'world' ? c('War log and realms', 'scroll-unfurled', () => MA.WarUI.open('log'), '', 'battle history relations') : null,
