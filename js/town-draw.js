@@ -151,6 +151,8 @@
   };
 
   // ---------------- polygons ----------------
+  // where an area's name is written, and how big
+  TD.polyName = (p, z) => { const pts = p.points; const c = pts.reduce((a, q) => [a[0] + q[0] / pts.length, a[1] + q[1] / pts.length], [0, 0]); const b = pts.reduce((a, q) => [Math.min(a[0], q[0]), Math.max(a[1], q[0])], [1e9, -1e9]); const size = U.clamp((b[1] - b[0]) / Math.max(6, (p.name || '').length) * 0.9, 8 / z, 60); return { x: c[0], y: c[1], size }; };
   TD.poly = (ctx, p, z, opts) => {
     const pal = opts.pal; const pts = p.points; if (pts.length < 3) return; ctx.save(); ctx.lineJoin = 'round';
     const sp = D.smoothClosed(pts, 2);
@@ -162,7 +164,7 @@
     else { // district
       trace(sp); ctx.fillStyle = U.rgba(p.color || '#4f81bd', 0.13); ctx.fill(); ctx.strokeStyle = U.rgba(p.color || '#4f81bd', 0.85); ctx.lineWidth = Math.max(1.2, 2 / z); ctx.setLineDash([10 / z + 4, 6 / z + 2]); ctx.stroke(); ctx.setLineDash([]);
     }
-    if (p.name && p.kind !== 'water' || (p.kind === 'water' && p.name)) { const c = pts.reduce((a, q) => [a[0] + q[0] / pts.length, a[1] + q[1] / pts.length], [0, 0]); const b = pts.reduce((a, q) => [Math.min(a[0], q[0]), Math.max(a[1], q[0])], [1e9, -1e9]); const size = U.clamp((b[1] - b[0]) / Math.max(6, p.name.length) * 0.9, 8 / z, 60); D.text(ctx, p.kind === 'district' ? p.name.toUpperCase() : p.name, c[0], c[1], { size, font: p.kind === 'district' ? 'Cinzel' : 'IM Fell English', italic: p.kind === 'water', weight: p.kind === 'district' ? 700 : '', spacing: p.kind === 'district' ? 0.2 : 0.04, color: p.kind === 'district' ? U.shade(p.color || '#4f81bd', -0.35) : '#1d3f5a', halo: 'rgba(250,243,225,0.55)', alpha: 0.8 }); }
+    if (p.name && p.kind !== 'water' || (p.kind === 'water' && p.name)) { const n = TD.polyName(p, z); D.text(ctx, p.kind === 'district' ? p.name.toUpperCase() : p.name, n.x, n.y, { size: n.size, font: p.kind === 'district' ? 'Cinzel' : 'IM Fell English', italic: p.kind === 'water', weight: p.kind === 'district' ? 700 : '', spacing: p.kind === 'district' ? 0.2 : 0.04, color: p.kind === 'district' ? U.shade(p.color || '#4f81bd', -0.35) : '#1d3f5a', halo: 'rgba(250,243,225,0.55)', alpha: 0.8 }); }
     ctx.restore();
   };
 

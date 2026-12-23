@@ -91,7 +91,7 @@
       items.push({ title: name + (eff ? (eff === 'sel' ? '  · selection locked' : '  · position locked') : '') });
       const selectIt = () => ed.select({ type, id: o.id });
       // what you can open
-      if (ed.kind === 'world' && type === 'settlement') { items.push({ label: 'Enter town', icon: 'medieval-village-01', kbd: 'Enter', action: () => app.enterTown(o) }); if (MA.Explore) items.push({ label: 'Explore in 3D', icon: 'mountain-road', action: () => MA.Explore.open(app.world, { at: o.id }) }); }
+      if (ed.kind === 'world' && type === 'settlement') { items.push({ label: MA.isCaveSettlement && MA.isCaveSettlement(o) ? 'Enter cave' : 'Enter town', icon: MA.isCaveSettlement && MA.isCaveSettlement(o) ? 'cave-entrance' : 'medieval-village-01', kbd: 'Enter', action: () => app.enterTown(o) }); if (MA.hasMine && MA.hasMine(o)) items.push({ label: 'Enter the mine', icon: 'mining', action: () => app.enterMine(o) }); if (MA.Explore) items.push({ label: 'Explore in 3D', icon: 'mountain-road', action: () => MA.Explore.open(app.world, { at: o.id }) }); }
       if (ed.kind === 'world' && type === 'marker' && MA.CAVE_MARKERS && MA.CAVE_MARKERS.includes(o.type)) items.push({ label: 'Enter cave', icon: 'cave-entrance', action: () => app.enterCave(o) });
       if (app.mode === 'town' && type === 'obj' && o.kind === 'building' && !(MA.NO_INTERIOR || []).includes(o.type)) items.push({ label: 'Open interior', icon: 'wooden-door', action: () => app.enterBuilding(o) });
       items.push('sep');
@@ -134,7 +134,7 @@
       items.push('sep');
       items.push({ label: 'Quick search…', icon: 'magnifying-glass', kbd: 'Ctrl+K', action: () => MA.Palette && MA.Palette.open() });
       items.push({ label: 'Layers', icon: 'stack', action: () => MA.ui.setTab('layers') });
-      if (app.mode === 'town' || app.mode === 'cave') items.push({ label: 'Back to the world map', icon: 'treasure-map', kbd: 'Esc', action: () => app.exitToWorld() });
+      if (app.mode === 'town' || app.mode === 'cave') items.push({ label: 'Back to the world map', icon: 'treasure-map', kbd: app.mode === 'cave' ? 'Esc' : '', action: () => app.exitToWorld() });
       if (app.mode === 'interior') items.push({ label: 'Back to the town', icon: 'medieval-village-01', kbd: 'Esc', action: () => app.exitToTown() });
       return items;
     },
@@ -143,7 +143,7 @@
       const w = ed.world; ed.checkpoint(); const c = U.deepClone(o); const d = 6 / Math.max(0.5, ed.view.cam.z) * 4; delete c.lock; delete c.unlocked;
       if (type === 'line') { c.id = U.uid('ln'); c.points = c.points.map((p) => [p[0] + d, p[1] + d]); w.lines.push(c); }
       else { c.x = U.clamp(c.x + d, 0, w.W); c.y = U.clamp(c.y + d, 0, w.H);
-        if (type === 'settlement') { c.id = U.uid('stl'); c.name = (o.name || 'Settlement') + ' (copy)'; if (o.townId && w.towns[o.townId]) { const t = U.deepClone(w.towns[o.townId]); t.id = U.uid('town'); w.towns[t.id] = t; c.townId = t.id; } else c.townId = null; w.settlements.push(c); }
+        if (type === 'settlement') { c.id = U.uid('stl'); c.name = (o.name || 'Settlement') + ' (copy)'; if (o.townId && w.towns[o.townId]) { const t = U.deepClone(w.towns[o.townId]); t.id = U.uid('town'); w.towns[t.id] = t; c.townId = t.id; } else c.townId = null; if (c.caveId && w.caves && w.caves[c.caveId]) { const cv = U.deepClone(w.caves[c.caveId]); cv.id = U.uid('cave'); w.caves[cv.id] = cv; c.caveId = cv.id; } if (c.mine) { c.mine.id = c.id + '_mine'; if (c.mine.caveId && w.caves && w.caves[c.mine.caveId]) { const cv = U.deepClone(w.caves[c.mine.caveId]); cv.id = U.uid('cave'); w.caves[cv.id] = cv; c.mine.caveId = cv.id; } else delete c.mine.caveId; } w.settlements.push(c); }
         else if (type === 'marker') { c.id = U.uid('mk'); if (c.caveId && w.caves && w.caves[c.caveId]) { const cv = U.deepClone(w.caves[c.caveId]); cv.id = U.uid('cave'); w.caves[cv.id] = cv; c.caveId = cv.id; } w.markers.push(c); }
         else if (type === 'label') { c.id = U.uid('lbl'); w.labels.push(c); } }
       app.changed(); ed.markFresh([c.id]); ed.select({ type, id: c.id }); MA.dom.toast('Duplicated.');

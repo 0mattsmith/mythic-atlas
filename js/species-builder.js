@@ -1,5 +1,5 @@
 /* D&D Map Builder - Species builder: make your own species (name, description, traits, subraces) and its
-   look, either on a preset 3D character (KayKit, CC0: tinted, scaled, with ears, horns, tusks, beard, tail)
+   look, either on a preset 3D character (KayKit, CC0: tinted, scaled, with ears, horns, tusks, beard, tail, snout, wings, shell)
    or as a drawing that becomes the species portrait. Also MA.Species.dress3D, used by 3D Explore. */
 'use strict';
 (function (MA) {
@@ -8,14 +8,17 @@
   // ---------- 3D: skin recolouring and extra features on a KayKit character ----------
   const REF = [246, 192, 156]; // the base skin colour of the KayKit Adventurers texture
   const isSkin = (r, g, b) => r >= 195 && b >= 95 && r - g >= 28 && r - g <= 82 && g - b >= 18 && g - b <= 54;
+  // the built-in hair of the KayKit heads (a reddish brown), recoloured on the head only, for looks that set their own hair (heritages)
+  const HREF = [143, 79, 58]; const isHair = (r, g, b) => r >= 105 && r <= 178 && r - g >= 52 && r - g <= 74 && g - b >= 10 && g - b <= 32;
   const texCache = new Map();
-  function skinTex(THREE, map, hex) {
-    const [tr, tg, tb] = U.hexToRgb(hex); if (Math.abs(tr - REF[0]) + Math.abs(tg - REF[1]) + Math.abs(tb - REF[2]) < 12) return map.userData && map.userData.spOrig ? map.userData.spOrig : map;
-    const src = (map.userData && map.userData.spOrig) || map; const key = src.uuid + hex; if (texCache.has(key)) return texCache.get(key);
+  function skinTex(THREE, map, hex, hair) {
+    const [tr, tg, tb] = U.hexToRgb(hex); if (!hair && Math.abs(tr - REF[0]) + Math.abs(tg - REF[1]) + Math.abs(tb - REF[2]) < 12) return map.userData && map.userData.spOrig ? map.userData.spOrig : map;
+    const src = (map.userData && map.userData.spOrig) || map; const key = src.uuid + hex + (hair || ''); if (texCache.has(key)) return texCache.get(key);
     const img = src.image; if (!img || !img.width) return map;
     const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0); const d = ctx.getImageData(0, 0, c.width, c.height); const a = d.data;
     const kr = tr / REF[0], kg = tg / REF[1], kb = tb / REF[2];
-    for (let i = 0; i < a.length; i += 4) { const r = a[i], g = a[i + 1], b = a[i + 2]; if (!isSkin(r, g, b)) continue; a[i] = Math.min(255, r * kr); a[i + 1] = Math.min(255, g * kg); a[i + 2] = Math.min(255, b * kb); }
+    const hk = hair ? U.hexToRgb(hair).map((v, j) => Math.max(v, 8) / HREF[j]) : null;
+    for (let i = 0; i < a.length; i += 4) { const r = a[i], g = a[i + 1], b = a[i + 2]; if (hk && isHair(r, g, b)) { a[i] = Math.min(255, r * hk[0]); a[i + 1] = Math.min(255, g * hk[1]); a[i + 2] = Math.min(255, b * hk[2]); continue; } if (!isSkin(r, g, b)) continue; a[i] = Math.min(255, r * kr); a[i + 1] = Math.min(255, g * kg); a[i + 2] = Math.min(255, b * kb); }
     ctx.putImageData(d, 0, 0);
     const t = new THREE.CanvasTexture(c); t.flipY = src.flipY; t.colorSpace = src.colorSpace; t.wrapS = src.wrapS; t.wrapT = src.wrapT; t.magFilter = src.magFilter; t.minFilter = src.minFilter; t.generateMipmaps = src.generateMipmaps; t.userData.spOrig = src; t.needsUpdate = true;
     if (texCache.size > 40) texCache.delete(texCache.keys().next().value); texCache.set(key, t); return t;
@@ -34,19 +37,48 @@
     const hgt = U.clamp(+L.height || 1, 0.3, 2), bld = U.clamp(+L.build || 1, 0.5, 2); root.scale.set(base.x * bld, base.y * hgt, base.z * bld);
     const old = []; root.traverse((o) => { if (o.userData.spPart) old.push(o); }); for (const o of old) { o.parent.remove(o); if (!o.userData.spShared) o.traverse((q) => { if (q.geometry) q.geometry.dispose(); if (q.material) q.material.dispose(); }); }
     if (S.undrawBody) S.undrawBody(root);
-    root.traverse((o) => { if (/_(Helmet|Hat)$/.test(o.name)) o.visible = L.headwear !== false; if (o.isMesh && o.material && o.material.map) { const t = skinTex(THREE, o.material.map, L.skin || '#f6c09c'); if (t !== o.material.map) { o.material.map = t; o.material.needsUpdate = true; } } });
+    root.traverse((o) => { if (/_(Helmet|Hat)$/.test(o.name)) o.visible = L.headwear !== false; if (o.isMesh && o.material && o.material.map) { const t = skinTex(THREE, o.material.map, L.skin || '#f6c09c', (L.hairs || L.tintHair) && /_Head(_Hooded)?$/.test(o.name) ? L.hair : ''); if (t !== o.material.map) { o.material.map = t; o.material.needsUpdate = true; } } });
     root.updateMatrixWorld(true);
     if (L.fromDrawing && L.art && S.drawBody) { try { if (S.drawBody(THREE, root, L)) return; } catch (e) { console.warn('drawn body', e); } }
     const headBone = root.getObjectByName('head'); const headMesh = findMesh(root, /_Head(_Hooded)?$/); if (!headBone || !headMesh) return;
     const hb = boxOf(THREE, root, headMesh); if (!hb) return;
     const W = hb.max.x - hb.min.x, H = hb.max.y - hb.min.y, D = hb.max.z - hb.min.z, cx = (hb.min.x + hb.max.x) / 2, cz = (hb.min.z + hb.max.z) / 2;
     const mat = (c, glow) => glow ? new THREE.MeshBasicMaterial({ color: c, toneMapped: false }) : new THREE.MeshLambertMaterial({ color: c });
+    const seeThrough = (c) => new THREE.MeshLambertMaterial({ color: c, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
     const skinCol = L.skin || '#f6c09c'; const parts = [];
     const add = (geo, color, pos, rot, scl, glow) => { const m = new THREE.Mesh(geo, mat(color, glow)); m.position.set(pos[0], pos[1], pos[2]); if (rot) m.rotation.set(rot[0], rot[1], rot[2]); if (scl) m.scale.set(scl[0], scl[1], scl[2]); m.castShadow = true; m.userData.spPart = true; parts.push(m); return m; };
     // ears
     if (L.ears === 'pointed' || L.ears === 'long') {
       const long = L.ears === 'long'; const len = W * (long ? 0.5 : 0.34), rad = W * (long ? 0.13 : 0.1);
       for (const s of [-1, 1]) add(new THREE.ConeGeometry(rad, len, 5), skinCol, [cx + s * (W / 2 - rad * 0.4 + len * 0.36), hb.min.y + H * 0.5 + len * (long ? 0.12 : 0.22), cz - D * 0.06], [0, 0, -s * (Math.PI / 2 - (long ? 0.32 : 0.62))], [1, 1, 0.42]);
+    }
+    else if (L.ears === 'cat' || L.ears === 'rabbit') { // upright, on top of the head
+      const rab = L.ears === 'rabbit'; const len = W * (rab ? 0.62 : 0.26), rad = W * (rab ? 0.1 : 0.12);
+      for (const s of [-1, 1]) add(new THREE.ConeGeometry(rad, len, 6), skinCol, [cx + s * W * (rab ? 0.16 : 0.27), hb.max.y + len * 0.36, cz - D * 0.05], [rab ? -0.18 : 0, 0, -s * (rab ? 0.12 : 0.28)], [1, 1, rab ? 0.45 : 0.55]);
+    } else if (L.ears === 'fin') { // fanned fins on the sides
+      for (const s of [-1, 1]) add(new THREE.ConeGeometry(W * 0.2, W * 0.36, 3), skinCol, [cx + s * (W / 2 + W * 0.06), hb.min.y + H * 0.56, cz - D * 0.12], [0, 0, -s * (Math.PI / 2 + 0.3)], [1, 1, 0.18]);
+    } else if (L.ears === 'big') { // wide, flat ears
+      for (const s of [-1, 1]) add(new THREE.SphereGeometry(W * 0.3, 12, 8), skinCol, [cx + s * (W / 2 + W * 0.12), hb.min.y + H * 0.5, cz - D * 0.04], [0, s * 0.35, 0], [0.22, 1.1, 0.95]);
+    }
+    // hair (shows when helmets and hats are off): a cap over the crown, plus long hair, curls, braids or a topknot
+    const hs = L.hairStyle || 'none';
+    if (hs !== 'none') {
+      const hc = L.hair || '#3a2416', R0 = Math.max(W, D) * 0.5, hy0 = hb.min.y + H * 0.52, sy = (H / W) * 1.02;
+      const cap = add(new THREE.SphereGeometry(R0, 18, 10, 0, Math.PI * 2, 0, Math.PI * (hs === 'shaved' ? 0.3 : 0.44)), hc, [cx, hy0, cz - D * 0.04], [-0.42, 0, 0], [1.02, sy, 1.04]);
+      if (hs === 'long') add(new THREE.SphereGeometry(R0, 14, 10), hc, [cx, hb.min.y + H * 0.18, cz - D * 0.3], null, [1.02, 1.15, 0.42]);
+      if (hs === 'curly') for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; add(new THREE.SphereGeometry(W * 0.17, 8, 6), hc, [cx + Math.cos(a) * W * 0.42, hb.max.y - H * 0.08 + Math.sin(i * 1.7) * H * 0.03, cz - D * 0.08 + Math.sin(a) * D * 0.38 - (Math.sin(a) > 0.5 ? D * 0.18 : 0)]); }
+      if (hs === 'braids') for (const sx of [-1, 1]) for (let i = 0; i < 6; i++) add(new THREE.SphereGeometry(W * (0.085 - i * 0.006), 8, 6), hc, [cx + sx * W * 0.22, hb.min.y + H * (0.42 - i * 0.13), cz - D * 0.36]);
+      if (hs === 'topknot') add(new THREE.SphereGeometry(W * 0.17, 10, 8), hc, [cx, hb.max.y + W * 0.06, cz - D * 0.12]);
+      if (hs === 'tail') for (let i = 0; i < 6; i++) add(new THREE.SphereGeometry(W * (0.11 - i * 0.008), 8, 6), hc, [cx, hb.min.y + H * (0.55 - i * 0.11), cz - D * (0.52 + i * 0.02)]);
+      cap.userData.spHair = true;
+    }
+    // snout: beak, muzzle or trunk
+    const fz = hb.max.z, fy = hb.min.y + H * 0.3;
+    if (L.snout === 'beak') { add(new THREE.ConeGeometry(W * 0.15, W * 0.42, 8), L.snoutColor || '#d8a23a', [cx, fy + H * 0.04, fz + W * 0.14], [Math.PI / 2 + 0.35, 0, 0], [1, 1, 0.75]); }
+    else if (L.snout === 'muzzle') { add(new THREE.SphereGeometry(W * 0.24, 12, 8), skinCol, [cx, fy, fz - D * 0.02], null, [1.05, 0.72, 0.62]); add(new THREE.SphereGeometry(W * 0.06, 8, 6), '#2a2020', [cx, fy + H * 0.08, fz + D * 0.1], null, [1.3, 0.8, 0.8]); }
+    else if (L.snout === 'trunk') {
+      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(cx, fy + H * 0.08, fz - D * 0.05), new THREE.Vector3(cx, fy - H * 0.1, fz + W * 0.12), new THREE.Vector3(cx, fy - H * 0.45, fz + W * 0.12), new THREE.Vector3(cx, fy - H * 0.7, fz + W * 0.2)]);
+      add(new THREE.TubeGeometry(curve, 16, W * 0.13, 8, false), skinCol, [0, 0, 0]);
     }
     // horns
     if (L.horns === 'small') { for (const s of [-1, 1]) add(new THREE.ConeGeometry(W * 0.075, W * 0.28, 6), L.hornColor || '#3b2f27', [cx + s * W * 0.23, hb.max.y - H * 0.04, cz + D * 0.08], [-0.35, 0, -s * 0.38]); }
@@ -69,6 +101,23 @@
         const g = new THREE.Group(); g.userData.spPart = true; const n = 26;
         for (let i = 0; i < n; i++) { const t = i / (n - 1); const p = curve.getPoint(t); const m = new THREE.Mesh(new THREE.SphereGeometry(r0 * (1 - t * 0.72), 8, 6), mat(skinCol)); m.position.copy(p); m.castShadow = true; g.add(m); }
         root.add(g); g.updateMatrixWorld(true); hips.attach(g);
+      }
+    }
+    // wings and shell (on the chest)
+    if ((L.wings && L.wings !== 'none') || L.shell) {
+      const chest = root.getObjectByName('chest') || root.getObjectByName('spine') || root.getObjectByName('hips'); const body = findMesh(root, /_Body$/); const bb = body && boxOf(THREE, root, body);
+      if (chest && bb) {
+        const BW = bb.max.x - bb.min.x, BH = bb.max.y - bb.min.y, bx = (bb.min.x + bb.max.x) / 2, back = bb.min.z; const g = new THREE.Group(); g.userData.spPart = true;
+        const piece = (geo, m, pos, rot, scl) => { const q = new THREE.Mesh(geo, m); q.position.set(pos[0], pos[1], pos[2]); if (rot) q.rotation.set(rot[0], rot[1], rot[2]); if (scl) q.scale.set(scl[0], scl[1], scl[2]); q.castShadow = true; g.add(q); };
+        if (L.shell) piece(new THREE.SphereGeometry(BW * 0.62, 14, 10), mat(L.shellColor || '#6a5032'), [bx, bb.min.y + BH * 0.55, back + BW * 0.08], null, [1, 1.15, 0.55]);
+        if (L.wings === 'feather') for (const s of [-1, 1]) {
+          const wc = L.wingColor || '#8a6a4a';
+          piece(new THREE.SphereGeometry(BW * 0.5, 12, 8), mat(wc), [bx + s * BW * 0.62, bb.min.y + BH * 0.68, back - BW * 0.16], [0.15, s * 0.5, s * -0.5], [1.5, 0.42, 0.12]);
+          piece(new THREE.ConeGeometry(BW * 0.28, BW * 1.3, 6), mat(wc), [bx + s * BW * 0.95, bb.min.y + BH * 0.36, back - BW * 0.22], [0.1, 0, s * 0.35], [1, 1, 0.22]);
+        } else if (L.wings === 'insect') for (const s of [-1, 1]) for (const k of [0, 1]) {
+          piece(new THREE.CircleGeometry(BW * (k ? 0.42 : 0.6), 20), seeThrough(L.wingColor || '#c8e8ff'), [bx + s * BW * (k ? 0.48 : 0.62), bb.min.y + BH * (k ? 0.42 : 0.72), back - BW * 0.12], [0, s * 0.3, s * (k ? -0.7 : 0.55)], [1.35, 0.6, 1]);
+        }
+        root.add(g); g.updateMatrixWorld(true); chest.attach(g);
       }
     }
   };
@@ -115,8 +164,9 @@
 
   // ---------- drawing pad ----------
   class Pad {
-    constructor(wrap, art) {
-      this.W = 300; this.H = 400; this.hist = []; this.color = '#2a1f16'; this.size = 4; this.tool = 'pen';
+    // opts.back: the back view, with the front drawing (opts.under) shown faintly, mirrored, as the outline to fill in
+    constructor(wrap, art, opts) {
+      this.opts = opts || {}; this.W = 300; this.H = 400; this.hist = []; this.color = '#2a1f16'; this.size = 4; this.tool = 'pen';
       this.guide = h('canvas', { class: 'sp-pad-guide', width: this.W, height: this.H }); this.c = h('canvas', { class: 'sp-pad', width: this.W, height: this.H }); this.ctx = this.c.getContext('2d');
       const tools = h('div', { class: 'sp-pad-tools' });
       const tb = (label, act, title) => h('button', { type: 'button', class: 'btn', title: title || '', onclick: act }, label);
@@ -143,7 +193,9 @@
       const st = [x, y]; const seen = new Uint8Array(W * H); while (st.length) { const yy = st.pop(), xx = st.pop(); if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const k = yy * W + xx; if (seen[k]) continue; seen[k] = 1; const i = k * 4; if (!same(i)) continue; a[i] = r; a[i + 1] = g; a[i + 2] = b; a[i + 3] = 255; st.push(xx + 1, yy, xx - 1, yy, xx, yy + 1, xx, yy - 1); }
       this.ctx.putImageData(d, 0, 0);
     }
-    drawGuide() { const c = this.guide.getContext('2d'); c.clearRect(0, 0, this.W, this.H); c.strokeStyle = 'rgba(120,95,60,.35)'; c.lineWidth = 1.5; c.setLineDash([5, 5]); const cx = this.W / 2; c.beginPath(); c.ellipse(cx, 92, 52, 56, 0, 0, 7); c.stroke(); c.beginPath(); c.roundRect(cx - 50, 152, 100, 110, 18); c.stroke(); c.beginPath(); c.roundRect(cx - 82, 160, 28, 100, 12); c.roundRect(cx + 54, 160, 28, 100, 12); c.stroke(); c.beginPath(); c.roundRect(cx - 44, 262, 38, 120, 12); c.roundRect(cx + 6, 262, 38, 120, 12); c.stroke(); c.setLineDash([]); c.fillStyle = 'rgba(120,95,60,.45)'; c.font = '11px Georgia'; c.fillText('front view', 8, 16); }
+    drawGuide() { const c = this.guide.getContext('2d'); c.clearRect(0, 0, this.W, this.H); c.strokeStyle = 'rgba(120,95,60,.35)'; c.lineWidth = 1.5; c.setLineDash([5, 5]); const cx = this.W / 2; c.beginPath(); c.ellipse(cx, 92, 52, 56, 0, 0, 7); c.stroke(); c.beginPath(); c.roundRect(cx - 50, 152, 100, 110, 18); c.stroke(); c.beginPath(); c.roundRect(cx - 82, 160, 28, 100, 12); c.roundRect(cx + 54, 160, 28, 100, 12); c.stroke(); c.beginPath(); c.roundRect(cx - 44, 262, 38, 120, 12); c.roundRect(cx + 6, 262, 38, 120, 12); c.stroke(); c.setLineDash([]); c.fillStyle = 'rgba(120,95,60,.45)'; c.font = '11px Georgia'; c.fillText(this.opts.back ? 'back view' : 'front view', 8, 16); if (this.opts.back) this.under(this.opts.under); }
+    // the front drawing, mirrored and faint, so the back is drawn over the same outline
+    under(art) { this.opts.under = art; if (!art) return; const img = new Image(); img.onload = () => { if (this.opts.under !== art) return; const c = this.guide.getContext('2d'); c.save(); c.globalAlpha = 0.22; c.translate(this.W, 0); c.scale(-1, 1); c.drawImage(img, 0, 0, this.W, this.H); c.restore(); }; img.src = art; }
     push() { this.hist.push(this.ctx.getImageData(0, 0, this.W, this.H)); if (this.hist.length > 30) this.hist.shift(); }
     undo() { const s = this.hist.pop(); if (s) { this.ctx.putImageData(s, 0, 0); this.changed(); } }
     changed() { this.dirty = true; if (this.onChange) this.onChange(); }
@@ -166,8 +218,8 @@
         box.appendChild(h('div', { class: 'modal-title' }, def.id ? 'Edit species: ' + def.name : 'Species builder'));
         const body = h('div', { class: 'modal-body sp-b-body' }); box.appendChild(body);
         const L = h('div', { class: 'sp-b-left form' }), R = h('div', { class: 'sp-b-right' }); body.append(L, R);
-        let preview = null, pad = null;
-        const curLook = () => { const l = Object.assign({}, def.look); if (l.fromDrawing) l.art = pad ? pad.data() : def.art; return l; };
+        let preview = null, pad = null, padB = null;
+        const curLook = () => { const l = Object.assign({}, def.look); if (l.fromDrawing) { l.art = pad ? pad.data() : def.art; l.artBack = padB ? padB.data() : def.artBack || ''; } return l; };
         const refresh3D = U.debounce(() => preview && preview.show(curLook()), 150);
         const fld = (label, inp, cls) => h('label', { class: 'fld' + (cls ? ' ' + cls : '') }, h('span', {}, label), inp);
         const txt = (k, ph, obj = def) => h('input', { type: 'text', value: obj[k] || '', placeholder: ph || '', oninput: (e) => { obj[k] = e.target.value; } });
@@ -204,12 +256,15 @@
         // --- right: look ---
         const tabs = h('div', { class: 'sp-b-tabs' }); const pane3 = h('div', { class: 'sp-b-pane' }), paneD = h('div', { class: 'sp-b-pane hidden' }); R.append(h('div', { class: 'form-h' }, 'Appearance'), tabs, pane3, paneD);
         const setTab = (t) => { pane3.classList.toggle('hidden', t !== '3d'); paneD.classList.toggle('hidden', t !== 'draw'); tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.t === t)); if (t === 'draw' && !pad) { pad = new Pad(paneD.querySelector('.sp-pad-host'), def.art); pad.onChange = () => { if (def.look.fromDrawing) refresh3D(); }; } drawMake(); };
+        // front and back of the drawing. The outline always comes from the front; the back paints the back of the body
+        const side = (b) => { const hostF = paneD.querySelector('.sp-pad-host'), hostB = paneD.querySelector('.sp-pad-host-b'); if (b && !padB) { padB = new Pad(hostB, def.artBack, { back: true, under: pad ? pad.data() : def.art }); padB.onChange = () => { if (def.look.fromDrawing) refresh3D(); }; } if (b && padB) { padB.drawGuide(); padB.under(pad ? pad.data() : def.art); } hostF.classList.toggle('hidden', b); hostB.classList.toggle('hidden', !b); sides.querySelectorAll('button').forEach((q) => q.classList.toggle('on', (q.dataset.s === 'back') === b)); sideHint.textContent = b ? 'Draw the back as if you were standing behind them: the back of the head, hair, cloak or shell. The faint shape is your front drawing, flipped. Anything you leave blank copies the colours from the front, with plain skin on the back of the head.' : ''; if (preview) { preview.spun = true; preview.yaw = b ? Math.PI + 0.35 : 0.35; } };
+        const sides = h('div', { class: 'sp-b-tabs sp-b-sides' }, h('button', { type: 'button', 'data-s': 'front', class: 'on', onclick: () => side(false) }, 'Front'), h('button', { type: 'button', 'data-s': 'back', onclick: () => side(true) }, 'Back')); const sideHint = h('p', { class: 'hint' });
         const make = h('div', { class: 'sp-b-make' });
         const drawMake = () => { make.innerHTML = ''; const on = !!def.look.fromDrawing; make.append(h('button', { type: 'button', class: 'btn' + (on ? '' : ' primary'), onclick: () => { if (on) { def.look.fromDrawing = false; } else { if (pad && pad.empty()) { MA.dom.toast('Draw something first: a front view, standing, arms down. Use the dashed body guide.', 'error'); return; } def.look.fromDrawing = true; } drawMake(); drawLook(); refresh3D(); }, html: MA.icon.svg('sparkles') + (on ? ' Back to the preset body' : ' Make it 3D') }), h('span', { class: 'hint' }, on ? 'The 3D body above is built from your drawing and moves with every animation. It updates as you draw.' : 'Turns your drawing into a puffy 3D body that walks, runs and fights in 3D Explore.')); };
         tabs.append(h('button', { type: 'button', 'data-t': '3d', class: 'on', onclick: () => setTab('3d') }, 'Preset model'), h('button', { type: 'button', 'data-t': 'draw', onclick: () => setTab('draw') }, 'Draw it'));
         const cv = h('canvas', { class: 'sp-b-cv' }); const info = h('div', { class: 'sp-b-cvinfo' }); const lookBox = h('div', { class: 'sp-b-look form' });
         R.insertBefore(h('div', { class: 'sp-b-stage' }, cv, info), tabs); pane3.append(lookBox);
-        paneD.append(h('p', { class: 'hint' }, 'Draw your species from the front, standing, arms hanging down, roughly inside the dashed body guide. Close the outlines and use Fill to colour clothes, fur or scales; anything left blank gets the skin colour. Ears, horns, hair and wings drawn around the guide come along too. The drawing is also the species portrait.'), make, h('div', { class: 'sp-pad-host' }));
+        paneD.append(h('p', { class: 'hint' }, 'Draw your species from the front, standing, arms hanging down, roughly inside the dashed body guide. Close the outlines and use Fill to colour clothes, fur or scales; anything left blank gets the skin colour. Ears, horns, hair and wings drawn around the guide come along too. The drawing is also the species portrait.'), make, sides, sideHint, h('div', { class: 'sp-pad-host' }), h('div', { class: 'sp-pad-host-b hidden' }));
         const drawLook = () => {
           const l = def.look; lookBox.innerHTML = ''; const ch = () => refresh3D();
           if (l.fromDrawing) lookBox.appendChild(h('div', { class: 'sp-b-drawn' }, h('span', { html: MA.icon.svg('pencil') + ' The 3D body comes from your drawing. Skin, height and build still apply; ears, horns and the other extras come from the drawing instead.' }), h('button', { type: 'button', class: 'btn', onclick: () => { l.fromDrawing = false; drawMake(); drawLook(); ch(); } }, 'Use the preset body')));
@@ -226,9 +281,13 @@
             h('div', { class: 'sp-b-two' }, fld('Skin', col('skin', 'Skin colour')), fld('Hair & beard', col('hair', 'Hair / beard colour'))),
             h('div', { class: 'fld' }, h('span', {}, 'Skin tones for NPCs (variety)'), tones),
             h('label', { class: 'fld' }, h('span', {}, 'Height ', hRow[2]), hRow[1]), h('label', { class: 'fld' }, h('span', {}, 'Build ', bRow[2]), bRow[1]),
-            h('div', { class: 'sp-b-two' }, fld('Ears', lsel('ears', [['round', 'Round'], ['pointed', 'Pointed'], ['long', 'Long (goblin)']])), fld('Tail', lsel('tail', [['none', 'None'], ['thin', 'Thin'], ['thick', 'Thick (lizard)']]))),
+            h('div', { class: 'sp-b-two' }, fld('Ears', lsel('ears', [['round', 'Round'], ['pointed', 'Pointed'], ['long', 'Long (goblin)'], ['cat', 'Cat / beast'], ['rabbit', 'Rabbit'], ['fin', 'Fins'], ['big', 'Big and wide']])), fld('Tail', lsel('tail', [['none', 'None'], ['thin', 'Thin'], ['thick', 'Thick (lizard)']]))),
             h('div', { class: 'sp-b-two' }, fld('Horns', lsel('horns', [['none', 'None'], ['small', 'Small'], ['curled', 'Curled'], ['ram', 'Ram']])), fld('Horn colour', col('hornColor', 'Horn colour'))),
             h('div', { class: 'sp-b-two' }, chk('tusks', 'Tusks'), chk('beard', 'Beard')),
+            h('div', { class: 'sp-b-two' }, fld('Hair', lsel('hairStyle', [['none', 'None / bald'], ['shaved', 'Cropped'], ['short', 'Short'], ['long', 'Long'], ['curly', 'Curly'], ['braids', 'Braids'], ['topknot', 'Topknot'], ['tail', 'Ponytail']])), h('span', { class: 'hint' }, 'Shows when helmets and hats are off.')),
+            h('div', { class: 'sp-b-two' }, fld('Face', lsel('snout', [['none', 'Plain'], ['beak', 'Beak'], ['muzzle', 'Muzzle / snout'], ['trunk', 'Trunk']])), fld('Beak colour', col('snoutColor', 'Beak colour'))),
+            h('div', { class: 'sp-b-two' }, fld('Wings', lsel('wings', [['none', 'None'], ['feather', 'Feathered'], ['insect', 'Insect / fairy']])), fld('Wing colour', col('wingColor', 'Wing colour'))),
+            h('div', { class: 'sp-b-two' }, chk('shell', 'Shell'), fld('Shell colour', col('shellColor', 'Shell colour'))),
             h('div', { class: 'sp-b-two' }, h('label', { class: 'fld chk' }, h('input', { type: 'checkbox', checked: !!l.eyes, onchange: (e) => { l.eyes = e.target.checked ? (l._eyes || '#9fe8ff') : ''; drawLook(); ch(); } }), h('span', {}, 'Glowing eyes')), l.eyes ? h('input', { type: 'color', value: l.eyes, oninput: (e) => { l.eyes = l._eyes = e.target.value; ch(); } }) : h('span')),
             chk('headwear', 'Show helmets and hats'));
         };
@@ -241,8 +300,8 @@
         const save = () => {
           if (!String(def.name || '').trim()) { MA.dom.toast('Give your species a name first.', 'error'); const n = L.querySelectorAll('input[type=text]')[0]; if (n) n.focus(); return; }
           def.name = def.name.trim(); def.traits = def.traits.filter((t) => (t.name || '').trim()); def.subraces = def.subraces.filter((s) => (s.name || '').trim()).map((s, i) => Object.assign(s, { id: s.id || U.hashStr(s.name + i).toString(36) }));
-          if (pad) def.art = pad.data(); if (!def.art) def.look.fromDrawing = false; delete def.look._eyes; if (!def.look.skins.length) def.look.skins = [def.look.skin];
-          const saved = S.save(def); MA.dom.toast(`Saved "${saved.name}". Find it in Species, on any character, and in 3D Explore's hero select.`); close(saved);
+          if (pad) def.art = pad.data(); if (padB) def.artBack = padB.data(); if (!def.art) def.look.fromDrawing = false; if (!def.artBack) delete def.artBack; delete def.look._eyes; if (!def.look.skins.length) def.look.skins = [def.look.skin];
+          const saved = S.save(def); MA.dom.toast(`Saved "${saved.name}". Find it in Species and on any character${MA.Explore ? ", and in 3D Explore's hero select" : ""}.`); close(saved);
         };
         box.appendChild(h('div', { class: 'modal-buttons' }, h('button', { class: 'btn', onclick: () => close(null) }, 'Cancel'), h('button', { class: 'btn primary', onclick: save }, 'Save species')));
         back.addEventListener('mousedown', (e) => { if (e.target === back) { /* keep the builder open: clicks outside are too easy to make while drawing */ } });
@@ -272,7 +331,8 @@
 .sp-chip{border:1px solid #c9a96a;background:rgba(255,250,235,.8);border-radius:12px;padding:2px 8px;font-size:12px;cursor:pointer;font-family:var(--serif);color:var(--ink)}
 .sp-chip:hover{border-color:#8a6a24}.sp-chip.on{background:#8a6a24;color:#fff8e6;border-color:#5a3b22}
 .sp-b-tabs{display:flex;gap:4px;margin:2px 0 8px}.sp-b-tabs button{flex:1;padding:6px;border:1px solid #a88a50;background:#fffaf0;border-radius:4px;cursor:pointer;font-family:var(--serif);font-size:14px;color:var(--ink)}.sp-b-tabs button.on{background:#8a6a24;color:#fff8e6;border-color:#5a3b22}
-.sp-b-pane.hidden{display:none}
+.sp-b-pane.hidden,.sp-pad-host.hidden,.sp-pad-host-b.hidden{display:none}
+.sp-b-sides{margin:6px auto 4px;max-width:300px}
 .sp-b-stage{margin-bottom:8px}.sp-b-make{display:flex;gap:10px;align-items:center;margin:6px 0 8px}.sp-b-make .btn{white-space:nowrap}.sp-b-make .hint{margin:0;font-size:12px}
 .sp-b-drawn{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 8px;border:1px dashed #a88a50;border-radius:5px;background:rgba(255,250,235,.7);font-size:12.5px}.sp-b-drawn svg{width:14px;height:14px;vertical-align:-2px}.sp-b-drawn .btn{white-space:nowrap}
 .sp-b-stage{position:relative;height:340px;border:1px solid #c9b07a;border-radius:6px;background:radial-gradient(ellipse at 50% 35%,#fdf6e3,#d9c08c);overflow:hidden}
@@ -325,7 +385,7 @@
   }
 
   // read the drawing: silhouette, part of every pixel, colour texture (front + back)
-  function analyse(img, skin) {
+  function analyse(img, skin, back) {
     const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, W, H); const px = ctx.getImageData(0, 0, W, H).data;
     const ink = new Uint8Array(W * H); let n = 0; for (let i = 0; i < W * H; i++) if (px[i * 4 + 3] > 24) { ink[i] = 1; n++; } if (n < 60) return null;
     // close small gaps in outlines, then everything the outside can't reach is inside
@@ -345,7 +405,10 @@
     // back: the same colours (shirts stay shirts) but no face: the inside of the head guide is plain skin
     const bk = document.createElement('canvas'); bk.width = W; bk.height = H; const bx = bk.getContext('2d'); bx.drawImage(sc, 0, 0); bx.drawImage(img, 0, 0, W, H); const bd = bx.getImageData(0, 0, W, H); const [hx, hy, hrx, hry] = GUIDE.head.e;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!sil[i] || PARTS[part[i]] !== 'head' || Math.hypot((x - hx) / hrx, (y - hy) / hry) > 0.92) continue; bd.data[i * 4] = r0; bd.data[i * 4 + 1] = g0; bd.data[i * 4 + 2] = b0; bd.data[i * 4 + 3] = 255; }
-    bx.putImageData(bd, 0, 0); t.save(); t.translate(W * 2, 0); t.scale(-1, 1); t.drawImage(bk, 0, 0); t.restore();
+    bx.putImageData(bd, 0, 0);
+    // a back drawing goes over that, flipped into the same left/right as the front (it was drawn from behind)
+    if (back) { bx.save(); bx.translate(W, 0); bx.scale(-1, 1); bx.drawImage(back, 0, 0, W, H); bx.restore(); }
+    t.save(); t.translate(W * 2, 0); t.scale(-1, 1); t.drawImage(bk, 0, 0); t.restore();
     return { sil, part, tex: tc };
   }
 
@@ -417,12 +480,13 @@
   S.undrawBody = (root) => { root.traverse((o) => { if (o.userData.spHid) { o.visible = true; delete o.userData.spHid; } }); };
   // replace the character's body with the drawing; returns false if the drawing can't be used
   S.drawBody = function (THREE, root, L) {
-    const art = L.art; if (!art) return false; const key = U.hashStr(art) + ':' + (L.skin || ''); root.userData.spDraw = key;
+    const art = L.art; if (!art) return false; const key = U.hashStr(art) + ':' + U.hashStr(L.artBack || '') + ':' + (L.skin || ''); root.userData.spDraw = key;
     const e = decode(art); if (!e.ok) { e.cbs.push(() => { if (root.userData.spDraw === key) S.drawBody(THREE, root, L); }); return true; }
+    const eb = L.artBack ? decode(L.artBack) : null; if (eb && !eb.ok) { eb.cbs.push(() => { if (root.userData.spDraw === key) S.drawBody(THREE, root, L); }); return true; }
     let body = null; root.traverse((o) => { if (!body && o.isSkinnedMesh && /_Body/.test(o.name + (o.parent ? o.parent.name : ''))) body = o; }); if (!body) root.traverse((o) => { if (!body && o.isSkinnedMesh) body = o; }); if (!body) return false;
     const bones = restBones(THREE, body); const wl = bones['wrist.l'] || bones.wristl; const bkey = Math.round(bones.head ? bones.head.p.y * 1000 : 0) + ':' + Math.round(wl ? wl.p.x * 1000 : 0);
-    const ak = U.hashStr(art) + ':' + (L.skin || '');
-    let A = texCache.get(ak); if (!A) { const an = analyse(e.img, L.skin); if (!an) return false; const t = new THREE.CanvasTexture(an.tex); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; A = { an, tex: t }; if (texCache.size > 24) texCache.delete(texCache.keys().next().value); texCache.set(ak, A); }
+    const ak = key;
+    let A = texCache.get(ak); if (!A) { const an = analyse(e.img, L.skin, eb && eb.img); if (!an) return false; const t = new THREE.CanvasTexture(an.tex); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; A = { an, tex: t }; if (texCache.size > 24) texCache.delete(texCache.keys().next().value); texCache.set(ak, A); }
     const gk = U.hashStr(art) + '|' + bkey; let g = geoCache.get(gk); if (g === undefined) { g = buildGeometry(THREE, A.an, bones); if (geoCache.size > 24) geoCache.delete(geoCache.keys().next().value); geoCache.set(gk, g); } if (!g) return false;
     root.traverse((o) => { if (o.userData.spDrawn) { o.parent && o.parent.remove(o); } });
     const mesh = new THREE.SkinnedMesh(g, new THREE.MeshLambertMaterial({ map: A.tex })); mesh.name = 'Drawn_Body'; mesh.userData.spPart = true; mesh.userData.spShared = true; mesh.userData.spDrawn = true; mesh.castShadow = true; mesh.frustumCulled = false;

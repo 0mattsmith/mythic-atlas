@@ -138,7 +138,7 @@
       const o = ed.getSel(); const w = ed.world; const refreshR = () => app.requestRender();
       if (o && ed.sel.type === 'settlement') {
         wrap.appendChild(head(MA.SETTLEMENTS[o.type].icon, o.name, MA.SETTLEMENTS[o.type].name));
-        wrap.appendChild(UI.buttons([{ label: 'Enter Town ▸', primary: true, icon: 'medieval-village-01', action: () => app.enterTown(o) }, { label: 'Explore in 3D', icon: 'mountain-road', action: () => MA.Explore.open(app.world, { at: o.id }) }]));
+        wrap.appendChild(UI.buttons([{ label: MA.isCaveSettlement && MA.isCaveSettlement(o) ? (o.caveId && w.caves && w.caves[o.caveId] ? 'Enter Cave ▸' : 'Explore Cave ▸') : 'Enter Town ▸', primary: true, icon: MA.isCaveSettlement && MA.isCaveSettlement(o) ? 'cave-entrance' : 'medieval-village-01', action: () => app.enterTown(o) }, ...(MA.hasMine && MA.hasMine(o) ? [{ label: o.mine && o.mine.caveId && w.caves && w.caves[o.mine.caveId] ? 'Enter the mine ▸' : 'Explore the mine ▸', icon: 'mining', action: () => app.enterMine(o) }] : []), MA.Explore ? { label: 'Explore in 3D', icon: 'mountain-road', action: () => MA.Explore.open(app.world, { at: o.id }) } : null].filter(Boolean)));
         wrap.appendChild(UI.form(o, [
           { k: 'name', label: 'Settlement name' },
           { k: 'type', label: 'Settlement type', type: 'select', opts: Object.entries(MA.SETTLEMENTS).map(([k, v]) => [k, v.name]), refresh: true },

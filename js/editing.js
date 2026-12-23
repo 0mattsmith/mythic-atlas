@@ -143,7 +143,7 @@
     const ml = this.multiList(); const list = ml ? ml : (this.getSel() ? [{ type: this.sel.type, id: this.sel.id, o: this.getSel() }] : []); if (!list.length) return false;
     const w = this.world; const items = list.map((m) => { const c = U.deepClone(m.o); const it = { type: m.type, o: c };
       if (isWorld(this) && m.type === 'settlement' && m.o.townId && w.towns[m.o.townId]) it.town = U.deepClone(w.towns[m.o.townId]);
-      if (isWorld(this) && m.type === 'marker' && m.o.caveId && w.caves && w.caves[m.o.caveId]) it.cave = U.deepClone(w.caves[m.o.caveId]); return it; });
+      if (isWorld(this) && (m.type === 'marker' || m.type === 'settlement') && m.o.caveId && w.caves && w.caves[m.o.caveId]) it.cave = U.deepClone(w.caves[m.o.caveId]); if (isWorld(this) && m.type === 'settlement' && m.o.mine && m.o.mine.caveId && w.caves && w.caves[m.o.mine.caveId]) it.mineCave = U.deepClone(w.caves[m.o.mine.caveId]); return it; });
     let cx = 0, cy = 0; for (const m of list) { const c = this.centerOf(m.type, m.o); cx += c[0]; cy += c[1]; }
     CLIP = { kind: isWorld(this) ? 'world' : 'scene', items, c: [cx / list.length, cy / list.length] };
     if (cut) { if (ml) this.deleteMulti(); else this.deleteSel(); } else MA.dom.toast(`Copied ${list.length} object${list.length > 1 ? 's' : ''}. Ctrl+V pastes at the cursor.`); return true;
@@ -155,7 +155,7 @@
     for (const it of CLIP.items) { const c = U.deepClone(it.o); c.id = U.uid(pre[it.type] || 'ob'); delete c.lock; delete c.unlocked; if (c.group) c.group = gmap[c.group] || (gmap[c.group] = U.uid('grp'));
       if (c.points) c.points = c.points.map((p) => [p[0] + dx, p[1] + dy]); else { c.x += dx; c.y += dy; }
       if (isWorld(this)) { if (c.x !== undefined) { c.x = U.clamp(c.x, 0, w.W); c.y = U.clamp(c.y, 0, w.H); }
-        if (it.type === 'settlement') { if (it.town) { const t = U.deepClone(it.town); t.id = U.uid('town'); w.towns[t.id] = t; c.townId = t.id; } else c.townId = null; w.settlements.push(c); }
+        if (it.type === 'settlement') { if (it.town) { const t = U.deepClone(it.town); t.id = U.uid('town'); w.towns[t.id] = t; c.townId = t.id; } else c.townId = null; if (it.cave) { const cv = U.deepClone(it.cave); cv.id = U.uid('cave'); w.caves = w.caves || {}; w.caves[cv.id] = cv; c.caveId = cv.id; } else if (c.caveId) delete c.caveId; if (c.mine) { c.mine.id = c.id + '_mine'; if (it.mineCave) { const cv = U.deepClone(it.mineCave); cv.id = U.uid('cave'); w.caves = w.caves || {}; w.caves[cv.id] = cv; c.mine.caveId = cv.id; } else delete c.mine.caveId; } w.settlements.push(c); }
         else if (it.type === 'marker') { if (it.cave) { const cv = U.deepClone(it.cave); cv.id = U.uid('cave'); w.caves = w.caves || {}; w.caves[cv.id] = cv; c.caveId = cv.id; } w.markers.push(c); }
         else if (it.type === 'label') w.labels.push(c); else if (it.type === 'line') w.lines.push(c); }
       else { if (it.type === 'obj') s.objects.push(c); else if (it.type === 'line') (s.lines || (s.lines = [])).push(c); else (s.polys || (s.polys = [])).push(c); }

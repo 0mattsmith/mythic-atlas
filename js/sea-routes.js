@@ -5,6 +5,7 @@
        (settlement.harbour true or false; left out, the settlement's type and docks decide)
    One search spreads out over the water from all of them at once. Where two of them meet, there is a leg between the two. A journey
    over several legs is then pulled straight, so boats pass a harbour by instead of calling at it.
+   Routes someone made on purpose are kept as settlement.seaLinks (ids of the settlements at the other end). They always show on the map.
    Speed is the same as for armies at sea in js/war-sim.js. Rowing boats keep to rivers. Loads before links-ui.js. */
 'use strict';
 (function (MA) {
@@ -16,7 +17,7 @@
   Sea.byWater = (w, s) => waterBy(w, s.x, s.y, 3.5) >= 0;
   Sea.isHarbour = (w, s) => { if (s.harbour === false) return false; const d = MA.SETTLEMENTS[s.type] || {}; return (s.harbour === true || s.type === 'port' || !!d.coastal || docks(w, s).length > 0) && Sea.byWater(w, s); };
   // part of the network's signature: changes when the water, a dock or a harbour does
-  Sea.sig = (w) => [w.water && w.water.ver, w.settlements.map((s) => s.type + (s.harbour == null ? '' : +s.harbour)).join(), w.markers.map((m) => (m.type === 'dock' ? m.x + '/' + m.y : '')).join('')].join('|');
+  Sea.sig = (w) => [w.water && w.water.ver, w.settlements.map((s) => s.type + (s.harbour == null ? '' : +s.harbour) + (s.seaLinks || '')).join(), w.markers.map((m) => (m.type === 'dock' ? m.x + '/' + m.y : '')).join('')].join('|');
   // where a river opens into standing water: [[distance along it, node]]
   Sea.mouths = (w, ln, pts, cum) => { const out = []; if (ln.channelOf) return out; for (const start of [true, false]) { const p = pts[start ? 0 : pts.length - 1], c = waterBy(w, p[0], p[1], 1.2); if (c < 0) continue; const wet = MA.Water && MA.Water.shoreOf ? MA.Water.shoreOf(w).wet(p[0], p[1]) : Links.wet(w, p[0], p[1]); if (wet) out.push([start ? 0 : cum[cum.length - 1], 'w:' + ln.id + (start ? ':a' : ':b'), c, p]); } return out; };
 
@@ -50,11 +51,22 @@
   Sea.tidy = (legs) => { const out = []; let run = [], miles = 0, days = 0; const put = () => { if (!run.length) return; const j = Sea.join(run); for (const e of run) { miles -= e.miles; days -= e.days; } miles += j.miles; days += j.days; out.push(j); run = []; }; for (const e of legs) if (e.sea) run.push(e); else { put(); out.push(e); } put(); return { legs: out, miles, days }; };
   // the routes over open water that people of a settlement can take: [{ to, j, legs }]
   Sea.from = (w, s) => [...Links.journeys(w, s, 'boat')].map(([id, j]) => ({ to: Links.stlById(w, id), j, legs: j.legs.filter((e) => e.sea) })).filter((r) => r.to && r.legs.length);
+  // the routes made on purpose: [[settlement, settlement]], for the whole map or for one settlement (which then comes first)
+  Sea.made = (w, only) => { const out = [], seen = new Set(); for (const s of w.settlements) for (const id of s.seaLinks || []) { const o = Links.stlById(w, id), k = [s.id, id].sort().join('|'); if (!o || o === s || seen.has(k) || (only && s !== only && o !== only)) continue; seen.add(k); out.push(only === o ? [o, s] : [s, o]); } return out; };
+  // the way between the two over open water, or undefined while there is none
+  Sea.between = (w, a, b) => Sea.from(w, a).find((r) => r.to === b);
+  // makes a route. Gives '' when done, or the reason why it can not be made; then nothing has changed
+  Sea.make = (w, a, b) => {
+    for (const s of [a, b]) if (!Sea.byWater(w, s)) return `${s.name} is not close enough to the sea or a lake for a harbour.`; if (Sea.made(w, a).some((q) => q[1] === b)) return `There is already a sea route between ${a.name} and ${b.name}.`;
+    const was = [a.harbour, b.harbour]; for (const s of [a, b]) if (!Sea.isHarbour(w, s)) s.harbour = true;
+    if (!Sea.between(w, a, b)) { [a, b].forEach((s, i) => { if (was[i] === undefined) delete s.harbour; else s.harbour = was[i]; }); const ice = MA.Seasons && MA.Seasons.ice(w); return `No open water joins ${a.name} and ${b.name}${ice ? ', or it is frozen this season' : ''}.`; }
+    a.seaLinks = (a.seaLinks || []).concat(b.id); return ''; };
+  Sea.unmake = (w, a, b) => { for (const [s, o] of [[a, b], [b, a]]) if (s.seaLinks) { s.seaLinks = s.seaLinks.filter((q) => q !== o.id); if (!s.seaLinks.length) delete s.seaLinks; } };
   // every direct route on the map once, for showing them all
   let every = null; Sea.all = (w) => { const net = Links.network(w); if (every && every.net === net) return every.list; const seen = new Set(), list = []; for (const s of w.settlements) for (const r of Sea.from(w, s).sort((a, b) => a.j.days - b.j.days).slice(0, 4)) for (const e of r.legs) { const a = e.pts[0], b = e.pts[e.pts.length - 1], k = [a, b].map((p) => p.map((v) => v.toFixed(1)).join()).sort().join('|'); if (seen.has(k)) continue; seen.add(k); list.push(e.pts); } every = { net, list }; return list; };
 
   // ---------------------------------------------------------------- on the map: dashed lines, for the selected harbour or for all of them
   const lane = (ctx, pts, z, strong) => { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.setLineDash([7 / z, 6 / z]); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = (strong ? 4.4 : 3) / z; ctx.strokeStyle = strong ? 'rgba(255,248,225,0.75)' : 'rgba(255,248,225,0.4)'; ctx.stroke(); ctx.lineWidth = (strong ? 2.2 : 1.4) / z; ctx.strokeStyle = strong ? '#1f4f7a' : 'rgba(31,79,122,0.7)'; ctx.stroke(); };
   const WE = MA.WorldEditor.prototype, base = WE.renderOverlay; if (MA.Prefs) MA.Prefs.defaults.seaRoutes = false;
-  WE.renderOverlay = function (ctx) { try { const w = this.world, sel = this.sel && this.sel.type === 'settlement' ? this.getSel() : null, all = MA.Prefs && MA.Prefs.get('seaRoutes') === true; if (w && this.layers.rivers && this.layers.settlements && !this.drag && (sel || all)) { this.view.apply(ctx); const z = this.view.cam.z; ctx.save(); if (all) for (const p of Sea.all(w)) lane(ctx, p, z, false); if (sel) { const dm = MA.app.dmMode; for (const r of Sea.from(w, sel)) if (!r.to.hidden || dm) for (const e of r.legs) lane(ctx, e.pts, z, true); } ctx.restore(); } } catch (e) { console.error(e); } return base.call(this, ctx); };
+  WE.renderOverlay = function (ctx) { try { const w = this.world, sel = this.sel && this.sel.type === 'settlement' ? this.getSel() : null, all = MA.Prefs && MA.Prefs.get('seaRoutes') === true; if (w && this.layers.rivers && this.layers.settlements && !this.drag && (sel || all || w.settlements.some((s) => s.seaLinks))) { this.view.apply(ctx); const z = this.view.cam.z; ctx.save(); if (all) for (const p of Sea.all(w)) lane(ctx, p, z, false); for (const [a, b] of Sea.made(w)) if ((!a.hidden && !b.hidden) || MA.app.dmMode) { const r = Sea.between(w, a, b); if (r) for (const e of r.legs) lane(ctx, e.pts, z, true); } if (sel) { const dm = MA.app.dmMode; for (const r of Sea.from(w, sel)) if (!r.to.hidden || dm) for (const e of r.legs) lane(ctx, e.pts, z, true); } ctx.restore(); } } catch (e) { console.error(e); } return base.call(this, ctx); };
 })(window.MA);

@@ -56,6 +56,7 @@
       const visit = (place, was, x, y) => { const guest = out.shift(); if (guest) { come(MA.Folk.token(guest, x, y)); return; } const who = old ? { icon: MA.NPCS.pickIcon(r, was) } : Rules.pick(r, place, b, { taken: o.map((q) => q.role), present: room, stl }); if (who) { if (who.people) room.push(who.people); come(make(who.icon, x, y, r, who.role, who.people)); } };
       if (t === 'tavern' || t === 'inn') { const n = 2 + r.int(0, 2); for (let i = 0; i < n; i++) { const tb = o.filter((f) => f.type === 'table' || f.type === 'round_table')[i]; if (!tb) break; visit('tavern', ['folk', 'peoples', 'arms', 'shady'], tb.x, tb.y + 2.6); } }
       else if (['general_store', 'trading_post', 'market', 'temple'].includes(t) && (r() < 0.7 || out.length)) visit(t === 'temple' ? 'temple' : 'shop', t === 'temple' ? ['folk', 'nobles'] : ['folk', 'peoples'], cx + 3, H - 5);
+      if (folk) for (const p of folk.crew) extra.push(MA.Folk.putIn(it, g, p)); // soldiers, acolytes, apprentices
       while (out.length) extra.push(MA.Folk.putIn(it, g, out.shift()));
       for (const f of it.floors) for (const ob of f.objects) { ob.x = U.clamp(ob.x, ob.w / 2 + 0.6, W - ob.w / 2 - 0.6); ob.y = U.clamp(ob.y, ob.h / 2 + 0.6, H - ob.h / 2 - 0.6); }
       // the people who run the place: a people and a portrait to match their name. Helpers get a name of their own

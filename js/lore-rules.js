@@ -17,23 +17,27 @@
     ['human', 'Humans'], ['elf', 'Elves'], ['half-elf', 'Half-elves'], ['dwarf', 'Dwarves'], ['halfling', 'Halflings'], ['gnome', 'Gnomes'], ['orc:half-orc', 'Half-orcs'], ['orc:orc', 'Orcs'],
     ['dragonborn', 'Dragonborn'], ['tiefling', 'Tieflings'], ['aasimar', 'Aasimar'], ['goliath', 'Goliaths'],
     ['elf:drow', 'Dark elves (drow)'], ['dwarf:duergar', 'Grey dwarves (duergar)'], ['goblin', 'Goblins'], ['kobold', 'Kobolds'],
+    // from the other books (2026-12-23)
+    ['aarakocra', 'Aarakocra'], ['bugbear', 'Bugbears'], ['centaur', 'Centaurs'], ['changeling', 'Changelings'], ['fairy', 'Fairies'], ['firbolg', 'Firbolgs'], ['genasi', 'Genasi'], ['githyanki', 'Githyanki'], ['githzerai', 'Githzerai'], ['harengon', 'Harengon'], ['hobgoblin', 'Hobgoblins'], ['kenku', 'Kenku'], ['lizardfolk', 'Lizardfolk'], ['minotaur', 'Minotaurs'], ['satyr', 'Satyrs'], ['shifter', 'Shifters'], ['tabaxi', 'Tabaxi'], ['tortle', 'Tortles'], ['triton', 'Tritons'], ['yuan-ti', 'Yuan-ti'], ['warforged', 'Warforged'], ['kalashtar', 'Kalashtar'], ['loxodon', 'Loxodons'], ['simic-hybrid', 'Simic hybrids'], ['vedalken', 'Vedalken'], ['leonin', 'Leonin'], ['owlin', 'Owlin'], ['autognome', 'Autognomes'], ['giff', 'Giff'], ['hadozee', 'Hadozee'], ['plasmoid', 'Plasmoids'], ['thri-kreen', 'Thri-kreen'], ['locathah', 'Locathah'], ['grung', 'Grung'], ['verdan', 'Verdan'], ['kender', 'Kender'], ['dhampir', 'Dhampirs'], ['hexblood', 'Hexbloods'], ['reborn', 'Reborn'],
   ];
   const BRANCHES = { elf: ['drow'], dwarf: ['duergar'], orc: ['orc', 'half-orc'] };
   const ZONES = LR.ZONES = [
     { key: 'common', name: 'Towns & villages' }, { key: 'elven', name: 'Elven places', types: ['elven'] }, { key: 'dwarven', name: 'Dwarven places', types: ['dwarven'] },
     { key: 'halfling', name: 'Halfling places', types: ['halfling'] }, { key: 'wild', name: 'Camps, coves & forts', types: ['pirate_cove', 'nomad_camp', 'frontier_fort'] },
   ];
-  const WEIGHT = { none: 0, rare: 2, some: 9, most: 60 }, LEVELS = [['none', 'None'], ['rare', 'Rare'], ['some', 'Some'], ['most', 'Most']];
+  const WEIGHT = { none: 0, few: 0.5, rare: 2, some: 9, most: 60 }, LEVELS = [['none', 'None'], ['few', 'Very rare'], ['rare', 'Rare'], ['some', 'Some'], ['most', 'Most']];
   const USUAL = {
-    common: { human: 'most', elf: 'some', 'half-elf': 'some', dwarf: 'some', halfling: 'some', gnome: 'some', 'orc:half-orc': 'rare', dragonborn: 'rare', tiefling: 'rare', aasimar: 'rare', goliath: 'rare' },
-    elven: { elf: 'most', 'half-elf': 'some', human: 'rare', gnome: 'rare', halfling: 'rare' },
-    dwarven: { dwarf: 'most', gnome: 'some', human: 'rare', halfling: 'rare', goliath: 'rare' },
-    halfling: { halfling: 'most', gnome: 'some', human: 'some', 'half-elf': 'rare', dwarf: 'rare', elf: 'rare' },
-    wild: { human: 'most', 'orc:half-orc': 'some', dwarf: 'some', 'half-elf': 'some', halfling: 'rare', elf: 'rare', gnome: 'rare', 'orc:orc': 'rare', goblin: 'rare', goliath: 'some', dragonborn: 'rare', tiefling: 'rare' },
+    common: { human: 'most', elf: 'some', 'half-elf': 'some', dwarf: 'some', halfling: 'some', gnome: 'some', 'orc:half-orc': 'rare', dragonborn: 'rare', tiefling: 'rare', aasimar: 'rare', goliath: 'rare', tabaxi: 'few', firbolg: 'few', genasi: 'few', changeling: 'few', kenku: 'few', tortle: 'few', harengon: 'few', hobgoblin: 'few', bugbear: 'few', shifter: 'few', warforged: 'few', lizardfolk: 'few', minotaur: 'few', triton: 'few', owlin: 'few', satyr: 'few', centaur: 'few', kender: 'few' },
+    elven: { elf: 'most', 'half-elf': 'some', human: 'rare', gnome: 'rare', halfling: 'rare', firbolg: 'few', fairy: 'few', satyr: 'few', harengon: 'few', owlin: 'few', centaur: 'few' },
+    dwarven: { dwarf: 'most', gnome: 'some', human: 'rare', halfling: 'rare', goliath: 'rare', warforged: 'few', minotaur: 'few' },
+    halfling: { halfling: 'most', gnome: 'some', human: 'some', 'half-elf': 'rare', dwarf: 'rare', elf: 'rare', harengon: 'few', tortle: 'few', kender: 'few' },
+    wild: { human: 'most', 'orc:half-orc': 'some', dwarf: 'some', 'half-elf': 'some', halfling: 'rare', elf: 'rare', gnome: 'rare', 'orc:orc': 'rare', goblin: 'rare', goliath: 'some', dragonborn: 'rare', tiefling: 'rare', bugbear: 'rare', hobgoblin: 'rare', lizardfolk: 'rare', tabaxi: 'rare', kenku: 'rare', tortle: 'rare', minotaur: 'rare', shifter: 'rare', aarakocra: 'few', triton: 'few', locathah: 'few', grung: 'few', 'yuan-ti': 'few', centaur: 'few', satyr: 'few', giff: 'few', hadozee: 'few' },
   };
-  const TIES = { 'elf~elf:drow': 'feud', 'dwarf~dwarf:duergar': 'feud', 'dwarf~orc:orc': 'feud', 'elf~orc:orc': 'feud', 'dwarf~goblin': 'feud', 'goblin~human': 'feud', 'goblin~halfling': 'feud', 'gnome~kobold': 'feud', 'elf~half-elf': 'friend', 'half-elf~human': 'friend', 'gnome~halfling': 'friend', 'dwarf~gnome': 'friend', 'halfling~human': 'friend', 'dragonborn~kobold': 'friend', 'aasimar~tiefling': 'feud', 'dwarf~goliath': 'friend' };
+  const TIES = { 'elf~elf:drow': 'feud', 'dwarf~dwarf:duergar': 'feud', 'dwarf~orc:orc': 'feud', 'elf~orc:orc': 'feud', 'dwarf~goblin': 'feud', 'goblin~human': 'feud', 'goblin~halfling': 'feud', 'gnome~kobold': 'feud', 'elf~half-elf': 'friend', 'half-elf~human': 'friend', 'gnome~halfling': 'friend', 'dwarf~gnome': 'friend', 'halfling~human': 'friend', 'dragonborn~kobold': 'friend', 'aasimar~tiefling': 'feud', 'dwarf~goliath': 'friend',
+    'githyanki~githzerai': 'feud', 'bugbear~goblin': 'friend', 'goblin~hobgoblin': 'friend', 'elf~hobgoblin': 'feud', 'elf~firbolg': 'friend', 'fairy~satyr': 'friend', 'halfling~harengon': 'friend', 'halfling~kender': 'friend', 'human~yuan-ti': 'feud', 'aarakocra~kenku': 'friend', 'locathah~triton': 'friend', 'dhampir~reborn': 'friend' };
   // seafarers only turn up where there is a shore
-  const SEAFOLK = ['triton-head|Triton envoy', 'triton-head|Sea-folk trader', 'pirate-captain|Pirate captain', 'pirate-captain|Smuggler', 'pirate-captain|Ship\'s captain', 'meeple|Ferryman'];
+  const SEAFOLK = ['triton-head|Triton envoy', 'triton-head|Sea-folk trader', 'pirate-captain|Pirate captain', 'pirate-captain|Smuggler', 'pirate-captain|Ship\'s captain', 'meeple|Ferryman', 'ship-wheel|Sailor', 'ship-wheel|Deckhand'];
+  const COVE = ['pirate-hat|Pirate', 'pirate-hat|Pirate bosun']; // at home only in a pirate cove
 
   // ---------------------------------------------------------------- reading the rules
   const world = () => MA.app && MA.app.world;
@@ -56,13 +60,18 @@
   const zoneOf = (stl) => { const z = stl && ZONES.find((q) => (q.types || []).includes(stl.type)); return z ? z.key : 'common'; };
   // peoples added later (the rest of the Player's Handbook, 2026-12-23) only turn up by themselves in worlds made since, so
   // older worlds keep the cast they had. The user can bring them in through the Lore dialog (an own level wins).
-  const LATER = LR.LATER = ['dragonborn', 'tiefling', 'aasimar', 'goliath'];
-  const fresh = (stl) => { const w = world(); return !w || (!!stl && !w.settlements.includes(stl)) || (w.peoples || 0) >= 2; };
+  // world.peoples: 2 = made since the rest of the Player's Handbook came in, 3 = since the species of the other books did, 4 = since humans have heritages (all 2026-12-23).
+  const LATER = LR.LATER = { dragonborn: 2, tiefling: 2, aasimar: 2, goliath: 2 }; for (const [k] of PEOPLES) if (S.get(k.split(':')[0]) && S.get(k.split(':')[0]).later) LATER[k] = S.get(k.split(':')[0]).later;
+  const fresh = (stl, v) => { const w = world(); return !w || (!!stl && !w.settlements.includes(stl)) || (w.peoples || 0) >= (v || 2); };
   LR.fresh = fresh;
-  const level = (rules, zone, key, stl) => { const own = (rules.levels || {})[zone]; if (own && own[key]) return own[key]; if (LATER.includes(key) && !fresh(stl)) return 'none'; return USUAL[zone][key] || 'none'; };
-  if (MA.World && MA.World.create) { const create0 = MA.World.create; MA.World.create = function () { const w = create0.apply(this, arguments); w.peoples = 2; return w; }; }
+  const late = (key, stl) => !!LATER[key] && !fresh(stl, LATER[key]); // came after this world was made
+  LR.late = late;
+  // sea-folk only turn up by themselves where there is a shore
+  const SEAPEOPLE = ['triton', 'locathah'];
+  const level = (rules, zone, key, stl) => { const own = (rules.levels || {})[zone]; if (own && own[key]) return own[key]; if (late(key, stl)) return 'none'; if (SEAPEOPLE.includes(key) && stl && !LR.coastal(stl)) return 'none'; return USUAL[zone][key] || 'none'; };
+  if (MA.World && MA.World.create) { const create0 = MA.World.create; MA.World.create = function () { const w = create0.apply(this, arguments); w.peoples = 4; return w; }; }
   LR.coastal = (stl) => { if (!stl) return true; const d = MA.SETTLEMENTS[stl.type] || {}; return !!d.coastal || stl.type === 'port'; };
-  LR.fitsPlace = (key, stl) => LR.coastal(stl) || !SEAFOLK.includes(key);
+  LR.fitsPlace = (key, stl) => (LR.coastal(stl) || !SEAFOLK.includes(key)) && (!COVE.includes(key) || (!!stl && stl.type === 'pirate_cove'));
   const pair = (a, b) => (a < b ? a + '~' + b : b + '~' + a);
   const tie = (rules, a, b) => (rules.ties || {})[pair(a, b)] || TIES[pair(a, b)] || 'even';
   LR.tie = (a, b, stl) => (a === b ? 'even' : tie(rulesFor(stl), a, b));
@@ -85,9 +94,9 @@
     const face = (p) => h('span', { class: 'nr-name', html: MA.icon.svg(p.icon) + `<span>${U.esc(p.name)}</span>` });
     let from = 'human';
     const PAGES = {
-      peoples: () => h('div', {}, h('p', {}, 'Choose who exists in this world, and how common they are in each kind of settlement.'), fresh() ? null : h('p', { class: 'hint' }, 'Dragonborn, tieflings, aasimar and goliaths came after this world was made, so they are set to None here and nobody already living in it changes. Raise them to Rare, Some or Most to have them turn up in new rooms and towns.'), h('div', { class: 'nr-table lr-peoples' },
+      peoples: () => h('div', {}, h('p', {}, 'Choose who exists in this world, and how common they are in each kind of settlement.'), fresh(null, 3) ? null : h('p', { class: 'hint' }, 'Some peoples came after this world was made (' + LR.peoples().filter((p) => late(p.key)).map((p) => p.name).join(', ') + '), so they are set to None here and nobody already living in it changes. Raise them to have them turn up in new rooms and towns.'), h('div', { class: 'nr-table lr-peoples' },
         h('div', { class: 'nr-row nr-top' }, h('span', {}, 'People'), h('span', { class: 'nr-col' }, 'Exists'), ZONES.map((z) => h('span', { class: 'nr-col' }, z.name))),
-        LR.peoples().map((p) => h('div', { class: 'nr-row' }, face(p), tick(p.name + ' exist', LR.hasPeople(p.key, d), (on) => { flip('peoples', p.key, on); show(); }), ZONES.map((z) => { const s = select(p.name + ' in ' + z.name, LEVELS, level(d, z.key, p.key), (v) => { const own = d.levels[z.key] = d.levels[z.key] || {}; const def = LATER.includes(p.key) && !fresh() ? 'none' : (USUAL[z.key][p.key] || 'none'); if (v === def) delete own[p.key]; else own[p.key] = v; }); s.disabled = !LR.hasPeople(p.key, d); return h('span', { class: 'lr-sel' }, s); }))))),
+        LR.peoples().map((p) => h('div', { class: 'nr-row' }, face(p), tick(p.name + ' exist', LR.hasPeople(p.key, d), (on) => { flip('peoples', p.key, on); show(); }), ZONES.map((z) => { const s = select(p.name + ' in ' + z.name, LEVELS, level(d, z.key, p.key), (v) => { const own = d.levels[z.key] = d.levels[z.key] || {}; const def = late(p.key) ? 'none' : (USUAL[z.key][p.key] || 'none'); if (v === def) delete own[p.key]; else own[p.key] = v; }); s.disabled = !LR.hasPeople(p.key, d); return h('span', { class: 'lr-sel' }, s); }))))),
       ties: () => { const ps = LR.peoples().filter((p) => LR.hasPeople(p.key, d)); if (!ps.some((p) => p.key === from)) from = ps.length ? ps[0].key : ''; return h('div', {}, h('p', {}, 'Peoples with a feud are never put in the same room by the app.'), h('label', { class: 'fld' }, h('span', {}, 'People'), select('People', ps.map((p) => [p.key, p.name]), from, (v) => { from = v; show(); })),
         h('div', { class: 'nr-table lr-ties' }, ps.filter((p) => p.key !== from).map((p) => h('div', { class: 'nr-row' }, face(p), h('span', { class: 'lr-sel' }, select(LR.nameOf(from) + ' and ' + p.name, [['friend', 'Friends'], ['even', 'Neutral'], ['feud', 'Feud']], tie(d, from, p.key), (v) => { const k = pair(from, p.key); if (v === (TIES[k] || 'even')) delete d.ties[k]; else d.ties[k] = v; })))))); },
       jobs: () => h('div', {}, h('p', {}, 'Untick anyone who does not exist in this world. Click a character to choose between their roles.'), MA.NPCRules.table([{ name: 'Exists', get: (k) => !d.out.jobs.includes(k), set: (k, on) => flip('jobs', k, on), off: (k) => { const f = LR.faceOf(k.slice(0, k.indexOf('|'))); return f && !LR.hasPeople(f, d) ? LR.nameOf(f) + ' do not exist in this world' : ''; } }])),

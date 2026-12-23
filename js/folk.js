@@ -21,12 +21,15 @@
     tavern: ['meeple', 'Barkeep'], inn: ['meeple', 'Innkeeper'], blacksmith: ['dwarf-face', 'Master smith'], general_store: shop, trading_post: shop, bakery: shop, market: shop, stables: ['meeple', 'Stablemaster'], mine: ['dwarf-face', 'Mine foreman'], harbour: ['meeple', 'Harbourmaster'], farm: ['farmer', 'Farmer'],
     temple: priest, shrine: priest, wizard_tower: mage, magic_academy: mage, barracks: guard, guard_tower: guard, fortress: guard, gate: guard, mansion: ['old-king', 'Owner', true], noble_estate: ['old-king', 'Owner', true],
   };
-  const HELPER = { blacksmith: 'Apprentice smith', mansion: 'Servant', noble_estate: 'Servant' };
+  // who works under them: portrait, role, how many
+  const HELPER = { blacksmith: ['meeple', 'Apprentice smith', 1], mansion: ['meeple', 'Servant', 1], noble_estate: ['meeple', 'Servant', 1], barracks: ['pikeman', 'Soldier', 3], fortress: ['pikeman', 'Soldier', 3], gate: ['pikeman', 'Soldier', 1], temple: ['prayer-beads', 'Acolyte', 1], wizard_tower: ['pointy-hat', 'Apprentice mage', 1], magic_academy: ['pointy-hat', 'Apprentice mage', 3] };
+  const DRESSED = ['Apprentice smith', 'Servant']; // Interior.create puts these in the room itself
   // where a trade is worked, best first. Trades that are not listed are worked from home or out of town
   const smithy = ['blacksmith'], water = ['harbour', 'dock', 'long_pier', 'jetty', 'bridge'], dealers = ['market', 'trading_post', 'general_store'], watch = ['barracks', 'gate', 'guard_tower', 'fortress'], field = ['farm'];
   const WORKS = {
     Farmer: field, Shepherd: field, Swineherd: field, Beekeeper: field, Labourer: ['mine', 'harbour', 'farm', 'stables', 'windmill', 'dock'], Washerwoman: ['inn', 'mansion', 'noble_estate', 'temple'], 'Night watchman': watch, Ferryman: water, Innkeeper: ['inn'], Barkeep: ['tavern'], Cook: ['inn', 'tavern', 'mansion', 'barracks', 'fortress'], Butcher: ['market', 'general_store'],
     Blacksmith: smithy, Merchant: dealers, Moneylender: ['market', 'trading_post'], 'Spice trader': dealers, Clerk: ['trading_post', 'harbour', 'magic_academy', 'temple'], 'Dwarven miner': ['mine'], 'Dwarven brewer': ['tavern', 'inn'], 'Dwarven smith': smithy, 'Elven minstrel': ['tavern', 'inn'], 'Town guard': watch, Healer: ['temple', 'shrine'], Bard: ['tavern', 'inn'], Juggler: ['market'],
+    Scribe: ['magic_academy', 'temple', 'trading_post'], Copyist: ['magic_academy', 'temple'], Guide: ['inn', 'trading_post'], 'Mountain guide': ['inn', 'trading_post'], Sailor: ['harbour', 'long_pier', 'dock'], Deckhand: ['harbour', 'long_pier', 'dock'], Cleric: ['temple', 'shrine'], Acolyte: ['temple', 'shrine'], Soldier: watch, Veteran: ['training_ground'].concat(watch), Scout: watch, 'Apprentice mage': ['magic_academy', 'wizard_tower'],
   };
   const ROVING = ['Pilgrim', 'Travelling tinker', 'Wandering scholar', 'Fortune teller', 'Court jester', 'Elven envoy', 'Northlander skald', 'Curious child', 'Errand runner', 'Innkeeper', 'Barkeep']; // not someone who settles down here, or a job that is taken
   const YOUNG = ['Curious child', 'Errand runner'];
@@ -69,7 +72,7 @@
     const p = { name, type, role, home, work, at: at || home, age }; if (like && like.species && peopleOf(like) === people) { p.species = like.species; p.subrace = like.subrace; } else C.setPeople(p, people, r); return add(folk, p);
   };
   let owners = []; // names of building owners in the town that is being settled
-  const newName = (folk, r, people, form, family) => { const used = new Set(all(folk).map((p) => p.name).concat(owners)), near = new Set([...used].filter((n) => surname(n) === family).map((n) => n.split(' ')[0])); let name = ''; for (let i = 0; i < 12; i++) { const [first, last] = C.name(r, people, form).split(' '); name = first + ' ' + (family || last); if (!used.has(name) && !near.has(first)) break; } return name; };
+  const newName = (folk, r, people, form, family) => { const used = new Set(all(folk).map((p) => p.name).concat(owners)), near = new Set([...used].filter((n) => surname(n) === family).map((n) => n.split(' ')[0])); let name = ''; for (let i = 0; i < 12; i++) { const [first, last] = C.name(r, people, form, family).split(' '); name = first + ' ' + (family || last); if (!used.has(name) && !near.has(first)) break; } return name; };
   // a trade that suits the person and can be worked in this town. null when the rules leave nobody
   const trade4 = (x, b, people, form, r, taken) => {
     let best = null; for (let i = 0; i < 12; i++) {
@@ -136,9 +139,9 @@
     }
     // an apprentice for the smith, a servant for the big houses
     for (const b of lived) {
-      const role = HELPER[b.type]; if (!role) continue; if (b.interior) { const o = tokens(b).find((q) => q.o.role === role && !q.o.person); if (o) adopt(folk, o.o, b).work = b.id; continue; }
-      const r = rngOf(b, 'a'), closed = (p) => { const q = list.find((c) => c.id === p.at); return q && !q.interior; }; let p = role === 'Servant' ? null : all(folk).filter((q) => q.grown && q.at === q.home && closed(q) && LR.tie(peopleOf(q), C.ofName(b.owner).people, s) !== 'feud').sort((a, c) => (a.work === b.id ? 0 : 1) - (c.work === b.id ? 0 : 1))[0];
-      if (p) { p.role = role; p.type = 'meeple'; p.work = p.at = b.id; } else { const people = LR.pickPeople(r, s, [C.ofName(b.owner).people]), f = r.int(0, 1); p = person(folk, r, { name: newName(folk, r, people, f), type: 'meeple', role, people, home: b.id, work: b.id }); }
+      if (!HELPER[b.type]) continue; const [icon, role, many] = HELPER[b.type]; if (!DRESSED.includes(role) && !R.allowed(null, icon, role, b)) continue; if (b.interior) { const o = tokens(b).find((q) => q.o.role === role && !q.o.person); if (o) adopt(folk, o.o, b).work = b.id; continue; }
+      const r = rngOf(b, 'a'), closed = (p) => { const q = list.find((c) => c.id === p.at); return q && !q.interior; }; for (let i = 0; i < many; i++) { let p = role === 'Servant' ? null : all(folk).filter((q) => q.grown && q.at === q.home && closed(q) && LR.tie(peopleOf(q), C.ofName(b.owner).people, s) !== 'feud').sort((a, c) => (a.work === b.id ? 0 : 1) - (c.work === b.id ? 0 : 1))[0];
+      if (p) { p.role = role; p.type = icon; delete p.grown; p.work = p.at = b.id; } else { const people = LR.pickPeople(r, s, [C.ofName(b.owner).people]), f = r.int(0, 1); p = person(folk, r, { name: newName(folk, r, people, f), type: icon, role, people, home: b.id, work: b.id }); } }
     }
     // a few are out: a drink at the tavern, an errand, a prayer
     for (const b of lived) {
@@ -175,7 +178,7 @@
     const at = townOf(b); let folk; if (at) { F.settle(at.t, at.s); folk = at.t.folk; if (!folk.done[b.id]) { const real = at.t.objects.find((q) => q.id === b.id), was = real.owner; real.owner = owner; F.settle(at.t, at.s); real.owner = was; folk = at.t.folk; } }
     else { folk = fresh.get(b.id); if (!folk) { const t = { objects: [Object.assign({}, b, { owner })] }; F.settle(t, s); folk = t.folk; } }
     const place = R.placeOf(b.type), ls = all(folk).filter((p) => p.at === b.id); const ok = (p) => p.runs || p.work === b.id || p.home === b.id || R.allowed(place, p.type, p.role, b);
-    return { here: ls.filter(ok), staff: (role) => ls.find((p) => p.role === role && p.work === b.id), out: ls.filter((p) => ok(p) && p.home !== b.id && !p.runs && p.role !== HELPER[b.type]), family: ls.filter((p) => p.home === b.id && !(p.work === b.id && (p.role === 'Servant' || (p.runs && b.type !== 'windmill')))), sleep: all(folk).filter((p) => p.home === b.id).length };
+    return { here: ls.filter(ok), crew: ls.filter((p) => !p.runs && p.work === b.id && HELPER[b.type] && p.role === HELPER[b.type][1] && !DRESSED.includes(p.role)), staff: (role) => ls.find((p) => p.role === role && p.work === b.id), out: ls.filter((p) => ok(p) && p.home !== b.id && !p.runs && !(HELPER[b.type] && p.role === HELPER[b.type][1])), family: ls.filter((p) => p.home === b.id && !(p.work === b.id && (p.role === 'Servant' || (p.runs && b.type !== 'windmill')))), sleep: all(folk).filter((p) => p.home === b.id).length };
   };
   F.dress = (o, p) => { Object.assign(o, { name: p.name, type: p.type, species: p.species, subrace: p.subrace, color: N.color(p.type), person: p.id }); return o; };
 

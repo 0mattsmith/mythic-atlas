@@ -1,0 +1,63 @@
+/* Exploring interiors: the full-screen view. Every rule is under .rm so nothing else in the app changes. */
+.rm { --rink: #f3e3c0; --rdim: #c3ab82; --rpanel: #1b120cf0; --redge: #6d4d2a; --rgold: #e9b45a; position: fixed; inset: 0; z-index: 400; display: none; overflow: hidden; background: #050406; color: var(--rink); font: 17px/1.45 var(--serif), Georgia, serif; color-scheme: dark; }
+.rm.open { display: block; }
+.rm [hidden] { display: none !important; }
+.rm-view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+.rm-view.px { image-rendering: pixelated; }
+.rm.scenes .rm-view { filter: contrast(1.1) saturate(.78) brightness(1.02); }
+.rm.scenes.cave .rm-view { filter: contrast(1.14) saturate(.7); }
+.rm-veil { position: absolute; inset: 0; pointer-events: none; }
+.rm-vig { background: radial-gradient(ellipse at 50% 48%, transparent 58%, #050406b0 100%); }
+.rm.scenes .rm-vig { background: radial-gradient(ellipse at 50% 46%, transparent 42%, #05040690 84%, #050406e0 112%); }
+.rm-grain { opacity: 0; inset: -60px; background-size: 180px; }
+.rm.scenes .rm-grain { opacity: .09; mix-blend-mode: overlay; animation: rm-g .7s steps(5) infinite; }
+@keyframes rm-g { 20% { transform: translate(-22px, 14px); } 40% { transform: translate(18px, -25px); } 60% { transform: translate(-9px, 30px); } 80% { transform: translate(27px, 8px); } }
+.rm-fade { background: #050406; opacity: 0; transition: opacity .3s; }
+.rm-fade.on { opacity: 1; }
+.rm button { font: inherit; color: var(--rink); background: none; border: 0; cursor: pointer; min-height: 44px; padding: 0 14px; }
+.rm :is(button, select):focus-visible { outline: 2px solid var(--rgold); outline-offset: -3px; }
+.rm-bar { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; pointer-events: none; }
+.rm-set { display: flex; pointer-events: auto; background: var(--rpanel); border: 1px solid var(--redge); border-radius: 6px; overflow: hidden; }
+.rm-set button, .rm-set label, .rm-set select { font-family: var(--hand), serif; font-size: 16px; color: var(--rdim); }
+.rm-set button + button { border-left: 1px solid #4a331c; }
+.rm-set button:hover { color: var(--rink); }
+.rm-set [aria-pressed=true] { background: #5b2a1c; color: #fff0d0; }
+.rm-set label { display: flex; align-items: center; gap: 8px; padding-left: 14px; }
+.rm-set select { min-height: 44px; max-width: 190px; padding: 0 10px; border: 0; background: #2a1c12; color: var(--rink); }
+.rm.scenes .rm-pixel { display: none; }
+.rm-where { position: absolute; left: 24px; bottom: 22px; max-width: min(430px, 70vw); pointer-events: none; opacity: 0; text-shadow: 0 1px 6px #000, 0 0 2px #000; }
+.rm-where.on { animation: rm-w 7s forwards; }
+@keyframes rm-w { 0% { opacity: 0; transform: translateY(6px); } 8%, 78% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.rm-where b { display: block; font: 30px/1.1 var(--hand), serif; color: #ffe9bd; }
+.rm-where i { color: #e2cfa6; }
+.rm-tag { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; background: var(--rpanel); border: 1px solid var(--redge); border-radius: 4px; padding: 3px 10px; font-size: 16px; }
+.rm kbd { font: 700 13px/1 ui-monospace, monospace; background: var(--rgold); color: #23150a; border-radius: 3px; padding: 3px 6px; margin-right: 8px; }
+.rm-say { position: absolute; left: 50%; bottom: 26px; width: min(620px, calc(100vw - 24px)); max-height: 60vh; overflow: auto; box-sizing: border-box; transform: translate(-50%, 16px); opacity: 0; visibility: hidden; transition: .25s; background: var(--rpanel); border: 1px solid var(--redge); border-radius: 8px; padding: 16px 20px 12px; cursor: pointer; box-shadow: 0 12px 40px #000a; }
+.rm-say.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.rm-say h2 { display: inline; font: 22px/1.1 var(--hand), serif; margin: 0 10px 0 0; color: #ffe1a4; }
+.rm-sub { color: var(--rdim); }
+.rm-say p { margin: 8px 0 0; font-size: 19px; white-space: pre-line; }
+.rm-acts { display: flex; justify-content: flex-end; margin: 0 -12px 0 0; }
+.rm-acts button { color: var(--rgold); min-height: 40px; }
+.rm-turn { display: none; position: absolute; top: 50%; width: 64px; height: 120px; margin-top: -60px; padding: 0 !important; opacity: .55; }
+.rm-turn:hover { opacity: 1; }
+.rm-turn svg { width: 34px; height: 60px; stroke: var(--rink); fill: none; stroke-width: 3; filter: drop-shadow(0 1px 4px #000); }
+.rm-left { left: 6px; } .rm-right { right: 6px; }
+.rm.turns:not(.near) .rm-turn { display: block; }
+.rm-back { display: none; position: absolute; top: 72px; left: 50%; transform: translateX(-50%); background: var(--rpanel) !important; border: 1px solid var(--redge) !important; border-radius: 6px; }
+.rm.near .rm-back { display: block; }
+.rm:has(.rm-say.on) :is(.rm-where, .rm-hint) { visibility: hidden; }
+.rm-hint { position: absolute; right: 24px; bottom: 22px; max-width: 270px; margin: 0; text-align: right; color: var(--rdim); font-size: 15px; text-shadow: 0 1px 4px #000; pointer-events: none; }
+.rm-load { position: absolute; inset: 0; background: #120b07; display: grid; place-content: center; text-align: center; gap: 12px; font: 22px var(--hand), serif; }
+.rm-load div { width: 260px; height: 6px; background: #38241a; border-radius: 3px; overflow: hidden; }
+.rm-load i { display: block; height: 100%; width: 3%; background: var(--rgold); transition: width .3s; }
+.rm-load p { margin: 0; }
+@media (max-width: 760px) { .rm-hint { display: none; } .rm-set button { padding: 0 10px; font-size: 15px; } .rm-where { left: 14px; bottom: 14px; } .rm-where b { font-size: 24px; } .rm-bar { top: 8px; gap: 6px; } .rm-back { top: 156px; } }
+@media (prefers-reduced-motion: reduce) { .rm.scenes .rm-grain { animation: none; } .rm-where.on { animation: none; opacity: 1; } }
+/* the markers over the ways out in click-through scenes */
+.rm-ways { position: absolute; inset: 0; pointer-events: none; }
+.rm-ways button { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; padding: 0; pointer-events: auto; opacity: .5; }
+.rm-ways button::before { content: ''; position: absolute; left: 16px; top: 16px; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid var(--rgold); background: #1b120c99; transform: rotate(45deg); box-shadow: 0 0 8px #000; }
+.rm-ways button:is(:hover, :focus-visible) { opacity: 1; }
+.rm-ways button:hover::before { background: var(--rgold); }
+.rm.near .rm-ways { display: none; }

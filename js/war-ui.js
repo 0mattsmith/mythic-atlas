@@ -91,16 +91,16 @@
       const c = h('input', { type: 'color', value: e.r.color, title: 'Realm colour', 'aria-label': 'Realm colour' }); c.addEventListener('change', () => edit(() => { e.r.color = c.value; e.armies.forEach((m) => { m.color = c.value; }); }));
       const ai = h('input', { type: 'checkbox', checked: !!e.r.ai }); ai.addEventListener('change', () => edit(() => { e.r.ai = ai.checked; }));
       const box = h('div', { class: 'wp-realm', style: { borderLeftColor: e.r.color } }, h('div', { class: 'wp-row' }, c, h('b', { class: 'wp-name' }, e.r.name)), h('div', { class: 'wp-sub' }, `${e.towns.length} settlement${e.towns.length === 1 ? '' : 's'} · ${e.armies.length} ${e.armies.length === 1 ? 'army' : 'armies'} · ${n0(e.armies.reduce((a, m) => a + W.total(m), 0))} troops`),
-        h('label', { class: 'fld chk', title: 'Its armies pick their own targets, defend its towns and new ones are raised' }, ai, h('span', {}, 'Runs itself')));
+        h('label', { class: 'fld chk', title: 'Its armies pick their own targets, defend its towns and new ones are raised' }, ai, h('span', {}, 'Runs itself')), h('button', { type: 'button', class: 'btn', title: 'Show, hide, resize or restyle its territory', onclick: () => MA.Leaders.openRealm(e.r.name) }, 'Land & borders…'));
       const others = all.filter((o) => o !== e); if (others.length) { const rel = h('div', { class: 'wp-rel' }); for (const o of others) { const s = h('select', { 'aria-label': e.r.name + ' and ' + o.r.name }, [['war', 'At war with'], ['peace', 'At peace with'], ['ally', 'Allied with']].map(([k, t]) => h('option', { value: k, selected: W.relation(w, e.key, o.key) === k }, t))); s.className = W.relation(w, e.key, o.key); s.addEventListener('change', () => edit(() => W.setRelation(w, e.key, o.key, s.value))); const ban = h('input', { type: 'checkbox', checked: W.outlawed(w, e.key, o.key) }); ban.addEventListener('change', () => edit(() => W.setOutlaw(w, e.key, o.key, ban.checked)));
         rel.appendChild(h('div', { class: 'wp-row' }, s, h('span', {}, o.r.name), h('label', { class: 'wp-ban', title: `${e.r.name} banishes ${o.r.name} from its land. It shows dark red on the Threat Map, and its armies are hunted there.` }, ban, 'Banished'))); } box.appendChild(rel); }
       body.appendChild(box);
     }
     body.appendChild(stageButton(w));
-    const show = h('input', { type: 'checkbox', checked: !st.hideLand }); show.addEventListener('change', () => edit(() => { if (show.checked) delete st.hideLand; else st.hideLand = true; }));
+    const show = h('input', { type: 'checkbox', checked: !!st.showLand }); show.addEventListener('change', () => { edit(() => MA.Leaders.Land.showAll(w, show.checked)); app().requestRender(); });
     const when = h('select', { 'aria-label': 'When a battle starts' }, [['slow', 'Slow down to watch'], ['pause', 'Pause'], ['on', 'Carry on at full speed']].map(([k, t]) => h('option', { value: k, selected: pref('warBattles', 'slow') === k }, t))); when.addEventListener('change', () => setPref('warBattles', when.value));
     const start = h('button', { type: 'button', class: 'btn', onclick: async () => { if (!(await MA.dom.confirm('Start again from day 1?', 'Clears the calendar, the war log, running battles and sieges. Armies, owners and garrisons stay as they are.', 'Start again'))) return; S.pause(); edit(() => { st.hours = 0; st.log = []; st.battles = []; st.sieges = []; for (const m of W.armies(w)) { if (m.status === 'battle' || m.status === 'besieging') m.status = 'camped'; delete m.safe; delete m.slip; } for (const s of w.settlements) delete s.sacked; W.forget(); }); S.bar(); } }, 'Back to day 1');
-    body.appendChild(h('div', { class: 'wp-stage' }, h('label', { class: 'fld chk' }, show, h('span', {}, 'Show each realm\'s land on the map')), h('label', { class: 'fld' }, h('span', {}, 'When a battle starts'), when), start));
+    body.appendChild(h('div', { class: 'wp-stage' }, h('label', { class: 'fld chk' }, show, h('span', {}, 'Show every realm\'s land on the map')), h('label', { class: 'fld' }, h('span', {}, 'When a battle starts'), when), start));
   };
 
   // ---------------------------------------------------------------- giving orders
@@ -172,21 +172,8 @@
     if (r) { const x = s.x + size * 0.42, y = s.y - size * 0.3, H = size * 0.62; ctx.save(); ctx.strokeStyle = '#2a1d10'; ctx.lineWidth = Math.max(1 / z, size * 0.045); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - H); ctx.stroke(); ctx.fillStyle = r.color; ctx.beginPath(); ctx.moveTo(x, y - H); ctx.lineTo(x + H * 0.75, y - H * 0.75); ctx.lineTo(x, y - H * 0.48); ctx.closePath(); ctx.fill(); ctx.lineWidth *= 0.7; ctx.stroke(); ctx.restore(); }
     if (s.sacked != null && w.war && w.war.hours - s.sacked < 24 * 20) MA.icon.draw(ctx, 'fire', s.x - size * 0.45, s.y - size * 0.45, size * 0.5, 'rgba(178,58,24,0.9)');
   });
-  // land held by each realm: every stretch of land goes to its nearest settlement, tinted in the realm's colour with a
-  // darker edge where two realms meet. Redrawn only when an owner, a town or the coastline changes.
-  let land = null;
-  S.territory = (ctx, w) => {
-    if (!w.war || w.war.hideLand || (S.danger && dangerArmy()) || !w.settlements.some((s) => s.owner)) return; const WW = w.W, H = w.H, N = WW * H;
-    const { key: split, towns, near } = W.holders(w); const ids = towns.map((s) => W.keyOf(s.owner)); const col = (k) => (w.war.realms[k] || {}).color || '#6b4a2a';
-    const key = split + ids.map((k) => k + (k ? col(k) : '')).join(';');
-    if (!land || land.key !== key) {
-      const own = new Int16Array(N).fill(-1); const names = [...new Set(ids.filter(Boolean))]; const idx = ids.map((k) => names.indexOf(k)); for (let i = 0; i < N; i++) if (near[i] >= 0) own[i] = idx[near[i]];
-      const c = document.createElement('canvas'); c.width = WW; c.height = H; const x2 = c.getContext('2d'); const img = x2.createImageData(WW, H); const rgb = names.map((k) => U.hexToRgb(col(k))); const isLand = (i) => w.elev[i] > 0 && w.terrain[i] !== MA.T.lake;
-      for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < WW; x++, i++) { const o = own[i]; if (o < 0) continue; let edge = false; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= WW || Y >= H) continue; const j = Y * WW + X; if (own[j] !== o && isLand(j)) edge = true; } const q = i * 4; img.data[q] = rgb[o][0]; img.data[q + 1] = rgb[o][1]; img.data[q + 2] = rgb[o][2]; img.data[q + 3] = edge ? 190 : 58; }
-      x2.putImageData(img, 0, 0); land = { key, c };
-    }
-    ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(land.c, 0, 0, WW, H); ctx.restore();
-  };
+  // the land of realms and leaders that is set to always show (leaders-land.js), hidden while the Threat Map colours the map
+  S.territory = (ctx, w, z, exporting) => { if (MA.Leaders && MA.Leaders.Land && !(S.danger && dangerArmy())) MA.Leaders.Land.draw(ctx, w, z, exporting); };
   // ---------------------------------------------------------------- Threat Map: a danger overlay for the selected army
   const SHADES = [[58, 150, 62], [240, 205, 40], [238, 130, 30], [208, 40, 32], [92, 8, 20]];
   let risk = null;
@@ -264,6 +251,7 @@
     const box = h('div', { class: 'war-town' }, h('div', { class: 'form-h' }, 'Allegiance & defence')); const g = (w.war && w.war.sieges.find((q) => q.town === o.id)); if (g) box.appendChild(h('p', { class: 'wo-now' }, 'Under siege by ' + W.sideName(w, g.key)));
     const own = h('input', { type: 'text', value: o.owner || '', placeholder: 'Independent', list: 'war-realms' }); own.addEventListener('change', () => { E.checkpoint(); const v = own.value.trim(); if (v) { o.owner = v; W.realm(w, v); } else delete o.owner; app().changed(); UI.refreshPanel(); S.refresh(true); });
     box.appendChild(h('label', { class: 'fld' }, h('span', {}, 'Belongs to'), own)); box.appendChild(h('datalist', { id: 'war-realms' }, names.map((n) => h('option', { value: n }))));
+    if (o.owner) box.appendChild(UI.buttons([{ label: 'Land & borders of this realm…', icon: 'flying-flag', action: () => MA.Leaders.openRealm(o.owner) }]));
     box.appendChild(UI.form(o, [{ k: 'garrison', label: 'Garrison (soldiers)', type: 'number', min: 0, max: 1000000, get: (x) => W.garrisonOf(x), set: (x, v) => { x.garrison = Math.max(0, Math.round(v) || 0); } }]));
     box.appendChild(h('p', { class: 'hint' }, (['No walls: an army can storm it at once.', 'Light walls or a palisade.', 'City walls.', 'Strong walls.', 'Mighty walls: bring siege engines, or starve it out.'][T.walls]) + ' A settlement with no realm stays out of wars until someone attacks it.'));
     const heads = el.querySelectorAll('.form'); if (heads.length) heads[0].after(box); else el.appendChild(box); return el;

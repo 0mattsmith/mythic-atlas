@@ -4,7 +4,7 @@
    world.leaders[]  { id, rank, form, name, title, type (portrait), species, subrace, skin, color, description, notes, hidden,
                       realm (text, the same text as a settlement's owner or an army's faction),
                       seat (settlement id), home (building id in that settlement), army (army marker id), heir (leader id), fate,
-                      spouse (leader id, set on both), parents [leader ids, up to two] }
+                      land (leaders-land.js), spouse (leader id, set on both), parents [leader ids, up to two] }
    settlement.capital = the realm it is the capital of. It only counts while that realm still holds the settlement.
    A leader is the one true record. The character standing in a building (npc token with leaderId) and the commander
    entry on an army (commanders[].leaderId) are copies that L.sync keeps up to date.
@@ -167,6 +167,7 @@
   L.succeed = (w, l) => {
     const h = L.get(w, l.heir); if (!h || L.gone(h)) return null; const home = l.home, old = L.fullName(l);
     L.setRank(h, l.rank); h.title = l.title; h.realm = l.realm; h.heir = (L.nextInLine(w, h, l) || {}).id || ''; if (!l.fate) l.fate = 'Abdicated in favour of ' + h.name; l.heir = '';
+    if (l.land) { h.land = l.land; delete l.land; }
     if (l.seat) { L.setSeat(w, h, l.seat); if (home) { L.setHome(w, l, ''); L.setHome(w, h, home); } }
     if (w.war && MA.War) MA.War.log(w, 'queen-crown', `${L.fullName(h)} succeeds ${old}.`, settlement(w, h) || undefined, h.hidden || l.hidden ? { hid: 1 } : {});
     return h;
@@ -252,6 +253,7 @@
       if (l.seat && !settlement(w, l)) { l.seat = ''; delete l.home; }
       if (l.army) { const m = armyOf(w, l); const c = m && (m.commanders || []).find((x) => x.leaderId === l.id); if (c) copyToCommander(w, l, c); else l.army = ''; }
       if (l.home) { const b = L.building(w, l); if (!b) delete l.home; else if (away(l)) { dropTokens(w, l); delete l.home; } else { let n = 0; eachToken({ objects: [b] }, (o) => { if (o.leaderId !== l.id) return; if (n++) delete o.leaderId; else copyToToken(w, l, o); }); if (!n) l.home = ''; } }
+      if (l.land) for (const k of ['add', 'out']) if ((l.land[k] || []).length) l.land[k] = l.land[k].filter((id) => w.settlements.some((s) => s.id === id));
       if (l.heir && !L.get(w, l.heir)) l.heir = '';
       if (l.spouse && (L.get(w, l.spouse) || {}).spouse !== l.id) l.spouse = ''; if (l.parents) l.parents = l.parents.filter((id) => L.get(w, id));
     }

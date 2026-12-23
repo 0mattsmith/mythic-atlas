@@ -115,10 +115,11 @@
   if (UI && UI.propsPanel) {
     const orig = UI.propsPanel;
     // the open water boats cross from here without calling anywhere on the way, nearest first
-    let allSea = false; const seaRows = (ed, s) => {
+    let allSea = false, tollFor = ''; const seaRows = (ed, s) => {
       const Sea = MA.SeaRoutes; if (!Sea) return []; const R = Sea.from(ed.world, s).filter((r) => !r.j.via.length && (!r.to.hidden || MA.app.dmMode)).sort((a, b) => a.j.days - b.j.days);
       const show = (r) => { const P = r.legs.flatMap((e) => e.pts), xs = P.map((p) => p[0]), ys = P.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), v = ed.view; MA.app.animateCam(v, { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: MA.util.clamp(Math.min(v.vw * 0.7 / Math.max(1, x1 - x0), v.vh * 0.7 / Math.max(1, y1 - y0)), v.minZ, Math.max(v.minZ, 14)) }, 450); };
-      const rows = R.slice(0, allSea ? R.length : 6).map((r) => h('div', { class: 'tr-row' }, h('span', { html: MA.icon.svg('sailboat') }), h('span', {}, `Sea route to ${r.to.name}`), h('span', { class: 'tr-ends' }, MA.Links.dayText(r.j.days)), h('button', { class: 'btn mini', title: 'Show it on the map', onclick: () => show(r) }, 'Show')));
+      const rows = R.slice(0, allSea ? R.length : 6).flatMap((r) => { const key = s.id + '>' + r.to.id, on = tollFor === key, gp = MA.Links.seaTolls(ed.world, s.id, r.to.id).reduce((a, q) => a + q[1], 0); const row = h('div', { class: 'tr-row' }, h('span', { html: MA.icon.svg('sailboat') }), h('span', {}, `Sea route to ${r.to.name}`), h('span', { class: 'tr-ends' }, MA.Links.dayText(r.j.days) + (gp ? `, ${gp} gp` : '')), h('button', { class: 'btn mini', title: 'Set what boats pay at each end', 'aria-expanded': String(on), onclick: () => { tollFor = on ? '' : key; UI.refreshPanel(); } }, 'Tolls'), h('button', { class: 'btn mini', title: 'Show it on the map', onclick: () => show(r) }, 'Show'));
+        return on ? [row, MA.Links.seaTollForm(s, r.to)] : [row]; });
       if (R.length > 6) rows.push(UI.buttons([{ label: allSea ? 'Show fewer sea routes' : `Show all ${R.length} sea routes`, action: () => { allSea = !allSea; UI.refreshPanel(); } }])); return rows; };
     UI.propsPanel = (ed) => {
       const el = orig(ed);

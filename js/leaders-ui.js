@@ -20,12 +20,17 @@
   const best = (ls, ok) => ls.find((l) => L.visible(l) && !L.gone(l) && ok(L.rank(l)));
 
   // ---------------------------------------------------------------- the leader panel
-  let shown = null; // { id, ed }: a leader opened from a list, shown in the sidebar instead of the selection
-  L.open = (l) => { shown = { id: l.id, ed: app().ed }; UI.setTab('props'); $('#panel').scrollTop = 0; };
-  L.close = () => { shown = null; UI.refreshPanel(); };
+  let shown = null; // { id or realm, ed, back }: a leader or realm opened from a list, shown in the sidebar instead of the selection
+  L.shownRealm = (ed) => { const w = world(); return (shown && shown.realm && shown.ed === ed && w && w.war && w.war.realms[shown.realm] && shown.realm) || ''; };
+  L.openRealm = (name) => { const k = String(name || '').trim().toLowerCase(); if (!k || !MA.War) return; MA.War.realm(world(), name); shown = { realm: k, ed: app().ed, back: shown && shown.back }; L.hold(); UI.setTab('props'); $('#panel').scrollTop = 0; app().requestRender(); };
+  L.shown = (ed) => (shown && shown.id && shown.ed === ed && L.get(world(), shown.id)) || null;
+  // while a boundary shows, the settlement underneath is let go so their handles don't overlap. Back picks it up again.
+  L.hold = () => { const e = app().ed; if (e.kind !== 'world' || !e.sel || !L.hasLand || !L.hasLand(e)) return; shown.back = e.sel; e.sel = null; app().requestRender(); };
+  L.open = (l) => { shown = { id: l.id, ed: app().ed, back: shown && shown.back }; L.hold(); UI.setTab('props'); $('#panel').scrollTop = 0; };
+  L.close = (drop) => { const s = shown; shown = null; if (s && s.back && !drop && s.ed === app().ed && !s.ed.sel) { s.ed.sel = s.back; if (!s.ed.getSel()) s.ed.sel = null; } UI.refreshPanel(); app().requestRender(); };
   const current = (ed) => {
     const w = world(); if (!w || ed.kind === 'cave') return null;
-    if (shown && shown.ed === ed) { const l = L.get(w, shown.id); if (l) return l; } shown = null;
+    if (L.shownRealm(ed)) return null; if (shown && shown.ed === ed) { const l = L.get(w, shown.id); if (l) return l; } shown = null;
     const o = ed.kind === 'interior' && ed.sel && ed.sel.type === 'obj' && ed.getSel(); return o && o.leaderId ? L.get(w, o.leaderId) : null;
   };
   const picker = (label, opts, value, onPick) => { const s = h('select', {}, opts.map(([k, t]) => h('option', { value: k, selected: String(k) === String(value) }, t))); s.addEventListener('change', () => onPick(s.value)); return h('label', { class: 'fld' }, h('span', {}, label), s); };
@@ -44,7 +49,7 @@
   const FATES = ['Slain', 'Captured', 'Missing', 'In exile', 'Abdicated'];
   const panel = (ed, l) => {
     const w = world(), rank = L.rank(l), el = h('div', { class: 'ld-panel' }), seat = L.settlement(w, l), army = L.armyOf(w, l), liege = L.liegeOf(w, l); const heir = L.get(w, l.heir);
-    if (shown) el.appendChild(h('button', { type: 'button', class: 'ld-back', onclick: L.close }, '◂ Back'));
+    if (shown) el.appendChild(h('button', { type: 'button', class: 'ld-back', onclick: () => L.close() }, '◂ Back'));
     el.appendChild(headOf(l, L.role(w, l)));
     el.appendChild(h('p', { class: 'ld-line' }, [liege ? 'Serves ' + L.fullName(liege) : L.rulerOf(w, l.realm) === l ? 'Rules ' + l.realm : '', 'Addressed as "' + rank.address + '"'].filter(Boolean).join(' · ')));
     if (l.fate) el.appendChild(h('p', { class: 'wo-now' }, l.fate));
@@ -55,7 +60,11 @@
     el.appendChild(UI.form(l, f)); el.appendChild(UI.buttons([{ label: 'New name & personality', icon: 'perspective-dice-six-faces-random', action: () => edit(() => L.reroll(w, l)) }]));
 
     el.appendChild(h('div', { class: 'form-h' }, 'Realm & place'));
-    const realm = h('input', { type: 'text', value: l.realm || '', placeholder: 'e.g. Kingdom of Valdren', list: 'ld-realms' }); realm.addEventListener('change', () => edit(() => { l.realm = realm.value.trim(); }));
+    const realm = h('input', { type: 'text', value: l.realm || '', placeholder: 'e.g. Kingdom of Valdren', list: 'ld-realms' }); realm.addEventListener('change', () => edit(() => {
+      // a ruler whose realm is only their own seat is naming it, so the settlement, court and land come along
+      const v = realm.value.trim(), k = (t) => String(t || '').trim().toLowerCase(), was = k(l.realm), mine = was && L.rulerOf(w, l.realm) === l && w.settlements.every((s) => k(s.owner) !== was || s === seat) && w.markers.every((m) => m.type !== 'army' || k(m.faction) !== was || m.id === l.army);
+      if (v && mine && !L.realmNames(w).some((n) => k(n) === k(v)) && MA.Booklet && MA.Booklet.setRealm) MA.Booklet.setRealm(w, l.realm, v); l.realm = v;
+    }));
     const place = h('div', { class: 'form' }, h('label', { class: 'fld' }, h('span', {}, 'Realm'), realm), h('datalist', { id: 'ld-realms' }, L.realmNames(w).map((n) => h('option', { value: n }))));
     place.appendChild(picker('Lives in', [['', 'Nowhere in particular']].concat(w.settlements.slice().sort((a, b) => a.name.localeCompare(b.name)).map((s) => [s.id, s.name])), l.seat, (v) => edit(() => L.setSeat(w, l, v))));
     const homes = L.homesIn(w, seat); if (homes.length) place.appendChild(picker('Home', [['', 'No home chosen']].concat(homes.map((b) => [b.id, b.name || MA.BUILDINGS[b.type].name])), l.home || '', (v) => edit(() => { L.setHome(w, l, v); if (v && !l.home) MA.dom.toast('Not while they are away: ' + l.fate + '.'); })));
@@ -67,6 +76,7 @@
     if (seat && l.realm && rank.rules && !same(seat.owner)) el.appendChild(UI.buttons([{ label: `Make ${seat.name} part of ${l.realm}`, icon: 'flying-flag', action: () => edit(() => { seat.owner = l.realm; if (MA.War) MA.War.realm(w, l.realm); }) }]));
     if (seat && l.realm && rank.rules && rank.of === 'realm' && capital !== seat) el.appendChild(UI.buttons([{ label: `Make ${seat.name} the capital`, icon: 'castle', action: () => edit(() => L.setCapital(w, seat, l.realm)) }]));
 
+    const land = L.landSection && L.landSection(ed, l); if (land) el.appendChild(land);
     el.appendChild(familySection(l));
 
     el.appendChild(h('div', { class: 'form-h' }, 'Succession & fate'));
@@ -85,7 +95,7 @@
 
   // ---------------------------------------------------------------- going to a leader
   const toWorld = async () => { const a = app(); if (a.mode === 'interior') await a.exitToTown(); if (a.mode !== 'world') await a.exitToWorld(); };
-  const showOnMap = async (l) => { const w = world(), a = app(); const m = L.armyOf(w, l), s = L.settlement(w, l); if (!m && !s) return; await toWorld(); a.worldEd.flyTo(m || s, m ? 'marker' : 'settlement'); L.open(l); };
+  const showOnMap = L.showOnMap = async (l) => { const w = world(), a = app(); const m = L.armyOf(w, l), s = L.settlement(w, l); if (!m && !s) return; await toWorld(); a.worldEd.flyTo(m || s, m ? 'marker' : 'settlement'); L.open(l); };
   const goHome = async (l) => {
     const w = world(), a = app(), s = L.settlement(w, l), b = L.building(w, l); if (!s || !b) return; if (a.mode === 'interior' && a.intEd.b.id !== b.id) await a.exitToTown(); if (a.mode !== 'interior') { if (a.mode !== 'town' || a.townEd.stl.id !== s.id) { await toWorld(); await a.enterTown(s); } await a.enterBuilding(b); }
     const t = L.token(w, l); if (!t || a.mode !== 'interior') return; a.intEd.setFloor(b.interior.floors.indexOf(t.fl)); a.intEd.select({ type: 'obj', id: t.o.id });
@@ -103,7 +113,7 @@
   const START = { village: 'elder', hamlet: 'elder', farming: 'elder', town: 'mayor', market_town: 'mayor', port: 'mayor', mining: 'mayor', elven: 'elf_ruler', dwarven: 'dwarf_ruler', castle: 'lord', frontier_fort: 'commander', pirate_cove: 'pirate_king', monastery: 'high_priest', wizard_enclave: 'archmage' };
   const add = (rank, opts) => { const w = world(); const l = edit(() => L.create(w, rank, opts)); L.open(l); return l; };
   const settlementSection = (s) => {
-    const w = world(), ls = L.seatedAt(w, s).filter(L.visible); const box = h('div', { class: 'ld-sec' }, h('div', { class: 'form-h' }, 'Rulers & leaders'), L.isCapital(s) ? h('p', { class: 'ld-line' }, 'Capital of ' + s.owner) : null);
+    const w = world(), ls = L.seatedAt(w, s).filter(L.visible); const box = h('div', { class: 'ld-sec' }, h('div', { class: 'form-h' }, 'Rulers & leaders'), L.isCapital(s) ? h('p', { class: 'ld-line' }, 'Capital of ' + s.owner) : null, L.landLine && L.landLine(w, s) ? h('p', { class: 'ld-line' }, L.landLine(w, s)) : null);
     for (const l of ls) box.appendChild(row(l, l.fate || L.role(w, l))); if (!ls.length) box.appendChild(h('p', { class: 'hint' }, 'Nobody rules here yet.'));
     box.appendChild(adder(ls.length ? 'guard_captain' : START[s.type] || 'king', (k) => add(k, { seat: s }))); box.appendChild(UI.buttons([{ label: 'Create a whole court…', icon: 'throne-king', action: () => courtDialog(s) }])); return box;
   };
@@ -134,7 +144,7 @@
 
   // ---------------------------------------------------------------- hooks: panels
   wrap(UI, 'propsPanel', function (base, ed) {
-    const l = ed && current(ed); if (l) return panel(ed, l); const el = base.call(this, ed); const w = world(); if (!w || !ed) return el;
+    const k = ed && L.shownRealm(ed); if (k) return L.realmPanel(ed, k); const l = ed && current(ed); if (l) return panel(ed, l); const el = base.call(this, ed); const w = world(); if (!w || !ed) return el;
     const o = ed.sel && ed.getSel(); let box = null;
     if (ed.kind === 'world' && o && ed.sel.type === 'settlement') box = settlementSection(o); else if (ed.kind === 'town' && !o) box = settlementSection(ed.stl); else if (ed.kind === 'town' && ed.sel.type === 'obj' && o.kind === 'building' && !(MA.NO_INTERIOR || []).includes(o.type)) box = buildingSection(ed.stl, o); else if (ed.kind === 'interior' && !o) box = buildingSection(ed.stl, ed.b);
     if (box) { const first = el.querySelector('.form'); if (first && ed.sel) first.before(box); else if (first) first.after(box); else el.appendChild(box); } return el;
@@ -180,6 +190,11 @@
   wrap(P.world, 'drawSettlement', function (base, ctx, s, ...rest) {
     base.call(this, ctx, s, ...rest); const w = this.world; if (!w.leaders) return; const l = best(L.seatedAt(w, s), (r) => r.mark === 'crown' || r.mark === 'dark'); if (!l) return;
     const z = rest[1], size = this.stlSize(s) / z; mark(ctx, markOf(l), s.x - size * 0.4, s.y - size * 0.48, Math.max(size * 0.46, 11 / z));
+  });
+  // a click on that crown opens the leader
+  wrap(P.world, 'pointerUp', function (base, e, wx, wy) {
+    const s = !this.moved && this.tool === 'select' && this.drag && this.drag.kind !== 'pan' && this.sel && this.sel.type === 'settlement' && this.getSel(); const r = base.call(this, e, wx, wy); if (!s || !this.world.leaders || e.shiftKey || (this.multiList && this.multiList())) return r;
+    const l = best(L.seatedAt(this.world, s), (q) => q.mark === 'crown' || q.mark === 'dark'); if (!l) return r; const z = this.view.cam.z, size = this.stlSize(s) / z; if (Math.hypot(wx - s.x + size * 0.4, wy - s.y + size * 0.48) < Math.max(size * 0.46, 11 / z) * 0.6) L.open(l); return r;
   });
   if (MA.WorldExtras) wrap(MA.WorldExtras, 'drawMarker', function (base, ctx, m, th, z, ed, exporting) {
     const r = base.call(this, ctx, m, th, z, ed, exporting); if (m.type !== 'army' || !ed.world.leaders || (MA.WarUI && MA.WarUI.running && !MA.WarUI.overlay && !exporting)) return r;

@@ -58,7 +58,7 @@
     if (!turned) { m.angle = c.angle; delete m.turned; } if (!long) m.length = L; if (!wide) m.width = B; m.fit = [turned ? 99 : c.angle, long ? -1 : L, wide ? -1 : B]; return m;
   };
   const untie = (m) => { delete m.on; delete m.over; delete m.fit; };
-  const plain = (m) => !m.notes && !m.lore && !m.secrets && !m.barred && !m.draw && /^(Bridge|Ford)$/.test(m.name || 'Bridge');
+  const plain = (m) => !m.notes && !m.lore && !m.secrets && !m.barred && !m.toll && !m.draw && /^(Bridge|Ford)$/.test(m.name || 'Bridge');
   const gone = new WeakSet(); // not drawn while something is being dragged and their road is off the water
   // every bridge and ford goes back on its crossing. live = in the middle of a drag, so nothing is taken away yet
   X.settle = (w, live, skip) => {

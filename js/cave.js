@@ -8,6 +8,22 @@
 
   // world-map markers that can be entered
   MA.CAVE_MARKERS = ['cave', 'dungeon', 'dragon'];
+  // caves and dungeons you place as settlements: opening one goes into Cave View (settlement.caveId -> world.caves)
+  // cave: which cave generator style it uses; caveDefaults: extra ticks in the setup dialog; base: what town-only code falls back to
+  Object.assign(MA.SETTLEMENTS, {
+    cave_village: { name: 'Cave Village', icon: 'mountain-cave', size: [500, 350], r: 0.9, base: 'village', cave: 'cave', caveDefaults: { camp: true, creatures: false, lake: true } },
+    goblin_warren: { name: 'Goblin Warren', icon: 'goblin-camp', size: [500, 350], r: 0.85, base: 'village', cave: 'cave', caveDefaults: { camp: true, creatures: true } },
+    dungeon_keep: { name: 'Dungeon', icon: 'dungeon-gate', size: [500, 350], r: 0.95, base: 'village', cave: 'dungeon' },
+    dragon_lair: { name: 'Dragon Lair', icon: 'dragon-head', size: [500, 350], r: 1.0, base: 'village', cave: 'dragon' },
+    mine: { name: 'Mine', icon: 'mining', size: [500, 350], r: 0.85, base: 'village', cave: 'mine', caveDefaults: { mine: true, formations: false, crystals: false, creatures: false, treasure: false, lake: false } },
+    underdark: { name: 'Underdark Outpost', icon: 'crystal-cluster', size: [500, 350], r: 1.0, base: 'village', cave: 'cave', caveDefaults: { crystals: true, lake: true, camp: true, chasm: true } },
+  });
+  // the cave style of a cave marker or a cave settlement
+  MA.caveKind = (m) => (!m ? 'cave' : MA.CAVE_MARKERS.includes(m.type) ? m.type : ((MA.SETTLEMENTS[m.type] || {}).cave || 'cave'));
+  MA.isCaveSettlement = (s) => !!(s && (MA.SETTLEMENTS[s.type] || {}).cave);
+  // mining towns and dwarven holds have a mine beside them: settlement.mine = { id, type: 'mine', name, notes, caveId }
+  MA.hasMine = (s) => !!(s && !MA.isCaveSettlement(s) && (s.type === 'mining' || (MA.SETTLEMENTS[s.type] || {}).base === 'mining' || s.mine));
+  MA.mineOf = (s) => { if (!s.mine) s.mine = { id: s.id + '_mine', type: 'mine', name: (s.name ? s.name + ' ' : 'The ') + 'Mine', notes: '' }; s.mine.x = s.x; s.mine.y = s.y; return s.mine; };
   MA.CAVE_SIZES = { tiny: { name: 'Tiny', k: 0.6 }, small: { name: 'Small', k: 0.8 }, medium: { name: 'Medium', k: 1 }, large: { name: 'Large', k: 1.35 }, huge: { name: 'Huge', k: 1.7 } };
   const BASE = [100, 70]; // cells for a medium cave (500 x 350 ft)
 
@@ -15,7 +31,7 @@
   MA.CAVE_FEATURES = {
     stalagmites: { name: 'Stalagmites', w: 6, h: 6, icon: 'falling-rocks', cat: 'Rock' }, rubble: { name: 'Rubble', w: 7, h: 5, icon: 'stone-pile', cat: 'Rock' }, boulder: { name: 'Boulder', w: 6, h: 6, icon: 'rock', cat: 'Rock' }, pillar: { name: 'Rock Pillar', w: 5, h: 5, icon: 'stone-tower', cat: 'Rock' },
     crystals: { name: 'Crystals', w: 5, h: 5, icon: 'crystal-cluster', cat: 'Nature' }, mushrooms: { name: 'Glowing Fungi', w: 5, h: 5, icon: 'mushrooms', cat: 'Nature' }, web: { name: 'Spider Web', w: 12, h: 12, icon: 'spider-web', cat: 'Nature' }, bones: { name: 'Bones', w: 5, h: 4, icon: 'skeleton', cat: 'Nature' }, nest: { name: 'Nest / Eggs', w: 9, h: 9, icon: 'dragon-spiral', cat: 'Nature' },
-    campfire: { name: 'Campfire', w: 4, h: 4, icon: 'campfire', cat: 'Camp' }, tent: { name: 'Tent', w: 10, h: 8, icon: 'camping-tent', cat: 'Camp' }, bedroll: { name: 'Bedroll', w: 3, h: 6, icon: 'bed', cat: 'Camp' }, crates: { name: 'Crates', w: 4, h: 4, icon: 'wooden-crate', cat: 'Camp' }, barrels: { name: 'Barrels', w: 4, h: 4, icon: 'barrel', cat: 'Camp' }, brazier: { name: 'Brazier / Torch', w: 3, h: 3, icon: 'torch', cat: 'Camp' }, mine_cart: { name: 'Mine Cart', w: 4, h: 6, icon: 'mine-wagon', cat: 'Camp' },
+    campfire: { name: 'Campfire', w: 4, h: 4, icon: 'campfire', cat: 'Camp' }, tent: { name: 'Tent', w: 10, h: 8, icon: 'camping-tent', cat: 'Camp' }, bedroll: { name: 'Bedroll', w: 3, h: 6, icon: 'bed', cat: 'Camp' }, timber: { name: 'Timber Supports', w: 12, h: 2, icon: 'wood-pile', cat: 'Mine' }, ore: { name: 'Ore Vein', w: 6, h: 4, icon: 'ore', cat: 'Mine' }, lantern: { name: 'Lantern', w: 2.5, h: 2.5, icon: 'lantern', cat: 'Mine' }, minehead: { name: 'Winch & Shaft', w: 10, h: 10, icon: 'mine-wagon', cat: 'Mine' }, crates: { name: 'Crates', w: 4, h: 4, icon: 'wooden-crate', cat: 'Camp' }, barrels: { name: 'Barrels', w: 4, h: 4, icon: 'barrel', cat: 'Camp' }, brazier: { name: 'Brazier / Torch', w: 3, h: 3, icon: 'torch', cat: 'Camp' }, mine_cart: { name: 'Mine Cart', w: 4, h: 6, icon: 'mine-wagon', cat: 'Camp' },
     chest: { name: 'Treasure Chest', w: 3.5, h: 2.5, icon: 'open-treasure-chest', cat: 'Dungeon' }, hoard: { name: 'Gold Hoard', w: 12, h: 9, icon: 'coins-pile', cat: 'Dungeon' }, altar: { name: 'Altar', w: 7, h: 3.5, icon: 'sword-altar', cat: 'Dungeon' }, statue: { name: 'Statue', w: 4, h: 4, icon: 'obelisk', cat: 'Dungeon' }, sarcophagus: { name: 'Sarcophagus', w: 4, h: 8, icon: 'tombstone', cat: 'Dungeon' }, totem: { name: 'Totem', w: 3, h: 3, icon: 'totem', cat: 'Dungeon' }, portal: { name: 'Portal', w: 7, h: 7, icon: 'magic-portal', cat: 'Dungeon' },
     stairs_up: { name: 'Stairs Up', w: 5, h: 10, icon: 'stairs', cat: 'Passages' }, stairs_down: { name: 'Stairs Down', w: 5, h: 10, icon: 'stairs', cat: 'Passages' }, ladder: { name: 'Ladder / Rope', w: 2.5, h: 8, icon: 'stone-path', cat: 'Passages' }, door: { name: 'Door', w: 5, h: 1.5, icon: 'wooden-door', cat: 'Passages' }, bridge: { name: 'Plank Bridge', w: 6, h: 20, icon: 'arch-bridge', cat: 'Passages' },
   };
@@ -68,7 +84,33 @@
       const tunnel = (a, b, wdt) => { let x = a[0], y = a[1]; const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])); let wob = 0; for (let s = 0; s < steps * 4 && Math.hypot(b[0] - x, b[1] - y) > 0.8; s++) { wob = U.clamp(wob + (r() - 0.5) * 0.5, -0.9, 0.9); const ang = Math.atan2(b[1] - y, b[0] - x) + wob; x += Math.cos(ang) * 0.7; y += Math.sin(ang) * 0.7; blob(x, y, wdt, FLOOR, 0.15); } blob(b[0], b[1], wdt, FLOOR, 0.15); };
       const chambers = [];
       const anyExtra = ['lake', 'lava', 'chasm', 'formations', 'crystals', 'creatures', 'treasure', 'camp'].some((f) => opts[f]);
-      if (opts.fill) {
+      const mine = MA.caveKind(marker) === 'mine'; const plan = { tracks: [], posts: [], stopes: [], shaft: null };
+      if (opts.fill && mine) {
+        const cut = (x0, y0, x1, y1) => { for (let y = Math.round(Math.min(y0, y1)); y <= Math.round(Math.max(y0, y1)); y++) for (let x = Math.round(Math.min(x0, x1)); x <= Math.round(Math.max(x0, x1)); x++) if (inb(x, y)) g[I(x, y)] = FLOOR; };
+        const hew = (x0, y0, x1, y1) => { cut(x0, y0, x1, y1); for (let y = Math.round(Math.min(y0, y1)) - 1; y <= Math.round(Math.max(y0, y1)) + 1; y++) for (let x = Math.round(Math.min(x0, x1)) - 1; x <= Math.round(Math.max(x0, x1)) + 1; x++) if (inb(x, y) && r() < 0.12) g[I(x, y)] = FLOOR; };
+        const ft = (x, y) => [(x + 0.5) * CS, (y + 0.5) * CS];
+        // the main adit runs in from the west edge, stepping up or down once or twice
+        let x = 2, y = Math.round(rows * r.range(0.4, 0.6)); const adit = [[x, y]]; const endX = Math.round(cols * 0.86);
+        while (x < endX) { const nx = Math.min(endX, x + Math.round(r.range(cols * 0.18, cols * 0.34))); hew(x, y - 1, nx, y + 1); x = nx; adit.push([x, y]);
+          if (x < endX && r() < 0.6) { const ny = U.clamp(y + Math.round(r.range(-rows * 0.12, rows * 0.12)), 6, rows - 7); hew(x - 1, Math.min(y, ny), x + 1, Math.max(y, ny)); y = ny; adit.push([x, y]); } }
+        plan.tracks.push(adit.map((p) => ft(p[0], p[1]))); cave.entrance = [2, adit[0][1]];
+        for (let i = 1; i < adit.length; i++) { const [ax, ay] = adit[i - 1], [bx, by] = adit[i]; const n = Math.floor(Math.hypot(bx - ax, by - ay) / 5); for (let s = 1; s <= n; s++) plan.posts.push({ at: ft(ax + (bx - ax) * s / (n + 1), ay + (by - ay) * s / (n + 1)), rot: ax === bx ? 0 : Math.PI / 2, w: 3.4 * CS }); }
+        // a timbered store room near the entrance
+        const hall = { x: Math.round(cols * 0.12), y: adit[0][1] + (r() < 0.5 ? -4 : 4), rad: 3 }; hew(hall.x - 3, hall.y - 2, hall.x + 3, hall.y + 2); hew(hall.x, Math.min(hall.y, adit[0][1]), hall.x, Math.max(hall.y, adit[0][1])); plan.hall = hall;
+        // side drifts at right angles, each ending in a stope where the ore is worked
+        const along = []; for (let i = 1; i < adit.length; i++) { const [ax, ay] = adit[i - 1], [bx, by] = adit[i]; if (ay !== by) continue; for (let t = ax + 8; t < bx - 3; t += Math.round(r.range(9, 15))) along.push([t, ay]); }
+        let up = r() < 0.5;
+        for (const [dx, dy] of along) { const len = Math.round(r.range(rows * 0.22, rows * 0.4)) * (up ? -1 : 1); const ey = U.clamp(dy + len, 5, rows - 6); hew(dx, Math.min(dy, ey), dx + 1, Math.max(dy, ey));
+          const st = { x: dx + 0.5 + r.range(-1.5, 1.5), y: ey, rad: r.range(2.8, 4.2) }; const sw = Math.round(st.rad * r.range(1, 1.5)), sh = Math.round(st.rad * 0.8);
+          hew(st.x - sw, st.y - sh, st.x + sw, st.y + sh); plan.stopes.push(st); chambers.push(st);
+          if (r() < 0.55) plan.tracks.push([ft(dx + 0.5, dy), ft(dx + 0.5, ey)]);
+          const n = Math.floor(Math.abs(ey - dy) / 5); for (let s = 1; s <= n; s++) plan.posts.push({ at: ft(dx + 0.5, dy + (ey - dy) * s / (n + 1)), rot: Math.PI / 2, w: 2.6 * CS });
+          // now and then a crosscut joins two stopes
+          if (plan.stopes.length > 2 && r() < 0.3) { const o = plan.stopes[plan.stopes.length - 3]; if (Math.sign(o.y - dy) === Math.sign(ey - dy)) hew(Math.min(o.x, st.x), st.y, Math.max(o.x, st.x), st.y + 1); }
+          up = r() < 0.75 ? !up : up; }
+        // the shaft at the far end goes down to the deeper levels
+        const last = adit[adit.length - 1]; const sh = { x: Math.min(cols - 5, last[0] + 2), y: last[1], rad: 3.5 }; hew(sh.x - 3, sh.y - 3, sh.x + 3, sh.y + 3); plan.shaft = sh; chambers.unshift(sh); chambers.push(hall);
+      } else if (opts.fill) {
         const n = Math.round(5 + k * k * 5 + r() * 3);
         for (let t = 0; t < n * 6 && chambers.length < n; t++) { const c = { x: r.range(cols * 0.1, cols * 0.9), y: r.range(rows * 0.12, rows * 0.88), rad: r.range(3.5, 7.5) * Math.sqrt(k) }; if (chambers.some((o) => Math.hypot(o.x - c.x, o.y - c.y) < (o.rad + c.rad) * 1.15)) continue; chambers.push(c); }
         chambers.forEach((c) => blob(c.x, c.y, c.rad, FLOOR));
@@ -97,13 +139,25 @@
       const feat = (type, at, rot) => { const d = MA.CAVE_FEATURES[type]; if (!at) return null; const o = { id: U.uid('ob'), kind: 'decor', type, x: at[0], y: at[1], w: d.w, h: d.h, rot: rot == null ? r() * Math.PI * 2 : rot, color: '', name: '', notes: '' }; cave.objects.push(o); return o; };
       const item = (name, icon, at, desc, hidden) => at && cave.objects.push({ id: U.uid('ob'), kind: 'item', type: icon, x: at[0], y: at[1], w: 3, h: 3, rot: 0, name, description: desc || '', value: '', notes: '', hidden: !!hidden, color: '#b8860b' });
       const npc = (icon, at, extra) => { if (!at) return null; const o = MA.NPCS.make(icon, at[0], at[1], r); Object.assign(o, extra || {}); cave.objects.push(o); return o; };
+      if (mine && opts.fill) { // tracks, timber frames, ore faces, carts, lanterns, the shaft and the people who work it
+        for (const t of plan.tracks) cave.lines.push({ id: U.uid('ln'), kind: 'mine_track', points: t, width: 3, closed: false, name: '' });
+        for (const p of plan.posts) { const o = feat('timber', p.at, p.rot); if (o) o.w = p.w; }
+        if (opts.mine) {
+          for (const st of plan.stopes) { for (let i = 0; i < 2 + Math.round(r() * 2); i++) { const o = feat('ore', spot(st, st.rad * 0.9, 5)); if (o) o.color = r.pick(['#b87333', '#c9a227', '#8c99a6', '#7d4e9e', '#a33']); } if (r() < 0.6) feat('mine_cart', spot(st, st.rad * 0.5, 5)); if (r() < 0.5) feat('rubble', spot(st, st.rad, 6)); }
+          for (const t of plan.tracks) { const a = t[0], b = t[t.length - 1]; if (r() < 0.7) feat('mine_cart', [a[0] + (b[0] - a[0]) * r.range(0.3, 0.7), a[1] + (b[1] - a[1]) * r.range(0.3, 0.7)], Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2); }
+          plan.posts.forEach((p, i) => { if (i % 3 === 1) feat('lantern', [p.at[0] + CS * 0.8, p.at[1] + CS * 0.8], 0); });
+          if (plan.shaft) { const o = feat('minehead', [(plan.shaft.x + 0.5) * CS, (plan.shaft.y + 0.5) * CS], 0); if (o) o.name = 'Main Shaft'; feat('stairs_down', spot(plan.shaft, plan.shaft.rad * 0.7, 6), 0); }
+          if (plan.hall) { for (let i = 0; i < 4; i++) feat(r() < 0.6 ? 'crates' : 'barrels', spot(plan.hall, 2.5, 4)); feat('lantern', spot(plan.hall, 1.5, 3), 0); }
+          const crew = Math.round(2 + plan.stopes.length * 0.6); for (let i = 0; i < crew; i++) { const st = i === 0 && plan.hall ? plan.hall : r.pick(plan.stopes.length ? plan.stopes : chambers); npc(r.pick(['dwarf-face', 'farmer', 'person']), spot(st, st.rad * 0.7, 4), { role: i === 0 ? 'Mine Foreman' : 'Miner' }); }
+        }
+      }
       if (cave.entrance) { const e = cave.entrance; cave.objects.push({ id: U.uid('ob'), kind: 'poi', type: 'poi', x: (e[0] + 0.5) * CS, y: (e[1] + 0.5) * CS, w: 8, h: 8, rot: 0, name: 'Cave Entrance', notes: 'The way in from ' + (marker.name || 'the surface') + '.', hidden: false, color: '' }); }
       if (chambers.length) {
         const nF = Math.round(chambers.length * 3);
         if (opts.formations) for (let i = 0; i < nF; i++) feat(r.pick(['stalagmites', 'stalagmites', 'rubble', 'boulder', 'pillar']), spot(null, 0, 6));
         if (opts.crystals) { for (let i = 0; i < Math.round(nF * 0.6); i++) feat(r() < 0.5 ? 'crystals' : 'mushrooms', spot(null, 0, 5)); }
-        if (opts.camp) { const c = pickCh(usedCh); usedCh.push(c); const fire = feat('campfire', spot(c, 1.5, 4), 0); if (fire) { for (let i = 0; i < 2; i++) feat('tent', spot(c, c.rad * 0.7, 10)); for (let i = 0; i < 3; i++) feat('bedroll', spot(c, c.rad * 0.6, 4)); feat('crates', spot(c, c.rad * 0.8, 4)); feat('barrels', spot(c, c.rad * 0.8, 4)); for (let i = 0; i < 3; i++) { const who = ['bandit', 'bandit', 'hooded-figure', 'swordwoman'].filter(MA.LoreRules.hasIcon); if (who.length) npc(r.pick(who), spot(c, c.rad * 0.7, 4)); } } }
-        if (opts.creatures) { const lair = marker.type === 'dragon'; const pool = lair ? ['goblin-head', 'bat-wing'] : ['goblin-head', 'goblin-head', 'spider-face', 'bat-wing', 'orc-head', 'troll', 'skeleton', 'bear-head', 'wolf-head'].filter((p) => MA.NPC_ICONS[p] && MA.LoreRules.hasIcon(p));
+        if (opts.camp) { const c = pickCh(usedCh); usedCh.push(c); const fire = feat('campfire', spot(c, 1.5, 4), 0); if (fire) { for (let i = 0; i < 2; i++) feat('tent', spot(c, c.rad * 0.7, 10)); for (let i = 0; i < 3; i++) feat('bedroll', spot(c, c.rad * 0.6, 4)); feat('crates', spot(c, c.rad * 0.8, 4)); feat('barrels', spot(c, c.rad * 0.8, 4)); const real = (ks) => ks.filter((k) => MA.NPC_ICONS[k] && MA.LoreRules.hasIcon(k)), cult = marker.type === 'dungeon' && r() < 0.4 && real(['evil-book', 'cowled']).length === 2, boss = real([cult ? 'evil-book' : 'bandana']); /* a camp has someone in charge */ for (let i = 0; i < 3; i++) { const who = !i && boss.length ? boss : cult ? ['cowled'] : real(['bandit', 'bandit', 'hooded-figure', 'swordwoman', 'brass-knuckles']); if (who.length) npc(r.pick(who), spot(c, c.rad * 0.7, 4)); } } }
+        if (opts.creatures) { const lair = MA.caveKind(marker) === 'dragon'; const pool = lair ? ['goblin-head', 'bat-wing'] : ['goblin-head', 'goblin-head', 'spider-face', 'bat-wing', 'orc-head', 'troll', 'skeleton', 'bear-head', 'wolf-head'].filter((p) => MA.NPC_ICONS[p] && MA.LoreRules.hasIcon(p));
           const nC = pool.length ? Math.round(3 + chambers.length * 0.8) : 0; for (let i = 0; i < nC; i++) { const ic = r.pick(pool); const o = npc(ic, spot(null, 0, 4)); if (o && ic === 'spider-face') feat('web', spot({ x: o.x / CS, y: o.y / CS }, 3, 8)); }
           if (lair) { const c = pickCh(usedCh); usedCh.push(c); npc('dragon-head', spot(c, c.rad * 0.6, 6) || spot(null, 0, 6), { w: 8, h: 8, name: r.pick(['Vermithrax', 'Ashmaw', 'Sythraxa', 'Korgrath', 'Ystrelle']) + ' the ' + r.pick(['Red', 'Black', 'Green', 'Ancient', 'Dread']), notes: 'Lair actions, hoard and weaknesses.' }); feat('hoard', spot(c, c.rad * 0.5, 12)); feat('nest', spot(c, c.rad * 0.6, 9)); feat('bones', spot(c, c.rad * 0.8, 5)); feat('bones', spot(c, c.rad * 0.8, 5)); } }
         if (opts.treasure) { const c = pickCh([]) && sorted[sorted.length - 1]; const ch = feat('chest', spot(c, c.rad * 0.6, 4), 0); if (ch) ch.name = 'Old Chest'; item('Lost Treasure', 'open-treasure-chest', spot(c, c.rad * 0.6, 3), 'A rotting purse of 2d6 × 10 gp and a silver ring.'); item('Hidden Cache', 'gems', spot(null, 0, 3), 'Gems wedged into a crack in the rock.', true); feat('bones', spot(c, c.rad * 0.8, 5)); }
@@ -143,6 +197,7 @@
       case 'ladder': { ctx.strokeStyle = col || '#8a6038'; ctx.lineWidth = Math.max(0.3, w * 0.14); ctx.beginPath(); ctx.moveTo(-w * 0.35, -h / 2); ctx.lineTo(-w * 0.35, h / 2); ctx.moveTo(w * 0.35, -h / 2); ctx.lineTo(w * 0.35, h / 2); for (let y = -h / 2 + 0.8; y < h / 2; y += 1.2) { ctx.moveTo(-w * 0.35, y); ctx.lineTo(w * 0.35, y); } ctx.stroke(); break; }
       case 'door': { ctx.fillStyle = col || '#6b4423'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeRect(-w / 2, -h / 2, w, h); ctx.fillStyle = '#c9a227'; ctx.beginPath(); ctx.arc(w * 0.3, 0, h * 0.2, 0, 7); ctx.fill(); break; }
       case 'bridge': { ctx.fillStyle = col || '#8c6a46'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = 'rgba(40,25,10,0.5)'; ctx.lineWidth = lw(z, 0.6); ctx.beginPath(); for (let y = -h / 2; y < h / 2; y += 1.4) { ctx.moveTo(-w / 2, y); ctx.lineTo(w / 2, y); } ctx.stroke(); ctx.strokeStyle = INK; ctx.lineWidth = lw(z, 0.9); ctx.strokeRect(-w / 2, -h / 2, w, h); break; }
+      case 'timber': { ctx.fillStyle = col || '#7a5534'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeRect(-w / 2, -h / 2, w, h); for (const s of [-1, 1]) { ctx.fillRect(s * w / 2 - h * 0.6 * (s > 0 ? 1 : 0), -h * 0.9, h * 0.6, h * 1.8); ctx.strokeRect(s * w / 2 - h * 0.6 * (s > 0 ? 1 : 0), -h * 0.9, h * 0.6, h * 1.8); } break; }
       default: { const d = MA.CAVE_FEATURES[o.type] || {}; circ(0, 0, Math.min(w, h) / 2, '#d8ccb0'); MA.icon.draw(ctx, d.icon || 'pin', 0, 0, Math.min(w, h) * 0.7, col || INK); }
     }
     ctx.restore();
@@ -266,7 +321,7 @@
       }
       const fs = Math.max(10, c.W / 30); const title = (this.marker && this.marker.name) || 'Cave';
       D.text(ctx, title, c.W * 0.035, fs * 1.1, { size: fs, font: 'Cinzel', weight: 700, align: 'left', color: '#2e2014', halo: 'rgba(240,228,196,0.85)', spacing: 0.08 });
-      D.text(ctx, (MA.MARKERS[this.marker && this.marker.type] || { name: 'Cave' }).name, c.W * 0.035, fs * 2.05, { size: fs * 0.5, font: 'IM Fell English', italic: true, align: 'left', color: '#2e2014', halo: 'rgba(240,228,196,0.85)' });
+      D.text(ctx, ((this.marker && (MA.isCaveSettlement(this.marker) ? MA.SETTLEMENTS[this.marker.type] : MA.MARKERS[this.marker.type])) || { name: 'Cave' }).name, c.W * 0.035, fs * 2.05, { size: fs * 0.5, font: 'IM Fell English', italic: true, align: 'left', color: '#2e2014', halo: 'rgba(240,228,196,0.85)' });
       D.compass(ctx, c.W - m * 0.08, m * 0.09, m * 0.05, '#2e2014', '#8b2a2a');
       { const x = c.W * 0.035, y = c.H - fs * 0.8; ctx.save(); ctx.fillStyle = '#2e2014'; ctx.strokeStyle = '#2e2014'; ctx.lineWidth = Math.max(0.3, 1 / z); for (let i = 0; i < 5; i++) ctx[i % 2 ? 'strokeRect' : 'fillRect'](x + i * 10, y, 10, 2); ctx.strokeRect(x, y, 50, 2); D.text(ctx, '50 feet', x + 25, y - 3, { size: Math.max(4, fs * 0.32), font: 'IM Fell English', color: '#2e2014', halo: 'rgba(240,228,196,0.85)' }); ctx.restore(); }
       if (!this.geom || !this.geom.hasFloor) { if (!opts.export) D.text(ctx, 'Solid rock. Pick "Dig Floor" on the left and drag to carve out your cave.', c.W / 2, c.H / 2, { size: Math.max(6, c.W / 45), font: 'IM Fell English', italic: true, color: '#2e2014', halo: 'rgba(240,228,196,0.85)' }); }
@@ -328,14 +383,14 @@
   MA.CaveEditor = CaveEditor;
 
   // ---------- new-cave dialog ----------
-  const CAVE_FEATURES_OPTS = [['formations', 'Stalagmites & rubble'], ['crystals', 'Crystals & glowing fungi'], ['lake', 'Underground lake'], ['lava', 'Lava pool'], ['chasm', 'Chasm & rope bridge'], ['creatures', 'Creatures & monsters'], ['camp', 'Bandit camp'], ['treasure', 'Treasure & secrets']];
+  const CAVE_FEATURES_OPTS = [['mine', 'Ore veins, mine carts & miners'], ['formations', 'Stalagmites & rubble'], ['crystals', 'Crystals & glowing fungi'], ['lake', 'Underground lake'], ['lava', 'Lava pool'], ['chasm', 'Chasm & rope bridge'], ['creatures', 'Creatures & monsters'], ['camp', 'Bandit camp'], ['treasure', 'Treasure & secrets']];
   MA.CaveSetup = {
     open(marker, rebuild) {
       return MA.TownSetup.dialog({
-        title: (rebuild ? 'Rebuild ' : 'Explore ') + (marker.name || 'the cave'), intro: rebuild ? 'This replaces the whole cave with a new layout. You can undo with Ctrl+Z.' : 'Design this cave close up. It starts as solid rock for you to dig out, unless you ask for passages to be generated.',
-        type: marker.type, sizes: MA.CAVE_SIZES, size: 'medium', unit: 'ft', baseSize: () => [BASE[0] * CS, BASE[1] * CS],
-        fill: !!rebuild, fillLabel: 'Generate caverns and tunnels automatically', fillHint: 'Winding chambers joined by tunnels, with an entrance from the surface. Leave unticked to start from solid rock (any extras you tick get one central cavern).',
-        features: CAVE_FEATURES_OPTS, defaults: (t) => ({ formations: true, crystals: true, creatures: true, treasure: true, lake: t === 'cave', lava: t === 'dragon', chasm: t === 'dungeon', camp: t === 'dungeon' }), okLabel: rebuild ? 'Rebuild cave' : 'Enter cave',
+        title: (rebuild ? 'Rebuild ' : 'Explore ') + (marker.name || (MA.caveKind(marker) === 'mine' ? 'the mine' : 'the cave')), intro: rebuild ? 'This replaces the whole cave with a new layout. You can undo with Ctrl+Z.' : MA.caveKind(marker) === 'mine' ? 'Design this mine close up. It starts as solid rock for you to dig out, unless you ask for its tunnels to be generated.' : 'Design this cave close up. It starts as solid rock for you to dig out, unless you ask for passages to be generated.',
+        type: MA.caveKind(marker), sizes: MA.CAVE_SIZES, size: 'medium', unit: 'ft', baseSize: () => [BASE[0] * CS, BASE[1] * CS],
+        fill: !!rebuild, fillLabel: MA.caveKind(marker) === 'mine' ? 'Generate the mine tunnels automatically' : 'Generate caverns and tunnels automatically', fillHint: 'Winding chambers joined by tunnels, with an entrance from the surface. Leave unticked to start from solid rock (any extras you tick get one central cavern).',
+        features: CAVE_FEATURES_OPTS, defaults: (t) => Object.assign({ mine: t === 'mine', formations: true, crystals: true, creatures: true, treasure: true, lake: t === 'cave', lava: t === 'dragon', chasm: t === 'dungeon', camp: t === 'dungeon' }, (MA.SETTLEMENTS[marker.type] || {}).caveDefaults || {}), okLabel: rebuild ? 'Rebuild cave' : 'Enter cave',
         note: 'Everything stays editable: dig, fill, and place or delete anything afterwards.',
       });
     },

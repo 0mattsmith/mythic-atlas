@@ -125,6 +125,8 @@
   const SOLID = (t) => !['rug', 'trapdoor', 'door', 'window', 'stairs_down'].includes(t);
   const HERO_FOR = (icon) => {
     const s = String(icon || '');
+    if (/^(stag-head|fire-silhouette|prayer|prayer-beads|tarot-09-the-hermit|quill-ink|pointy-hat|wizard-staff|pope-crown)$/.test(s)) return 'Mage'; if (/^(swordman|pikeman|cracked-helm|centurion-helmet|spartan-helmet)$/.test(s)) return 'Knight';
+    if (/^(horned-helm|brass-knuckles)$/.test(s)) return 'Barbarian'; if (/^(evil-book|cloak-dagger)$/.test(s)) return 'Rogue_Hooded'; if (/^(hiking|pirate-hat)$/.test(s)) return 'Rogue';
     if (/wizard|witch|warlock|monk|nun|priest|doctor|pilgrim|elf-face|jester/.test(s)) return 'Mage';
     if (/knight|visored|king|queen|swordwoman|elf-helmet/.test(s)) return 'Knight';
     if (/barbarian|dwarf|viking|blacksmith|farmer|cook|orc|troll|ogre|giant|minotaur/.test(s)) return 'Barbarian';

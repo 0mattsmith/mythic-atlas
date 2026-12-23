@@ -50,6 +50,7 @@
     // ---------- modes / transitions ----------
     fade(on) { return new Promise((r) => { const f = $('#fade'); f.classList.toggle('on', on); setTimeout(r, on ? 260 : 10); }); },
     async enterTown(stl) { this.hoverTip(null);
+      if (stl && MA.isCaveSettlement && MA.isCaveSettlement(stl)) return this.enterCave(stl); // caves and dungeons placed as settlements open in Cave View
       if (!stl || this.transitioning) return; this.transitioning = true; const w = this.world;
       let town = stl.townId && w.towns[stl.townId];
       if (!town) { // built from scratch: ask for size, empty vs auto-filled, and optional features
@@ -63,6 +64,8 @@
       await this.animateCam(this.townEd.view, { x: s.W / 2, y: s.H / 2, z: fz }, 450); this.transitioning = false;
     },
     // ---------- cave view (caves, dungeons and lairs on the world map) ----------
+    // a mining town's own mine opens in Cave View too
+    enterMine(stl) { return stl ? this.enterCave(MA.mineOf(stl)) : undefined; },
     async enterCave(m) { this.hoverTip(null);
       if (!m || this.transitioning || !this.caveEd) return; this.transitioning = true; const w = this.world; if (!w.caves) w.caves = {};
       let cave = m.caveId && w.caves[m.caveId];
@@ -78,7 +81,7 @@
       if (this.transitioning) return; this.transitioning = true; const m = this.caveEd.marker; const cv = this.caveEd.view;
       const p = this.animateCam(cv, { x: cv.cam.x, y: cv.cam.y, z: cv.cam.z * 0.3 }, 350); setTimeout(() => this.fade(true), 150); await p; await this.fade(true);
       this.mode = 'world'; this.ed = this.worldEd; const wv = this.worldEd.view; const ret = this.worldReturn || { x: m.x, y: m.y, z: wv.cam.z };
-      Object.assign(wv.cam, { x: m.x, y: m.y, z: Math.min(wv.maxZ, ret.z * 4) }); this.worldEd.sel = { type: 'marker', id: m.id };
+      Object.assign(wv.cam, { x: m.x, y: m.y, z: Math.min(wv.maxZ, ret.z * 4) }); const owner = (this.world.settlements || []).find((s) => s === m || s.mine === m); this.worldEd.sel = owner ? { type: 'settlement', id: owner.id } : { type: 'marker', id: m.id };
       UI.buildToolbar(); UI.refreshPanel(); this.updateTopbar(); this.updateUndoButtons(); this.requestRender(); await this.fade(false);
       await this.animateCam(wv, ret, 450); this.transitioning = false;
     },
@@ -251,7 +254,7 @@
         if (k === 'v') this.setTool('select'); else if (k === 'h') this.setTool('pan'); else if (k === 'm') this.setTool('measure'); else if (k === 'l') this.setTool('label'); else if (k === 'e') this.setTool('eraser');
         else if (k === 'g') this.cycleGrid(); else if (k === 'n') this.toggleNight(); else if (k === '0') this.ed.fit(true);
         else if (k === '+' || k === '=') this.zoomBy(1.25); else if (k === '-' || k === '_') this.zoomBy(0.8);
-        else if (k === 'escape' && this.mode !== 'world') { if (this.mode === 'interior') this.exitToTown(); else this.exitToWorld(); }
+        else if (k === 'escape' && this.mode !== 'world') { if (this.mode === 'town') this.setTool('select'); else if (this.mode === 'interior') this.exitToTown(); else this.exitToWorld(); } // a town is only left with its Back button
         else if (k === '?' || k === 'f1') { e.preventDefault(); this.help(); }
       });
       document.addEventListener('keyup', (e) => { if (e.key === ' ') { this.spaceDown = false; this.canvas.style.cursor = ''; } });
@@ -368,7 +371,7 @@
           <div><h3>Navigation</h3><ul>
             <li>Mouse wheel: zoom · drag empty space, middle mouse, right-drag or ${k('Space')}+drag: pan</li><li><b>Right-click</b> anything for its menu (open, rename, lock, layers, delete…), or empty ground to add things there</li><li>${k('Ctrl')}+${k('K')}: search every place, building, character and tool</li>
             <li>Click the minimap to jump · ${k('0')} fit to screen · ${k('+')} ${k('-')} zoom</li>
-            <li>${k('Esc')} cancel / deselect / go back up a level</li></ul>
+            <li>${k('Esc')} cancel / deselect. In a settlement: back to the Select tool. In a building or cave: go back up a level</li></ul>
           <h3>Shortcuts</h3><ul>
             <li>${k('Ctrl')}+${k('Z')} undo · ${k('Ctrl')}+${k('Y')} redo · ${k('Ctrl')}+${k('S')} save</li>
             <li>${k('V')} select · ${k('H')} pan · ${k('M')} measure · ${k('L')} label · ${k('E')} erase</li>

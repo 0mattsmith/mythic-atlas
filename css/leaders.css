@@ -15,3 +15,4 @@
 .ld-ruler { border: 0; background: none; padding: 2px 0; font: 14px var(--serif); color: #7a1f1f; text-decoration: underline; cursor: pointer; }
 .ht-leader { display: flex; align-items: center; gap: 6px; margin: 4px 0; } .ht-leader svg { width: 16px; height: 16px; fill: currentColor; }
 .ld-kin { display: flex; align-items: center; gap: 4px; } .ld-kin .ld-row { flex: 1; min-width: 0; } .ld-cut { border: 0; background: none; color: #7a1f1f; padding: 8px; cursor: pointer; opacity: .6; } .ld-cut:hover, .ld-cut:focus-visible { opacity: 1; }
+.ld-towns { max-height: 220px; overflow-y: auto; margin: 4px 0 8px; } .ld-town { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 0 8px; border-bottom: 1px dotted #c9ae78; font: 15px var(--hand); }

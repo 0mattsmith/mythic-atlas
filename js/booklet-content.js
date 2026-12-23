@@ -28,6 +28,8 @@
     const R = w.booklet && w.booklet.realms; if (R && R[a] && a !== b) { R[b] = R[a]; delete R[a]; } if (a !== b) { M.moved('realm:' + a, 'realm:' + b); if (B.moved) B.moved('realm:' + a, 'realm:' + b); } return '';
   };
 
+  B.setRealm = setRealm;
+
   // ---------------------------------------------------------------- building blocks
   const field = (o, k, label, x) => Object.assign({ t: 'field', o, key: k, label, get: () => o[k], set: (v) => { if (v || o[k] !== undefined) o[k] = v; } }, x || {});
   const name = (o, k, level, id, sub, x) => Object.assign({ t: 'name', level, id, sub, o, key: k, get: () => o[k], set: (v) => { o[k] = v; } }, x || {});

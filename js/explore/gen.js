@@ -222,6 +222,7 @@
     };
     const stls = (world.settlements || []);
     for (const stl of stls) {
+      if (MA.isCaveSettlement && MA.isCaveSettlement(stl)) continue; // caves and dungeons placed as settlements become cave entrances (landmarks below)
       let town = stl.townId && world.towns && world.towns[stl.townId]; let generated = false;
       if (!town && MA.TownGen) { try { town = MA.TownGen.generate(stl, U.hashStr(stl.id) ^ (world.seed >>> 0)); generated = true; } catch (e) { console.warn('town gen failed', e); } }
       if (town && MA.TownCrossings) try { MA.TownCrossings.once(town); if (generated && MA.Crossings && MA.Crossings.syncTown) MA.Crossings.syncTown(world, stl, town); } catch (e) { console.error(e); } // the plan decides where a settlement's bridges stand
@@ -298,8 +299,8 @@
     const J = WA ? WA.flows(world).filter((q) => !q.start) : []; if (WA) { const rank = new Map(); const rk = (l, d) => { if (rank.has(l)) return rank.get(l); const j = d < 40 && J.find((q) => q.from === l); const v = j ? rk(j.into, d + 1) + 1 : 0; rank.set(l, v); return v; }; for (const l of rivLines) rk(l, 0); rivLines.sort((a, b) => rank.get(a) - rank.get(b)); } // a river before the ones that flow into it
     for (const ln of rivLines) {
       // the same course and width as on the map
-      const path = WA && WA.riverPath(ln).map(([x, y]) => [x * CELL, y * CELL]); let pts = resample(path || MA.draw.smoothPts(ln.points).map(([x, y]) => [x * CELL, y * CELL]), SP); const rp = WA && WA.props(ln, world);
-      let share = null; if (WA) { let L = 0; const cum = pts.map((p, i) => (i ? L += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0)); const wd = WA.riverWidth(ln) * CELL; share = new Map(pts.map((p, i) => [p, Math.max(SP * 1.2, wd * WA.riverWide(ln, cum[i] / (L || 1)))])); }
+      const rg = WA && WA.geom(ln).K ? WA.geom(ln) : null, at = []; if (rg) { for (let i = 0, d = -1e9; i < rg.P.length; i++) if (i === rg.P.length - 1 || rg.cum[i] - d > 0.099) { at.push(i); d = rg.cum[i]; } } /* rough banks: the course has many more points than the ground here can show */ const path = rg ? at.map((i) => [rg.P[i][0] * CELL, rg.P[i][1] * CELL]) : WA && WA.riverPath(ln).map(([x, y]) => [x * CELL, y * CELL]); let pts = rg ? path : resample(path || MA.draw.smoothPts(ln.points).map(([x, y]) => [x * CELL, y * CELL]), SP); const rp = WA && WA.props(ln, world);
+      const thick = (w, k) => Math.max(SP * 1.2, w, Math.min(SP * 1.7, w / k)); /* a narrow spot between rough banks stays wide enough to be seen from far away, where the ground is coarser */ let share = null; if (WA) { let L = 0; const cum = pts.map((p, i) => (i ? L += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0)); const wd = WA.riverWidth(ln) * CELL; share = new Map(pts.map((p, i) => [p, rg ? thick(wd * WA.riverWide(ln, rg.cum[at[i]] / rg.L), rg.K[at[i]]) : Math.max(SP * 1.2, wd * WA.riverWide(ln, cum[i] / (L || 1)))])); }
       if (hAt(pts[0][0], pts[0][1]) < hAt(pts[pts.length - 1][0], pts[pts.length - 1][1])) pts.reverse();
       // a tributary that runs into a river already carved joins it neatly: stop just inside its channel, meet it at its water level
       let joinLevel = -1e4, joinAt = -1;
@@ -365,9 +366,9 @@
           G.canals.push({ pts: pts.map((q) => ({ x: q[0], z: q[1], y: base })), w: cw, level: base + 0.06, T0 });
         }
         else if (def.group === 'water' && !l.fromWorldRiver && (planRivers || T0.matched || !T0.worldRiver)) { // the world river itself is already carved and drawn
-          const pts = resample(curve(), SP); const level = T0.base - 1.1; const hw = w / 2; const tp = WA && WA.props(l, world); const depth = tp ? U.clamp(tp.depth * X.FT, 0.4, 8) : 1 + w * 0.1;
-          const seg = { pts: pts.map((p) => ({ x: p[0], z: p[1], y: level, w })), falls: [], town: true, line: l, bank: tp && !tp.bank.auto ? tp.bank : null };
-          for (let i = 0; i < pts.length - 1; i++) forSeg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], hw + 6, (k, d) => { if (d < hw) { const bed = level - 0.3 - depth * (1 - (d / hw) ** 2); if (h[k] > bed) h[k] = bed; wl[k] = Math.max(wl[k], level); mask[k] |= M.RIVER; } else { const t = (d - hw) / 6; const target = level + 0.5; if (h[k] > target) h[k] = target + (h[k] - target) * smooth(0, 1, t); } });
+          const own = WA && WA.ownCourse && WA.ownCourse(l), pick = []; if (own) own.P.forEach((_, i) => { if (i % Math.max(1, Math.round(SP * 0.7 / (own.cum[1] * sc || 1))) === 0 || i === own.P.length - 1) pick.push(i); }); /* rough banks */ const pts = own ? pick.map((i) => T0.toW(own.P[i][0], own.P[i][1])) : resample(curve(), SP), wAt = (i) => (own ? w * own.K[pick[i]] : w); const level = T0.base - 1.1; const tp = WA && WA.props(l, world); const depth = tp ? U.clamp(tp.depth * X.FT, 0.4, 8) : 1 + w * 0.1;
+          const seg = { pts: pts.map((p, i) => ({ x: p[0], z: p[1], y: level, w: wAt(i) })), falls: [], town: true, line: l, bank: tp && !tp.bank.auto ? tp.bank : null };
+          for (let i = 0; i < pts.length - 1; i++) { const hw = (wAt(i) + wAt(i + 1)) / 4; forSeg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], hw + 6, (k, d) => { if (d < hw) { const bed = level - 0.3 - depth * (1 - (d / hw) ** 2); if (h[k] > bed) h[k] = bed; wl[k] = Math.max(wl[k], level); mask[k] |= M.RIVER; } else { const t = (d - hw) / 6; const target = level + 0.5; if (h[k] > target) h[k] = target + (h[k] - target) * smooth(0, 1, t); } }); }
           G.rivers.push(seg);
         }
       }
@@ -503,6 +504,7 @@
     // ---- landmarks & caves ----
     progress(0.78, 'Hiding caves and treasures'); await tick();
     G.landmarks = [];
+    for (const s of world.settlements || []) if (MA.isCaveSettlement && MA.isCaveSettlement(s)) { const x = s.x * CELL, z = s.y * CELL; G.landmarks.push({ marker: s, type: 'dungeon', name: s.name || MA.SETTLEMENTS[s.type].name, notes: s.notes || '', x, z, y: hAt(x, z), hidden: !!s.hidden }); }
     for (const mk of world.markers || []) { if (mk.type === 'volcano') continue; const x = mk.x * CELL, z = mk.y * CELL; G.landmarks.push({ marker: mk, type: mk.type, name: mk.name || (MA.MARKERS[mk.type] || {}).name || 'Landmark', notes: mk.notes || '', x, z, y: hAt(x, z), hidden: !!mk.hidden }); }
     G.caves = [];
     for (const lm of G.landmarks) if (lm.type === 'dungeon') { const c = X.placeCave(G, lm.x, lm.z, 60); if (c) { c.name = lm.name; c.notes = lm.notes; c.marker = lm.marker; lm.cave = c; G.caves.push(c); } }

@@ -218,7 +218,7 @@
       if (e.key === ']') { this.brush = Math.min(40, this.brush < 0.8 ? this.brush * 1.3 : this.brush < 3 ? this.brush + 0.5 : Math.floor(this.brush) + 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
       return false;
     }
-    eraseAt(wx, wy) { const hit = this.hitTest(wx, wy); if (!hit) { const lk = !this.moved && this.hitTest(wx, wy, 'locked'); if (lk && MA.Lock.isLabel(lk.type, this.getSel(lk))) MA.dom.toast('That label is locked. Hover it with the Select tool to unlock it, or unlock all labels in the Layers tab.'); return; } if (this.posLocked(hit.type, this.getSel(hit))) return; this.sel = hit; this.deleteSel(); }
+    eraseAt(wx, wy) { const hit = this.hitTest(wx, wy); if (!hit) { const lk = !this.moved && this.hitTest(wx, wy, 'locked'); if (lk && MA.Lock.startsLocked(lk.type, this.getSel(lk))) MA.dom.toast('That label is locked. Hover it with the Select tool to unlock it, or unlock all labels in the Layers tab.'); return; } if (this.posLocked(hit.type, this.getSel(hit))) return; this.sel = hit; this.deleteSel(); }
     placeSettlement(type, wx, wy) {
       if (wx < 0 || wy < 0 || wx > this.world.W || wy > this.world.H) return; this.checkpoint(); const r = U.rng((Math.random() * 1e9) | 0);
       const s = { id: U.uid('stl'), name: MA.names.place(r), type, x: wx, y: wy, townId: null, notes: '', hidden: false };
@@ -242,7 +242,7 @@
       if (w.sketch && !exporting && MA.SketchLayer) MA.SketchLayer.draw(ctx, w); // the hand drawing this world was built from (sketch-import.js)
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w.W, w.H); ctx.clip();
       if (th.rhumb && MA.Carto) MA.Carto.rhumb(ctx, w, th);
-      if (MA.WarUI) MA.WarUI.territory(ctx, w); // land held by each realm (war-ui.js)
+      if (MA.WarUI) MA.WarUI.territory(ctx, w, z, exporting); // land of realms and leaders that always shows (war-ui.js)
       // lines
       if (MA.Water) MA.Water.drawRivers(ctx, this, th, z, exporting); // all river water in one pass; the loop below adds river names and handles
       for (const ln of w.lines) if (this.lineVisible(ln) && this.layerShown('line', ln)) this.withAlpha(ctx, 'line', ln, () => this.drawLine(ctx, ln, th, z));
@@ -315,7 +315,7 @@
     popup() {
       if (this.sel && this.sel.type === 'marker' && !this.drag && MA.CAVE_MARKERS) { const m = this.getSel(); if (m && MA.CAVE_MARKERS.includes(m.type)) { const [sx, sy] = this.view.w2s(m.x, m.y); return { x: sx, y: sy - 22, title: m.name || MA.MARKERS[m.type].name, sub: MA.MARKERS[m.type].name, button: 'Enter Cave ▸', action: () => this.app.enterCave(m) }; } }
       if (!this.sel || this.sel.type !== 'settlement' || this.drag) return null; const s = this.getSel(); if (!s) return null; const [sx, sy] = this.view.w2s(s.x, s.y);
-      return { x: sx, y: sy - this.stlSize(s) * 0.5 - 8, title: s.name, sub: MA.SETTLEMENTS[s.type].name, button: 'Enter Town ▸', action: () => this.app.enterTown(s) };
+      return { x: sx, y: sy - this.stlSize(s) * 0.5 - 8, title: s.name, sub: MA.SETTLEMENTS[s.type].name, button: MA.isCaveSettlement && MA.isCaveSettlement(s) ? 'Enter Cave ▸' : 'Enter Town ▸', action: () => this.app.enterTown(s) };
     }
     drawMinimap(ctx, mw, mh) { const w = this.world; const sc = Math.min(mw / w.W, mh / w.H); const ox = (mw - w.W * sc) / 2, oy = (mh - w.H * sc) / 2; const R = this.renderer; if (R.sheet) { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(R.mips[1].c, ox, oy, w.W * sc, w.H * sc); } else { ctx.drawImage(R.base, ox, oy, w.W * sc, w.H * sc); ctx.drawImage(R.sym, ox, oy, w.W * sc, w.H * sc); } ctx.fillStyle = '#7a1f1f'; for (const s of w.settlements) { if (s.hidden && !this.app.dmMode) continue; ctx.beginPath(); ctx.arc(ox + s.x * sc, oy + s.y * sc, 2, 0, 7); ctx.fill(); } return { sc, ox, oy }; }
     statusText(wx, wy) { const w = this.world; if (wx < 0 || wy < 0 || wx >= w.W || wy >= w.H) return ''; const i = Math.floor(wy) * w.W + Math.floor(wx); const land = w.elev[i] > 0; const t = land ? MA.TERRAIN[w.terrain[i]].name : 'Ocean'; return `${t} · elevation ${w.elev[i]} · (${wx.toFixed(1)}, ${wy.toFixed(1)}) · ${(wx * w.settings.milesPerCell).toFixed(0)} mi E, ${(wy * w.settings.milesPerCell).toFixed(0)} mi S`; }
