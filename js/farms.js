@@ -166,12 +166,14 @@
         h('p', { class: 'hint' }, (!FA.on(w) ? '' : days === 0 ? 'The farm is full.' : days === Infinity ? (e.n < 1 ? 'The herd is gone. New animals come from the market in time.' : `Without a ${S.one} there are no young, and the numbers stay as they are.`) : `The numbers grow while time runs. The farm is full in about ${when(days)}.`) + (S && m && m < good ? ` ${good} ${good > 1 ? S.many : S.one} would let it grow at full speed.` : '') + (hasPen(t) && S && m ? ` The ${m > 1 ? S.many + ' are' : S.one + ' is'} kept in the pen in the corner.` : ''))); }
     if (T[b.farm] && FA.on(w)) box.append(...strayNote(w, s, b), rules(w, key, b)); return box;
   };
-  // one farm of a settlement: click it for what it gives, its kind, and to take it away
+  // one farm of a settlement: click it for what it gives and its kind, the X takes it away
   let openRow = '';
+  // the next row slides under the pointer, so several can go one after the other
+  const takeAway = (w, s, q, i, name) => { edit(() => FM.drop(w, s, q)); MA.dom.toast(`${name} taken away. Undo brings it back.`); const left = document.querySelectorAll('.fm-row .fm-x'), next = left[Math.min(i, left.length - 1)]; if (next) next.focus({ preventScroll: true }); };
   const farmRow = (w, s, q, i) => {
     const t = T[q.t], id = s.id + '/' + (q.b ? q.b.id : q.f), who = q.b ? (q.b.name || (q.b.owner ? 'The ' + q.b.owner.trim().split(/\s+/).pop() + ' farm' : '')) : '', has = words(w, q.herds), acres = FM.acres(q.t, q.b);
-    const row = h('details', { class: 'fm-row', open: openRow === id, ontoggle: (e) => { if (e.target.open) { openRow = id; for (const x of row.parentNode ? row.parentNode.children : []) if (x !== row) x.open = false; } else if (openRow === id) openRow = ''; } }, h('summary', {}, h('span', { class: 'fm-ico', html: icon(t.icon) }), h('span', {}, h('b', {}, t.name), h('small', {}, [who, has || (acres ? num(acres) + ' acres' : '')].filter(Boolean).join(': ')))),
-      facts(w, [q]), select('Kind of farm ' + (i + 1), options(w, q.t), q.t, (v) => v !== q.t && edit(() => FM.set(w, s, v, q.b, q.f, 1))), h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn ev-b', onclick: () => edit(() => FM.drop(w, s, q)) }, 'Take this farm away'))); return row;
+    const row = h('details', { class: 'fm-row', open: openRow === id, ontoggle: (e) => { if (e.target.open) { openRow = id; for (const x of row.parentNode ? row.parentNode.children : []) if (x !== row) x.open = false; } else if (openRow === id) openRow = ''; } }, h('summary', {}, h('span', { class: 'fm-ico', html: icon(t.icon) }), h('span', {}, h('b', {}, t.name), h('small', {}, [who, has || (acres ? num(acres) + ' acres' : '')].filter(Boolean).join(': '))), h('button', { type: 'button', class: 'fm-x', title: 'Take this farm away', 'aria-label': `Take away farm ${i + 1}, ${t.name}`, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); }, onclick: (e) => { e.preventDefault(); e.stopPropagation(); takeAway(w, s, q, i, t.name); } }, '×')),
+      facts(w, [q]), select('Kind of farm ' + (i + 1), options(w, q.t), q.t, (v) => v !== q.t && edit(() => FM.set(w, s, v, q.b, q.f, 1)))); return row;
   };
   const addFarm = (w, s, key) => { let ok = true; edit(() => { const id = FM.add(w, s, key); ok = !!id; if (ok) openRow = s.id + '/' + id; }); if (ok) UI.refreshPanel(); else { app().undo(); MA.dom.toast(`There is no free ground on the plan of ${s.name} for another farm. Make some room or resize a farm first.`, 'info', 4500); } };
   const townBox = (w, s, inTown) => {
