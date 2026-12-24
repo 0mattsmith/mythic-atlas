@@ -64,6 +64,32 @@
     ctx.strokeStyle = W.grassInk(w, this.theme); ctx.lineWidth = 0.055; ctx.lineCap = 'round'; ctx.stroke(); ctx.restore();
   };
 
+  // ---------------------------------------------------------------- swamp trees on the painted map: willows and bare trees
+  // on swamp land, standing in swamp water, and among the woods beside it. Drawn in the ink and tree colours of the map style.
+  const swampsOf = (w) => { const wt = w.water, on = new Set(); if (wt && wt.mask instanceof Uint16Array) for (const b of Object.values(wt.bodies)) if (b.type === 'swamp') on.add(b.id); return on; };
+  const bySwamp = (R, x, y) => { const on = R.bogs, w = R.world, M = on && on.size && w.water.mask; if (!M) return false; const cx = Math.floor(x), cy = Math.floor(y); for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const a = cx + i, b = cy + j; if (a >= 0 && b >= 0 && a < w.W && b < w.H && on.has(M[b * w.W + a])) return true; } return false; };
+  const willow = (ctx, x, y, r, c, cd, ink, v) => {
+    const n = 7, tip = (i) => y + r * (0.55 + 0.42 * U.hash2(i, Math.floor(v * 997), 47)), at = (i) => x - r * 1.05 + r * 2.1 * i / n;
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.09; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + r * 0.08, y + r * 0.6, x - r * 0.04, y + r * 1.25); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(at(0), tip(0)); ctx.bezierCurveTo(x - r * 1.15, y - r * 0.75, x - r * 0.6, y - r * 1.0, x - r * 0.1, y - r * 0.98); ctx.bezierCurveTo(x + r * 0.6, y - r * 1.12, x + r * 1.15, y - r * 0.75, at(n), tip(n)); for (let i = n - 1; i >= 0; i--) { ctx.lineTo(at(i + 0.5), y + r * 0.3); ctx.lineTo(at(i), tip(i)); } ctx.closePath(); ctx.fillStyle = c; ctx.fill();
+    ctx.lineWidth = 0.055; ctx.stroke(); ctx.strokeStyle = cd; ctx.lineWidth = 0.05; ctx.beginPath(); for (let i = 1; i < n; i++) { const k = (i / n - 0.5) * 2; ctx.moveTo(x + k * r * 0.45, y - r * (0.72 - Math.abs(k) * 0.2)); ctx.quadraticCurveTo(x + k * r * 0.95, y - r * 0.4, at(i), tip(i) - r * 0.14); } ctx.stroke(); ctx.strokeStyle = ink;
+  };
+  const dead = (ctx, x, y, r, ink, v) => {
+    const q = (v - 0.5) * 0.4, b = [[-0.8, -0.75, 0.25], [0.75, -0.6, 0.05], [-0.4, -1.25, -0.25], [0.45, -1.2, -0.35]]; ctx.strokeStyle = ink; ctx.lineWidth = 0.09; ctx.beginPath(); ctx.moveTo(x, y + r * 1.1); ctx.lineTo(x + q * r, y - r * 0.4); ctx.stroke();
+    ctx.lineWidth = 0.055; ctx.beginPath(); for (const [dx, dy, from] of b) { const X = x + r * (dx + q), Y = y + r * dy; ctx.moveTo(x + q * r * 0.6, y + r * from); ctx.lineTo(X, Y); ctx.moveTo((x + X) / 2 + q * r * 0.3, (y + r * from + Y) / 2); ctx.lineTo(X + r * 0.28 * (dx < 0 ? 1 : -1), Y - r * 0.12); } ctx.stroke();
+  };
+  const sym2 = R0.renderSymbols; R0.renderSymbols = function (...a) { this.bogs = swampsOf(this.world); return sym2.apply(this, a); };
+  const more = R0.fineTrees; R0.fineTrees = function (cx, cy, th, out) {
+    if (more) more.call(this, cx, cy, th, out); const w = this.world, i = cy * w.W + cx, h = (k) => U.hash2(cx, cy, k + w.seed % 1000), inWater = this.bogs && this.bogs.size && this.bogs.has(w.water.mask[i]), land = !inWater && w.elev[i] > 2 && !W.wet(w, i) ? w.terrain[i] : -1;
+    const p = inWater ? 0.17 : land === T.swamp ? 0.42 : land === T.marsh ? 0.04 : 0; if (h(61) >= p) return; const y = cy + 0.2 + h(62) * 0.6; out.push({ y, f: h(63) < (inWater ? 0.55 : 0.72) ? 'willow' : 'deadtree', x: cx + 0.2 + h(64) * 0.6, r: 0.42 + h(65) * 0.2, v: h(66), bog: inWater });
+  };
+  const fits = R0.fineOk; R0.fineOk = function (g) { if (g.bog) { const s = W.shoreOf(this.world); return s.wet(g.x, g.y) && s.wet(g.x, g.y + g.r); } return fits ? fits.call(this, g) : true; };
+  const glyph = R0.glyph; R0.glyph = function (ctx, g, ink, th) {
+    let f = g.f; const v = g.v != null ? g.v : U.hash2(Math.round(g.x * 53), Math.round(g.y * 53), 67); if (f === 'tree' && !g.con && v < 0.6 && bySwamp(this, g.x, g.y)) f = v < 0.48 ? 'willow' : 'deadtree'; if (f !== 'willow' && f !== 'deadtree') return glyph.call(this, ctx, g, ink, th);
+    const L = this.look; if (f === 'deadtree' || (L && L.s === 'winter' && MA.Seasons.coverAt(this.world, g.x, g.y) > 0.3)) return dead(ctx, g.x, g.y, g.r, ink, v);
+    const warm = L && L.s === 'autumn' ? U.mix(th.tree, L.leaves[2 % L.leaves.length], 0.6) : U.mix(th.tree, th.terrain.marsh, 0.3); return willow(ctx, g.x, g.y, g.r * 1.12, warm, U.shade(th.treeDark, -0.12), ink, v);
+  };
+
   // ---------------------------------------------------------------- settlement plans: the same stretches in the same places
   // it.tone(x, y) in feet for a plan's piece of a map river, or null. Worked out on a coarse grid, because a plan covers few cells
   W.townTone = (world, stl, town, o) => {
