@@ -45,7 +45,7 @@
   const ground = (w, s, o, full) => (o.type === 'farm' && s.type !== 'vista' && MA.Farms ? MA.Farms.ground(w, s, o, full) : null); // what a farm looks like, null for crops
   P.key = (w, s, look) => { // look: the number of an older painter
     if (s.vista) return V().key(w, s, look);
-    const H = hash(), t = s.townId && w.towns[s.townId]; for (const v of [look || VERSION, s.id, s.type, s.owner, s.wreck ? 1 : 0, turnOf(s), MA.Seasons ? MA.Seasons.sig(w) : '', w.W, w.H, w.seed]) H.text(v); H.num(s.x); H.num(s.y); H.num(MA.ThroughRoads.frame(w, s, s.townId && w.towns[s.townId]).k);
+    const H = hash(), t = s.townId && w.towns[s.townId]; for (const v of [look || VERSION, s.id, s.type, s.owner, s.wreck ? 1 : 0, turnOf(s), ...(MA.Decay && MA.Decay.sig(s) ? [MA.Decay.sig(s)] : []), MA.Seasons ? MA.Seasons.sig(w) : '', w.W, w.H, w.seed]) H.text(v); H.num(s.x); H.num(s.y); H.num(MA.ThroughRoads.frame(w, s, s.townId && w.towns[s.townId]).k);
     const points = (l) => { for (const p of l) { H.num(p[0]); H.num(p[1]); } };
     if (t) {
       H.text(t.terrain); H.num(t.W); H.num(t.H);
@@ -86,8 +86,8 @@
     if (now === 'winter') { const d = Math.max(1, Math.max(w.W, w.H) / 150), gw = Math.ceil(w.W / d), gh = Math.ceil(w.H / d), v = new Float32Array(gw * gh); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) v[y * gw + x] = S.coverAt(w, Math.min(w.W - 1, (x + 0.5) * d), Math.min(w.H - 1, (y + 0.5) * d)); grid = { d, w: gw, h: gh, v }; iced = !!(S.townIced && W.townItems(t, s, w).some((it) => S.townIced(w, s, t, it))); }
     return {
       data: { T: MA.T, TERRAIN: Object.fromEntries(Object.entries(MA.TERRAIN).map(([k, v]) => [k, { key: v.key }])), BUILDINGS: Object.fromEntries(Object.entries(MA.BUILDINGS).map(([k, v]) => [k, flat(v)])) },
-      k: F.k, stl: flat(s, { wreck: s.wreck ? 1 : 0 }), seasons: { now, town: S && S.townCover ? S.townCover(w, s, t) : 0, grid, iced },
-      town: flat(t, { objects: t.objects.filter((o) => seen(o) && o.kind !== 'npc' && o.kind !== 'label').map((o) => flat(o, { ground: ground(w, s, o, true) })), lines: (t.lines || []).filter(seen).map((l) => flat(l, { points: l.points })), polys: (t.polys || []).filter(seen).map((p) => flat(p, { points: p.points, holes: p.kind === 'water' && W.holesOf ? W.holesOf(p) : p.holes || [] })) }),
+      k: F.k, stl: flat(s, { wreck: s.wreck ? 1 : 0, empty: MA.Decay && MA.Decay.empty(s) ? 1 : 0 }), seasons: { now, town: S && S.townCover ? S.townCover(w, s, t) : 0, grid, iced },
+      town: flat(t, { objects: t.objects.filter((o) => seen(o) && o.kind !== 'npc' && o.kind !== 'label').map((o) => flat(o, Object.assign({ ground: ground(w, s, o, true) }, MA.Decay && MA.Decay.look(s, o)))), lines: (t.lines || []).filter(seen).map((l) => flat(l, { points: l.points })), polys: (t.polys || []).filter(seen).map((p) => flat(p, { points: p.points, holes: p.kind === 'water' && W.holesOf ? W.holesOf(p) : p.holes || [] })) }),
       world: { W: w.W, H: w.H, terrain: w.terrain, elev: w.elev, settings: { season: now }, lines: w.lines.filter((l) => l.kind === 'river' && seen(l) && l.points && l.points.length > 1).map((l) => ({ id: l.id, kind: 'river', points: l.points, wide: W.riverWidth(l) })) },
     };
   };
