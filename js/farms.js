@@ -2,8 +2,9 @@
    Decides what a farm is, what it gives in a year and how fast its herd grows, and draws its fields on the town plan.
    The animals themselves are the herds of fauna.js, which asks this file how many there is room for.
 
-   Saved: building.farm = the kind of a farm on a town plan; settlement.farming = what a whole community mostly farms;
-     herd.t (kind of farm it was made for), herd.m (breeding males, only if the user set them), herd.cap (room, only if the user set it).
+   Saved: building.farm = the kind of a farm on a town plan; settlement.farming = what a whole community farms, settlement.farmsToo = 1 if the user added other kinds of farm to it;
+     herd.t (kind of farm it was made for), herd.m (breeding males, only if the user set them), herd.cap (room, only if the user set it);
+     building.keeps = [groups of animals this farm may keep], world.fauna.farmRules { kind of farm: the same for every such farm }, only if the user changed them.
    A farm of an older world has none of these. Its kind is then read from its animals, and it is still drawn the way it was.
    A herd grows a little every day until the farm is full. Too few breeding males slow it down, and none stop it.
    Cost and upkeep are worked out by FM.books() for the day when the app has money. */
@@ -21,22 +22,34 @@
   FM.barred = (w, key) => { const t = T[key]; if (!t) return 'unknown'; if (t.dnd && w && w.fauna && w.fauna.noDnd) return 'Fantasy creatures are switched off in this world'; return ''; };
   // a farm nobody has decided about yet. Called by fauna.js when it stocks one
   FM.pick = (w, s, f, land, r) => {
-    if (s.farming && T[s.farming] && !FM.barred(w, s.farming) && (f === 0 || r() < 0.75)) return s.farming; if (s.type === 'nomad_camp') return 'mixed';
+    if (s.farming && T[s.farming] && !FM.barred(w, s.farming) ) return s.farming; if (s.type === 'nomad_camp') return 'mixed';
     const some = (ok) => { const o = {}; for (const k in T) if (ok(T[k]) && !FM.barred(w, k)) { const v = fit(T[k], land); if (v > 0) o[k] = v; } return o; };
     const alive = (t) => !t.group || FA.keys(w).some((k) => { const q = FA.kind(w, k); return q.group === t.group && (!t.only || t.only.includes(k)) && FA.odds(w, k) > 0; });
     const known = Object.keys(T).filter((k) => T[k].folk && T[k].folk.includes(s.type) && !FM.barred(w, k) && alive(T[k])); if (known.length && r() < 0.5) return known[Math.floor(r() * known.length)];
     const v = r(); if (v < 0.04) { const k = byLand(r, some((t) => t.cat === 'fantasy' && alive(t))); if (k) return k; } if (v < 0.36) { const k = byLand(r, some((t) => t.cat === 'crops')); if (k) return k; } if (v < 0.5) return 'mixed'; if (v < 0.62) { const k = byLand(r, some((t) => (t.cat === 'small' || t.cat === 'poultry') && alive(t))); if (k) return k; }
     const o = {}; for (const t in land) { const g = L.farms[t] || {}; for (const k in g) o[k] = (o[k] || 0) + g[k] * land[t]; } const g = byLand(r, o); return Object.keys(T).find((k) => T[k].group === g && T[k].cat !== 'fantasy') || 'mixed';
   };
+  // which animals may live on a farm: its own, the ones that help or live alongside, and nothing else
+  const BESIDE = { crops: ['chickens', 'horses', 'donkeys', 'dogs', 'cats'], stock: ['chickens', 'dogs', 'cats'] }, usual = (key) => { const t = T[key]; return t.look === 'mixed' ? Object.keys(L.groups).filter((g) => L.groups[g].farm && !/hippogriffs|drakes|silkers/.test(g)) : (t.group ? [t.group] : []).concat(BESIDE[t.cat] || ['dogs', 'cats']); };
+  FM.keeps = (w, key, b) => (b && b.keeps) || ((w && w.fauna && w.fauna.farmRules) || {})[key] || usual(key);
+  const may = (w, key, b, kind) => { const t = T[key], q = FA.kind(w, kind); return !!q && FM.keeps(w, key, b).includes(q.group) && !(t.group === q.group && t.only && !q.mine && !t.only.includes(kind)); };
+  FM.allows = (w, b, kind) => !T[b.farm] || may(w, b.farm, b, kind);
+  FM.takes = (w, b, e, has) => { const key = T[b.farm] ? b.farm : has; return !T[key] || (T[e.t] ? e.t === key : may(w, key, b, e.kind)); }; // for a herd that looks for a farm
+  // where new animals of a settlement go: a farm that keeps them, the households, or a new farm of their own
+  FM.homeFor = (w, s, kind) => { const g = (FA.kind(w, kind) || {}).group; for (const q of FM.list(w, s)) if (q.sure && q.herds.length && may(w, q.t, q.b, kind) && (T[q.t].group === g || pets(g) || q.t === 'mixed')) return { f: q.herds[0].f, b: q.b && q.b.id, t: q.t }; if (pets(g) || g === 'chickens') return { f: 'h' }; const t = Object.keys(T).find((k) => T[k].group === g && (!T[k].only || T[k].only.includes(kind))); added(s, t || 'mixed'); return { f: Math.max(-1, ...raw(w, s).map((e) => (e.f >= 0 ? e.f : -1))) + 1, t: t || 'mixed' }; };
+  // herds that live on a farm which does not keep such animals. They only move when the user says so
+  FM.strays = (w, s, b) => FM.list(w, s).filter((q) => q.sure && (!b || q.b === b)).flatMap((q) => q.herds.filter((e) => !may(w, q.t, q.b, e.kind)));
+  FM.remove = (w, s, herds) => { const H = w.fauna.herds; if (herds.length) H[s.id] = H[s.id].filter((e) => !herds.includes(e)); };
+  FM.rehome = (w, s, herds) => { for (const e of herds) { delete e.b; delete e.t; e.f = 'h'; } };
   // the animals of a new farm: put(group, size, only these breeds)
-  FM.stock = (key, put, r) => { const t = T[key]; if (t.group) put(t.group, 1, t.only); else if (t.team && r() < 0.6) put('horses', 0.5, ['horse-draught', 'horse-pony']); if (t.group !== 'chickens' && r() < (t.group ? 0.35 : 0.8)) put('chickens', 0.5); if (r() < 0.6) put('dogs', 1); if (r() < 0.45) put('cats', 1); };
+  FM.stock = (key, add, r) => { const t = T[key], ok = FM.keeps(world(), key), put = (g, ...a) => { if (g === t.group || ok.includes(g)) add(g, ...a); }; if (t.group) put(t.group, 1, t.only); else if (t.team && r() < 0.6) put('horses', 0.5, ['horse-draught', 'horse-pony']); if (t.group !== 'chickens' && r() < (t.group ? 0.35 : 0.8)) put('chickens', 0.5); if (r() < 0.6) put('dogs', 1); if (r() < 0.45) put('cats', 1); };
   const guess = (w, herds) => { const g = [...new Set(herds.map((e) => groupOf(w, e)).filter((x) => x && !pets(x) && x !== 'chickens'))]; if (g.length > 1) return 'mixed'; if (!g.length) return herds.some((e) => groupOf(w, e) === 'chickens') ? 'chickens' : 'grain'; const only = herds.find((e) => groupOf(w, e) === g[0]).kind; return Object.keys(T).find((k) => T[k].group === g[0] && T[k].only && T[k].dnd && T[k].only.includes(only)) || Object.keys(T).find((k) => T[k].group === g[0]) || 'mixed'; };
   FM.typeOf = (w, s, b) => { if (T[b.farm]) return b.farm; const herds = raw(w, s).filter((e) => e.b === b.id), e = herds.find((x) => T[x.t]); return e ? e.t : guess(w, herds); };
   FM.iconOf = (b) => { if (T[b.farm]) return T[b.farm].icon; return 'wheat'; };
   // every farm of a settlement: [{ t: its kind, f, b?, herds, sure: somebody or something chose the kind }]
   FM.list = (w, s) => {
-    const out = [], by = {}; for (const e of raw(w, s)) if (e.f !== 's') (by[e.b || e.f] = by[e.b || e.f] || []).push(e); const p = planOf(w, s), farms = p ? farmsOf(p).filter((b) => b.style !== 'ruined') : [];
-    for (const b of farms) { const herds = by[b.id] || []; delete by[b.id]; out.push({ t: FM.typeOf(w, s, b), b, herds, sure: !!(T[b.farm] || herds.some((e) => T[e.t])) }); } if (!farms.length) for (const k in by) { const e = by[k].find((x) => T[x.t]); out.push({ t: e ? e.t : guess(w, by[k]), f: by[k][0].f, herds: by[k], sure: !!e }); } return out;
+    const out = [], by = {}; for (const e of raw(w, s)) if (e.f >= 0) (by[e.b || e.f] = by[e.b || e.f] || []).push(e); const p = planOf(w, s), farms = p ? farmsOf(p).filter((b) => b.style !== 'ruined') : [];
+    for (const b of farms) { const herds = by[b.id] || []; delete by[b.id]; out.push({ t: FM.typeOf(w, s, b), b, herds, sure: !!(T[b.farm] || herds.some((e) => T[e.t])) }); } for (const k in by) { const e = by[k].find((x) => T[x.t]); out.push({ t: e ? e.t : guess(w, by[k]), f: by[k][0].f, herds: by[k], sure: !!e }); } return out;
   };
 
   // ---------------------------------------------------------------- text of the app on a farm building, and changing the kind
@@ -44,12 +57,15 @@
   const dress = (b) => { const t = T[b.farm]; if (!b.description || ours.has(b.description)) b.description = t.texts[U.hashStr(b.id) % t.texts.length]; if (!b.services || OURS.has(b.services)) b.services = sells(t); };
   // give a farm another kind: its old herds go, new ones come. Dogs and cats stay
   FM.set = (w, s, key, b, f) => {
-    if (!T[key]) return; if (b) { b.farm = key; dress(b); } if (!FA.on(w)) return; const list = FA.herds(w, s), H = w.fauna.herds, here = (e) => (b ? e.b === b.id : e.f === f), was = list.filter(here), at = was.length ? was[0].f : f != null ? f : Math.max(-1, ...list.map((e) => (e.f === 's' ? -1 : e.f))) + 1, stay = was.filter((e) => pets(groupOf(w, e)));
+    if (!T[key]) return; if (b) { b.farm = key; delete b.keeps; dress(b); } if (!FA.on(w)) return; const list = FA.herds(w, s), H = w.fauna.herds, here = (e) => (b ? e.b === b.id : e.f === f), was = list.filter(here), at = was.length ? was[0].f : f != null ? f : Math.max(-1, ...list.map((e) => (e.f >= 0 ? e.f : -1))) + 1, stay = was.filter((e) => pets(groupOf(w, e)) && FM.keeps(w, key).includes(groupOf(w, e)));
     const add = FA.stock(w, s, at, key).filter((e) => !(stay.length && pets(groupOf(w, e)))); for (const e of stay) e.t = key; if (b) for (const e of add) e.b = b.id; H[s.id] = list.filter((e) => !here(e) || stay.includes(e)).concat(add);
   };
   const farmIcon = (n) => Object.values(T).some((t) => t.icon === n);
-  // what a whole community mostly farms: the first farm and about three in four of the others change to it
-  FM.focus = (w, s, key) => { const had = T[s.farming]; if (T[key]) s.farming = key; else delete s.farming; if (s.type === 'farming' && (!s.icon || farmIcon(s.icon))) { if (T[key]) s.icon = T[key].icon; else delete s.icon; } if (T[key] && (!s.notes || (had && s.notes === had.about))) s.notes = T[key].about; else if (!T[key] && had && s.notes === had.about) s.notes = ''; if (!T[key]) return; if (FA.on(w)) FA.herds(w, s); FM.list(w, s).forEach((q, i) => { if (q.t !== key && (i === 0 || U.hash2(i, U.hashStr(s.id) % 9973, 5) < 0.75)) FM.set(w, s, key, q.b, q.f); }); };
+  // what a whole community farms: all of its farms change to it, and animals that do not belong on them go
+  FM.focus = (w, s, key) => { const had = T[s.farming]; if (T[key]) s.farming = key; else delete s.farming; if (s.type === 'farming' && (!s.icon || farmIcon(s.icon))) { if (T[key]) s.icon = T[key].icon; else delete s.icon; } if (T[key] && (!s.notes || (had && s.notes === had.about))) s.notes = T[key].about; else if (!T[key] && had && s.notes === had.about) s.notes = ''; if (!T[key]) return; if (FA.on(w)) FA.herds(w, s); delete s.farmsToo; for (const q of FM.list(w, s)) if (q.t !== key || !q.sure) FM.set(w, s, key, q.b, q.f); if (FA.on(w)) FM.remove(w, s, FM.strays(w, s)); };
+  // farms of another kind in a community of one kind that nobody asked for (v1.14.0 mixed them in)
+  FM.others = (w, s) => (T[s.farming] && !s.farmsToo ? FM.list(w, s).filter((q) => q.sure && q.t !== s.farming) : []);
+  const added = (s, key) => { if (T[s.farming] && key !== s.farming) s.farmsToo = 1; };
   // a new plan: its farms take over the kinds that the settlement already had
   wrap(FA, 'herds', function (base, w, s) { const list = base.call(this, w, s), p = list.length && planOf(w, s); if (p) for (const b of farmsOf(p)) if (!b.farm) { const e = list.find((x) => x.b === b.id && T[x.t]); if (e) { b.farm = e.t; dress(b); } } return list; });
 
@@ -58,7 +74,7 @@
   FM.sires = (w, e) => { const q = FA.kind(w, e.kind); return q ? (e.m == null ? auto(e, q) : Math.min(e.m, e.n)) : 0; };
   // 0 to 1: how many of the females have a male to go to. Bees, fish and spiders see to it themselves
   FM.cover = (w, e) => { const q = FA.kind(w, e.kind), S = q && F.sires[q.group]; if (!S || e.m == null || e.n < 2) return 1; const m = FM.sires(w, e); return U.clamp(m * S.per / Math.max(1, e.n - m), 0, 1); };
-  FM.room = (w, e) => { if (e.cap > 0) return Math.max(e.cap, 1); const q = FA.kind(w, e.kind); return !q || e.f === 's' || pets(q.group) ? e.full : Math.max(e.full, Math.round((q.herd || [4, 16])[1] * 1.2)); };
+  FM.room = (w, e) => { if (e.cap > 0) return Math.max(e.cap, 1); const q = FA.kind(w, e.kind); return !q || !(e.f >= 0) || pets(q.group) ? e.full : Math.max(e.full, Math.round((q.herd || [4, 16])[1] * 1.2)); };
   // how long until the farm is full, in days: 0 = it is full, Infinity = never
   FM.fullIn = (w, e) => { const q = FA.kind(w, e.kind), c = FM.cover(w, e), room = FM.room(w, e); if (e.n >= room) return 0; if (!c || e.n < 1) return Infinity; const g = (q.grow || 0.005) * 0.85 * c; return Math.max(0, e.full - e.n) / Math.max(0.01, e.full * g) + Math.log(room / Math.min(room, Math.max(e.n, e.full))) / Math.log(1 + g / 2); };
 
@@ -106,20 +122,35 @@
   const options = (w, now) => Object.entries(F.cats).map(([c, name]) => ({ group: name, items: Object.keys(T).filter((k) => T[k].cat === c && (k === now || !FM.barred(w, k))).map((k) => [k, T[k].name]) })).filter((g) => g.items.length);
   const amount = (o) => `${num(o.n)}${o.unit ? ' ' + o.unit : ''}`, when = (d) => (d < 60 ? Math.max(1, Math.round(d)) + ' days' : d < 700 ? Math.round(d / 30) + ' months' : Math.round(d / 365) + ' years');
   const facts = (w, farms) => { const box = h('div', { class: 'fa-facts' }); for (const o of FM.yields(w, farms)) box.appendChild(row(o.name, amount(o))); return box; };
+  // "25 brown hens" and so on, for a few herds
+  const tally = (w, herds) => { const o = {}; for (const e of herds) { const q = FA.kind(w, e.kind); if (!q) continue; const x = o[q.group] = o[q.group] || { n: 0, full: 0, icon: L.groups[q.group].icon, name: L.groups[q.group].name }; x.n += e.n; x.full += e.full; } return Object.values(o); };
+  const words = (w, herds) => tally(w, herds).map((x) => `${num(x.n)} ${x.name.toLowerCase()}`).join(', ');
+  const strayNote = (w, s, b) => { const out = FM.strays(w, s, b); if (!out.length) return []; return [h('div', { class: 'ev-ask fm-stray' }, h('p', {}, b ? `These do not belong on this farm: ${words(w, out)}.` : `Some farms have animals that do not belong there: ${words(w, out)}.`), h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn primary ev-b', onclick: () => edit(() => FM.remove(w, s, out)) }, 'Take them away'), h('button', { type: 'button', class: 'btn ev-b', onclick: () => edit(() => FM.rehome(w, s, out)) }, 'Give them to the households'), b ? h('button', { type: 'button', class: 'btn ev-b', onclick: () => edit(() => { b.keeps = [...new Set(FM.keeps(w, b.farm, b).concat(out.map((e) => groupOf(w, e))))]; }) }, 'Allow them here') : null))]; };
+  // the list of animals a farm may keep: click one to allow it or to keep it out
+  let scope = 'farm', openRules = false;
+  const rules = (w, key, b) => {
+    const t = T[key], here = b && scope === 'farm', now = FM.keeps(w, key, here ? b : null), R = () => w.fauna.farmRules || (w.fauna.farmRules = {}), changed = here ? !!b.keeps : !!(w.fauna.farmRules || {})[key], every = `Every ${t.name.toLowerCase()} in this world`;
+    const put = (list) => edit(() => { if (here) { if (list) b.keeps = list; else delete b.keeps; } else { if (list) R()[key] = list; else delete R()[key]; } });
+    const groups = Object.keys(L.groups).filter((g) => L.groups[g].farm && (now.includes(g) || g === t.group || !(w.fauna.noDnd && /hippogriffs|drakes|silkers/.test(g)))), chip = (g) => { const on = now.includes(g), own = g === t.group; return h('button', { type: 'button', class: 'fa-chip fm-rule' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', disabled: own, title: own ? 'What this farm is for' : on ? 'Click to keep them out' : 'Click to allow them', onclick: () => put(on ? now.filter((x) => x !== g) : now.concat(g)), html: icon(L.groups[g].icon) + U.esc(L.groups[g].name) }); };
+    const yes = groups.filter((g) => now.includes(g)), no = groups.filter((g) => !now.includes(g)), box = h('details', { class: 'fa-more fm-rules', open: openRules, ontoggle: (e) => { openRules = e.target.open; } }, h('summary', {}, b ? 'Which animals it may keep' : `Which animals ${t.name.toLowerCase()}s may keep`));
+    if (b) box.appendChild(select('These lists are for', [['farm', 'Only this farm'], ['kind', every]], scope, (v) => { scope = v; UI.refreshPanel(); })); else box.appendChild(h('p', { class: 'hint' }, every + '. A single farm can have lists of its own in its town plan.'));
+    box.append(h('small', {}, 'Allowed'), h('div', { class: 'fa-chips' }, yes.map(chip)), h('small', {}, 'Kept out'), h('div', { class: 'fa-chips' }, no.map(chip))); if (changed) box.appendChild(h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn ev-b', onclick: () => put(null) }, here ? 'Use the lists of its kind' : 'Back to the usual lists'))); return box;
+  };
   const farmBox = (w, s, b) => {
-    const key = FM.typeOf(w, s, b), t = T[key], q = { t: key, b, herds: raw(w, s).filter((e) => e.b === b.id) }, box = h('div', { class: 'ld-sec fa-sec fm-sec' }, title('Kind of farm'), h('div', { class: 'fm-pick' }, h('span', { class: 'fm-ico', html: icon(t.icon) }), select('Kind of farm', options(w, key), key, (v) => v !== key && edit(() => FM.set(w, s, v, b)))));
+    const key = FM.typeOf(w, s, b), t = T[key], q = { t: key, b, herds: raw(w, s).filter((e) => e.b === b.id) }, box = h('div', { class: 'ld-sec fa-sec fm-sec' }, title('Kind of farm'), h('div', { class: 'fm-pick' }, h('span', { class: 'fm-ico', html: icon(t.icon) }), select('Kind of farm', options(w, key), key, (v) => v !== key && edit(() => { added(s, v); FM.set(w, s, v, b); }))));
     const acres = FM.acres(key, b); box.append(title('In a year it gives' + (acres ? `, from ${num(acres)} acres` : '')), facts(w, [q])); if (b.vacant || b.style === 'ruined') box.appendChild(h('p', { class: 'hint' }, 'Nobody works this farm now. This is what it could give.'));
     for (const e of q.herds) { const k = FA.kind(w, e.kind), S = k && F.sires[k.group]; if (!k || pets(k.group) || (t.group ? k.group !== t.group : !S)) continue; const days = FM.fullIn(w, e), m = FM.sires(w, e), good = auto(e, k);
       box.append(title(cap(k.many)), h('div', { class: 'fm-herd' }, h('label', {}, h('span', {}, 'Room for'), number('Room for ' + k.many, FM.room(w, e), 1, 100000, (v) => edit(() => { e.cap = Math.max(1, v); if (e.full > e.cap) e.full = Math.max(e.cap, e.n); }))), S ? h('label', {}, h('span', {}, cap(S.many) + ' among them'), number(cap(S.many), m, 0, e.n, (v) => edit(() => { if (v === auto(e, k)) delete e.m; else e.m = v; }))) : null),
         h('p', { class: 'hint' }, (!FA.on(w) ? '' : days === 0 ? 'The farm is full.' : days === Infinity ? (e.n < 1 ? 'The herd is gone. New animals come from the market in time.' : `Without a ${S.one} there are no young, and the numbers stay as they are.`) : `The numbers grow while time runs. The farm is full in about ${when(days)}.`) + (S && m && m < good ? ` ${good} ${good > 1 ? S.many : S.one} would let it grow at full speed.` : '') + (hasPen(t) && S && m ? ` The ${m > 1 ? S.many + ' are' : S.one + ' is'} kept in the pen in the corner.` : ''))); }
-    return box;
+    if (T[b.farm] && FA.on(w)) box.append(...strayNote(w, s, b), rules(w, key, b)); return box;
   };
   const townBox = (w, s, inTown) => {
     if ((MA.isCaveSettlement && MA.isCaveSettlement(s)) || (MA.SettlementFolk && !MA.SettlementFolk.habitable(s))) return null; if (FA.on(w)) FA.herds(w, s); const farms = FM.list(w, s); if (inTown && !farms.length) return null;
     const box = h('div', { class: 'ld-sec fa-sec fm-sec' }, title('Farms')), have = {}; for (const q of farms) have[q.t] = (have[q.t] || 0) + 1;
     if (!inTown) box.appendChild(h('label', { class: 'fld' }, h('span', {}, 'Known for'), select('What it mostly farms', [['', 'A mix that suits the land']].concat(options(w, s.farming)), T[s.farming] ? s.farming : '', (v) => edit(() => FM.focus(w, s, v)))));
     if (farms.length) box.appendChild(h('div', { class: 'fa-chips' }, Object.keys(have).map((k) => h('span', { class: 'fa-chip', title: T[k].about, html: icon(T[k].icon) + `<b>${have[k]}</b> ${U.esc(T[k].name.toLowerCase())}${have[k] > 1 ? 's' : ''}` })))); else box.appendChild(h('p', { class: 'hint' }, FA.on(w) ? 'No farms here yet.' : 'Its farms appear when you open its plan.'));
-    if (farms.length) box.appendChild(h('details', { class: 'fa-more', open: FM.shown, ontoggle: (e) => { FM.shown = e.target.open; } }, h('summary', {}, 'What they give in a year'), facts(w, farms))); return box;
+    if (farms.length) box.appendChild(h('details', { class: 'fa-more', open: FM.shown, ontoggle: (e) => { FM.shown = e.target.open; } }, h('summary', {}, 'What they give in a year'), facts(w, farms))); const odd = FM.others(w, s); if (odd.length && !inTown) { const c = {}; for (const q of odd) c[q.t] = (c[q.t] || 0) + 1; const name = T[s.farming].name.toLowerCase(); box.appendChild(h('div', { class: 'ev-ask fm-odd' }, h('p', {}, `This is a ${name} community, but it also has ${Object.keys(c).map((k) => `${c[k]} ${T[k].name.toLowerCase()}${c[k] > 1 ? 's' : ''}`).join(', ')}.`), h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn primary ev-b', onclick: () => edit(() => FM.focus(w, s, s.farming)) }, `Make it only ${name}s`), h('button', { type: 'button', class: 'btn ev-b', onclick: () => edit(() => { s.farmsToo = 1; }) }, 'Keep them')))); }
+    if (FA.on(w)) { if (!odd.length || inTown) box.append(...strayNote(w, s, null)); if (!inTown && T[s.farming]) box.appendChild(rules(w, s.farming, null)); } return box;
   };
   wrap(UI, 'propsPanel', function (base, ed, ...a) {
     const el = base.call(this, ed, ...a); try {
@@ -136,10 +167,12 @@
   wrap(TE, 'toolSections', function (base) { const s = base.call(this), i = s.findIndex((q) => (q.items || []).some((x) => x.id === 'place:building:farm')); s.splice(i + 1, 0, { title: 'Farms', items: tools('place:building:farm~', 'Click the map (or drag this onto it) to place one.') }); return s; });
   wrap(WE, 'placeSettlement', function (base, type, ...a) { const [t, key] = String(type).split('~'), n = this.world.settlements.length, r = base.call(this, t, ...a), s = this.world.settlements[n]; if (T[key] && s) { FM.focus(this.world, s, key); app().changed(); UI.refreshPanel(); app().requestRender(); } return r; });
   wrap(TE, 'objDefFor', function (base, kind, type) { return base.call(this, kind, String(type).split('~')[0]); });
-  wrap(TE, 'newObject', function (base, kind, type, ...a) { const [t, key] = String(type).split('~'), o = base.call(this, kind, t, ...a); if (o && T[key] && this.stl) FM.set(world(), this.stl, key, o); return o; });
+  wrap(TE, 'newObject', function (base, kind, type, ...a) { const [t, key] = String(type).split('~'), o = base.call(this, kind, t, ...a); if (o && T[key] && this.stl) added(this.stl, key); if (o && T[key] && this.stl) FM.set(world(), this.stl, key, o); return o; });
   // the animals of a farm that is taken off the plan go with it
   wrap(TE, 'deleteSel', function (base, ...a) { const w = world(), s = this.stl, had = this.town ? farmsOf(this.town).filter((b) => b.farm) : [], r = base.apply(this, a); if (s && FA.on(w) && w.fauna.herds[s.id]) { const now = new Set(farmsOf(this.town).map((b) => b.id)), gone = new Set(had.filter((b) => !now.has(b.id)).map((b) => b.id)); if (gone.size) w.fauna.herds[s.id] = w.fauna.herds[s.id].filter((e) => !gone.has(e.b)); } return r; });
   wrap(TE, 'open', function (base, w, s, ...a) { try { if (w && s && FA.on(w)) FA.herds(w, s); } catch (e) { console.error(e); } return base.call(this, w, s, ...a); });
+  wrap(TE, 'snap', function (base) { const w = world(); return base.call(this).slice(0, -1) + ',"fr":' + JSON.stringify((w && w.fauna && w.fauna.farmRules) || null) + '}'; });
+  wrap(TE, 'restore', function (base, s) { const v = JSON.parse(s), w = world(); if ('fr' in v && w && w.fauna) { if (v.fr) w.fauna.farmRules = v.fr; else delete w.fauna.farmRules; } return base.call(this, s); });
   if (MA.Menu) wrap(MA.Menu, 'groundItems', function (base, ed, wx, wy) { const items = base.call(this, ed, wx, wy), i = ed.kind === 'world' ? items.findIndex((q) => q && q.label === 'Found a settlement') : -1; if (i >= 0) items.splice(i + 1, 0, { label: 'Found a farming community', icon: 'barn', disabled: items[i].disabled, sub: Object.keys(T).filter((k) => !FM.barred(ed.world, k)).map((k) => ({ label: T[k].name, icon: T[k].icon, action: () => ed.placeSettlement('farming~' + k, wx, wy) })) }); return items; });
   // undo on the world map also knows the kinds of farms inside the towns
   wrap(WE, 'snap', function (base) { const s = base.call(this), o = {}; for (const id in this.world.towns) for (const b of farmsOf(this.world.towns[id])) if (b.farm) (o[id] = o[id] || {})[b.id] = [b.farm, b.description, b.services]; s.vec = s.vec.slice(0, -1) + ',"farms":' + JSON.stringify(o) + '}'; return s; });
