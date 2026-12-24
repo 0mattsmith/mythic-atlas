@@ -274,8 +274,27 @@
   const LAIRS = { dragon: [1200, 45], monster: [150, 18], danger: [250, 15], dungeon: [80, 8] }; // strength in footmen, reach in miles
   const ROUGH = { mountains: 0.12, cliffs: 0.15, swamp: 0.15, marsh: 0.1, volcanic: 0.4, desert: 0.12, dunes: 0.15, snow: 0.12, tundra: 0.08, ancient: 0.08 };
   W.DANGER = ['Safe', 'Not so safe', 'Slightly dangerous', 'Dangerous', 'Banished'];
-  // How dangerous every cell is for army m: { level: index into DANGER, why: index into reasons, reasons }.
+  // How dangerous every cell is for army m: { level: index into DANGER, score: 0 to 1 (the levels change at DANGER_AT), why: index into reasons, reasons }.
   // seen(o) says whether an army, settlement or marker may be shown, so that a map for players gives nothing away.
+  const DANGER_AT = W.DANGER_AT = [0.2, 0.42, 0.68];
+  // The realms of enemy armies are dangerous all over: red around each army and the settlement it belongs to, fading to
+  // dark orange in the rest of the realm. Gives { v, why } for every cell, 0 outside such realms.
+  const enemyRealms = (w, m, seen, near, towns, side, mine, reason) => {
+    const WW = w.W, H = w.H, mi = cellMiles(w), me = sideOf(m), v = new Float32Array(WW * H), why = new Uint16Array(WW * H), foes = new Map();
+    for (const o of armies(w)) { const k = sideOf(o); if (o === m || !total(o) || !seen(o) || friendly(w, me, k) || !enemies(w, m, o)) continue; const f = foes.get(k) || foes.set(k, { all: 0, at: [] }).get(k), p = W.strength(o); f.all += p; f.at.push([o.x, o.y, p]); const s = homeOf(w, o); if (s && seen(s) && townSide(s) === k) f.at.push([s.x, s.y, p]); }
+    const weight = (p) => Math.min(1, 5 * p / (p + mine)); // a band far too small to hurt this army counts for less
+    for (const [k, f] of foes) {
+      const cells = []; const land = (W.state(w).realms[k] || {}).land, Land = MA.Leaders && MA.Leaders.Land; const line = land && Land && Land.outline ? Land.outline(land) : null;
+      for (let y = 0, i = 0; y < H; y++) {
+        const cuts = []; if (line) for (let a = 0, b = line.length - 1; a < line.length; b = a++) { const [x1, y1] = line[a], [x2, y2] = line[b], c = y + 0.5; if ((y1 > c) !== (y2 > c)) cuts.push(x1 + (c - y1) / (y2 - y1) * (x2 - x1)); }
+        for (let x = 0; x < WW; x++, i++) { if (w.elev[i] <= 0 || w.terrain[i] === T.lake) continue; const j = near[i]; let own = j >= 0 && side[j] === k && seen(towns[j]); if (!own && cuts.length && !(j >= 0 && friendly(w, me, side[j]))) { let n = 0; for (const c of cuts) if (c > x + 0.5) n++; own = n % 2 === 1; } if (own) cells.push(i); }
+      }
+      let far = 0; const gap = cells.map((i) => { let d = Infinity; for (const [x, y] of f.at) d = Math.min(d, Math.hypot(i % WW + 0.5 - x, Math.floor(i / WW) + 0.5 - y)); if (d > far) far = d; return d; });
+      const r0 = Math.max(1, 15 / mi), reach = r0 + clamp(far * 0.7, 40 / mi, 200 / mi), low = 0.42 + 0.16 * weight(f.all), t = reason('Realm of ' + sideName(w, k) + ', whose army is your enemy');
+      cells.forEach((i, n) => { let best = low; if (gap[n] < reach) for (const [x, y, p] of f.at) { const d = Math.hypot(i % WW + 0.5 - x, Math.floor(i / WW) + 0.5 - y), g = clamp((reach - d) / (reach - r0), 0, 1); best = Math.max(best, low + (0.42 + 0.44 * weight(p) - low) * g); } if (best > v[i]) { v[i] = best; why[i] = t; } });
+    }
+    return { v, why };
+  };
   W.danger = (w, m, seen) => {
     const WW = w.W, H = w.H, N = WW * H, mi = cellMiles(w), me = sideOf(m), mine = Math.max(1, W.strength(m)); const calm = new Float32Array(N).fill(1), help = new Float32Array(N).fill(1), top = new Float32Array(N), why = new Uint16Array(N); const level = new Uint8Array(N); const reasons = ['Friendly or quiet land'];
     const reason = (t) => { const i = reasons.indexOf(t); return i >= 0 ? i : reasons.push(t) - 1; };
@@ -292,8 +311,9 @@
     towns.forEach((s, j) => { if (!seen(s)) return; if (hostile(w, me, side[j])) { const v = risk(garrisonStrength(w, s) * (1 + townStats(s).walls * 0.2)), t = reason('Garrison of ' + s.name); spread(s, 8, 30, (i, f) => add(i, v * f, t)); } else if (friendly(w, me, side[j])) spread(s, 8, 24, (i, f) => { help[i] *= 1 - 0.35 * f; }); });
     for (const o of w.markers) { const L = LAIRS[o.type]; if (!L || !seen(o)) continue; const v = risk(L[0]), t = reason(o.name || (MA.MARKERS[o.type] || {}).name || 'A lair'); spread(o, L[1] / 3, L[1], (i, f) => add(i, v * f, t)); }
     const banned = side.map((k, j) => (seen(towns[j]) && W.outlawed(w, k, me) ? reason('Banished by ' + sideName(w, k)) : 0));
-    for (let i = 0; i < N; i++) { const v = (1 - calm[i]) * help[i]; level[i] = v < 0.2 ? 0 : v < 0.42 ? 1 : v < 0.68 ? 2 : 3; if (near[i] >= 0 && banned[near[i]]) { level[i] = 4; why[i] = banned[near[i]]; } }
-    return { level, why, reasons };
+    const foe = enemyRealms(w, m, seen, near, towns, side, mine, reason), score = new Float32Array(N);
+    for (let i = 0; i < N; i++) { let v = 1 - calm[i]; if (foe.v[i] > v) { v = foe.v[i]; if (foe.v[i] > top[i]) why[i] = foe.why[i]; } v *= help[i]; score[i] = v; level[i] = v < DANGER_AT[0] ? 0 : v < DANGER_AT[1] ? 1 : v < DANGER_AT[2] ? 2 : 3; if (near[i] >= 0 && banned[near[i]]) { level[i] = 4; why[i] = banned[near[i]]; } }
+    return { level, score, why, reasons };
   };
 
   // ---------------------------------------------------------------- orders: { kind: march|attack|siege|garrison|patrol, x, y, target }

@@ -22,7 +22,7 @@
     } catch (e) { console.error(e); } finally { a.dmMode = was; }
     return cv;
   };
-  B.pictureUrl = (what, id, dm, side) => what === 'postcard' ? MA.Postcards.url(world(), MA.Vistas.byId(world(), id), side) : new Promise((res) => { const cv = B.picture(what, id, dm, side); if (!cv) { res(''); return; } cv.toBlob((b) => res(b ? URL.createObjectURL(b) : ''), 'image/jpeg', 0.88); });
+  B.pictureUrl = (what, id, dm, side, made) => what === 'postcard' ? MA.Postcards.url(world(), MA.Vistas.byId(world(), id), side, made) : new Promise((res) => { const cv = B.picture(what, id, dm, side); if (!cv) { res(''); return; } cv.toBlob((b) => res(b ? URL.createObjectURL(b) : ''), 'image/jpeg', 0.88); });
   const dropPics = () => { for (const u of pics.values()) Promise.resolve(u).then((q) => q && URL.revokeObjectURL(q)); pics.clear(); };
 
   // ---------------------------------------------------------------- changing the world
@@ -113,7 +113,7 @@
   // keep: stay at the same place on the page
   const draw = (keep, anchor) => {
     if (!S.el) return; stale = false; const w = world(), box = S.el.querySelector('.bk-page'), st = box.scrollTop, had = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.f; pages = B.pages(w, S.dm); let i = pages.findIndex((p) => p.id === S.page); if (i < 0 && S.page !== 'index') { S.page = 'world'; i = 0; }
-    const sheet = h('article', { class: 'bk-sheet' }), next = pages[i + 1], prev = i > 0 ? pages[i - 1] : S.page === 'index' ? pages[pages.length - 1] : null; if (S.page === 'index') sheet.append(...indexPage()); else sheet.append(...render(pages[i].items()));
+    const sheet = h('article', { class: 'bk-sheet' }), next = pages[i + 1], prev = i > 0 ? pages[i - 1] : S.page === 'index' ? pages[pages.length - 1] : null; if (S.page === 'index') sheet.append(...indexPage()); else sheet.append(...render(pages[i].items())); const hint = S.dm && S.page !== 'index' && MA.Postcards && MA.Postcards.hint(() => draw(true)); if (hint) sheet.prepend(hint);
     const turn = (p, t, cls) => (p ? h('button', { type: 'button', class: cls, onclick: () => B.show(p.id) }, t) : h('span')); sheet.append(h('nav', { class: 'bk-turn' }, turn(prev, '◂ ' + (prev || {}).title, 'prev'), turn(S.page === 'index' ? null : next || { id: 'index', title: 'Index' }, (next ? next.title : 'Index') + ' ▸', 'next'))); box.replaceChildren(sheet); box.scrollTop = keep ? st : 0; contents(); bar();
     if (keep && had) { const f = [...sheet.querySelectorAll('[data-f]')].find((q) => q.dataset.f === had); if (f) f.focus({ preventScroll: true }); }
     if (anchor) { const a = [...sheet.querySelectorAll('[data-a]')].find((q) => q.dataset.a === anchor); if (a && !a.matches('.bk-h1')) { a.scrollIntoView({ block: 'center' }); a.classList.add('flash'); setTimeout(() => a.classList.remove('flash'), 1600); } }

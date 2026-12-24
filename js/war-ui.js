@@ -215,14 +215,16 @@
   const SHADES = [[58, 150, 62], [240, 205, 40], [238, 130, 30], [208, 40, 32], [92, 8, 20]];
   let risk = null;
   S.danger = false; S.toggleDanger = () => { S.danger = !S.danger; risk = null; dangerKey(); app().requestRender(); UI.refreshPanel(); };
+  // the colours blend into each other: each is pure in the middle of its level
+  const shade = (v) => { const [a, b, c] = W.DANGER_AT, at = [a / 2, (a + b) / 2, (b + c) / 2, c + 0.12]; if (v <= at[0]) return SHADES[0]; for (let i = 1; i < 4; i++) if (v < at[i]) { const t = (v - at[i - 1]) / (at[i] - at[i - 1]); return SHADES[i - 1].map((q, n) => q + (SHADES[i][n] - q) * t); } return SHADES[3]; };
   const dangerFor = (w, m) => {
     const now = performance.now(); if (risk && risk.id === m.id && risk.w === w && now - risk.t < Math.max(200, risk.cost * 4)) return risk;
-    const key = [app().dmMode, app()._miniVersion, w.W, w.settings.milesPerCell, W.speed(m), Math.round(m.supply == null ? 9 : m.supply), JSON.stringify(w.war ? [w.war.rel, w.war.realms, w.war.pacts] : 0), W.armies(w).map((a) => [a.id, a.x.toFixed(1), a.y.toFixed(1), Math.round(W.strength(a)), a.faction, a.hidden]).join(), w.settlements.map((s) => [s.id, s.x, s.y, s.owner, W.garrisonOf(s), s.hidden]).join()].join('|');
+    const key = [app().dmMode, app()._miniVersion, w.W, w.settings.milesPerCell, W.speed(m), Math.round(m.supply == null ? 9 : m.supply), JSON.stringify(w.war ? [w.war.rel, w.war.realms, w.war.pacts] : 0), W.armies(w).map((a) => [a.id, a.x.toFixed(1), a.y.toFixed(1), Math.round(W.strength(a)), a.faction, a.home, a.hidden]).join(), w.settlements.map((s) => [s.id, s.x, s.y, s.owner, W.garrisonOf(s), s.hidden]).join()].join('|');
     if (risk && risk.id === m.id && risk.w === w && risk.key === key) { risk.t = now; return risk; }
-    const d = W.danger(w, m, seen); const c = document.createElement('canvas'); c.width = w.W; c.height = w.H; const x = c.getContext('2d'), img = x.createImageData(w.W, w.H); for (let i = 0; i < d.level.length; i++) { const s = SHADES[d.level[i]]; img.data[i * 4] = s[0]; img.data[i * 4 + 1] = s[1]; img.data[i * 4 + 2] = s[2]; img.data[i * 4 + 3] = 255; } x.putImageData(img, 0, 0);
+    const d = W.danger(w, m, seen); const c = document.createElement('canvas'); c.width = w.W; c.height = w.H; const x = c.getContext('2d'), img = x.createImageData(w.W, w.H); for (let i = 0; i < d.level.length; i++) { const s = d.level[i] === 4 ? SHADES[4] : shade(d.score[i]); img.data[i * 4] = s[0]; img.data[i * 4 + 1] = s[1]; img.data[i * 4 + 2] = s[2]; img.data[i * 4 + 3] = 255; } x.putImageData(img, 0, 0);
     risk = Object.assign(d, { id: m.id, w, key, c, t: now, cost: performance.now() - now }); return risk;
   };
-  const drawDanger = (ctx, E, m) => { const w = E.world, d = dangerFor(w, m); ctx.save(); ctx.globalAlpha = 0.42; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(d.c, 0, 0, w.W, w.H); ctx.restore(); };
+  const drawDanger = (ctx, E, m) => { const w = E.world, d = dangerFor(w, m); ctx.save(); ctx.globalAlpha = 0.5; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(d.c, 0, 0, w.W, w.H); ctx.restore(); };
   // the key: what the colours mean, and what makes the place under the pointer dangerous
   const dangerKey = () => {
     const w = world(), m = S.danger && app().mode === 'world' && dangerArmy(); let el = $('#dangerkey'); if (!m) { if (el) el.remove(); return; }

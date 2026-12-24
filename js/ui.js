@@ -179,7 +179,6 @@
         wrap.appendChild(h('div', { class: 'form-h this-world' }, 'This World'));
         wrap.appendChild(UI.form(w, [{ k: 'name', label: 'World name', noHistory: true }], () => UI.updateBreadcrumb()));
         wrap.appendChild(h('div', { class: 'stats' }, h('div', {}, h('b', {}, w.W + ' × ' + w.H), ' cells'), h('div', {}, h('b', {}, String(w.settlements.length)), ' settlements'), h('div', {}, h('b', {}, String(Object.keys(w.towns).length)), ' towns designed'), h('div', {}, h('b', {}, String(w.lines.filter((l) => l.kind === 'river').length)), ' rivers')));
-        wrap.appendChild(UI.buttons([{ label: 'Random world…', icon: 'perspective-dice-six-faces-random', action: () => app.newWorldDialog(true) }]));
         wrap.appendChild(h('p', { class: 'hint' }, 'Place a settlement from the left toolbar, then double-click it (or select it and press "Enter Town") to design the town.'));
       }
       return wrap;

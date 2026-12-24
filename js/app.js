@@ -288,7 +288,7 @@
     },
     bindTopbar() {
       const newMenu = $('#new-menu'); $('#btn-new').onclick = (e) => { e.stopPropagation(); const open = newMenu.classList.contains('hidden'); $('#export-menu').classList.add('hidden'); const sm = $('#save-menu'); if (sm) sm.classList.add('hidden'); newMenu.classList.toggle('hidden', !open); };
-      $('#btn-new-world').onclick = () => this.newWorldDialog(); $('#btn-drawing').onclick = () => this.fromDrawing(); const bn = $('#brand-name'); if (bn) bn.title = 'D&D Map Builder v' + (window.MA_VERSION || 'dev'); $('#btn-wizard').onclick = () => MA.wizard.open(); $('#btn-presets').onclick = () => MA.Presets.gallery(); const bx = $('#btn-explore'); if (bx) bx.onclick = () => MA.Explore.open(this.world);
+      $('#btn-new-world').onclick = () => this.newWorldDialog(); $('#btn-random-world').onclick = () => this.newWorldDialog(true); $('#btn-drawing').onclick = () => this.fromDrawing(); const bn = $('#brand-name'); if (bn) bn.title = 'D&D Map Builder v' + (window.MA_VERSION || 'dev'); $('#btn-wizard').onclick = () => MA.wizard.open(); $('#btn-presets').onclick = () => MA.Presets.gallery(); const bx = $('#btn-explore'); if (bx) bx.onclick = () => MA.Explore.open(this.world);
       $('#btn-open').onclick = () => UI.worldsDialog();
       $('#btn-save').onclick = (e) => { e.stopPropagation(); if (MA.Safety) MA.Safety.toggleMenu(); else this.saveNow(); };
       $('#btn-import').onclick = () => this.importProject();
@@ -327,7 +327,7 @@
     async fromDrawing() { if (!MA.SketchImport) return; const img = await MA.SketchImport.pickImage(); if (img) MA.SketchImport.open(img); },
     newWorldDialog(randomOnly) {
       const body = h('div', { class: 'form' });
-      body.innerHTML = `
+      body.innerHTML = `${this.world ? `<p class="hint nw-safe">This makes a separate world. <b>${U.esc(this.world.name)}</b> stays as it is, and you can go back to it under Worlds.</p>` : ''}
         <label class="fld"><span>World name</span><input id="nw-name" type="text" value="${U.esc('The Realm of ' + MA.names.place(U.rng((Math.random() * 1e9) | 0)))}"></label>
         <label class="fld"><span>Map size</span><select id="nw-size"><option value="192x128">Small (192 × 128)</option><option value="320x220" selected>Medium (320 × 220)</option><option value="480x320">Large (480 × 320)</option><option value="640x440">Huge (640 × 440)</option><option value="custom">Custom…</option></select></label>
         <div class="row2 hidden" id="nw-custom"><label class="fld"><span>Width</span><input id="nw-w" type="number" min="64" max="1000" value="400"></label><label class="fld"><span>Height</span><input id="nw-h" type="number" min="48" max="1000" value="280"></label></div>

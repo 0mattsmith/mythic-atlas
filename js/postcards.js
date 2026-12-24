@@ -12,7 +12,8 @@
 
    Kept pictures of a world are fetched during the loading screen (P.preload). Missing ones are painted one by one while
    nobody touches the app (tend), so that they are there when somebody looks. A world that is opened for the first time gets
-   a screen that paints them all (P.greet).
+   a screen that paints them all (P.greet). All of that happens only while automatic painting is on (P.on), which it is not at
+   first: then a settlement or realm offers Create Vista like everything else, and keeps the picture it has until it is asked for a new one.
 
    Hidden things are never painted, so the same card is right for the DM and for players. */
 'use strict';
@@ -27,6 +28,15 @@
   const V = () => MA.Vistas; P.VERSION = VERSION;
   P.can = (s) => !!s && !!s.vista || !!s && !!MA.SETTLEMENTS[s.type] && !(MA.isCaveSettlement && MA.isCaveSettlement(s));
   P.planned = (w, s) => !!(s.townId && w.towns[s.townId]);
+
+  // ---------------------------------------------------------------- painted by itself, or only when asked
+  // The app setting is kept in this browser. A world can follow it (nothing saved) or say 'on' or 'off' itself: world.settings.vistas.
+  const AUTO = 'ma:vista:auto', HINT = 'ma:vista:hint', get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* not kept */ } };
+  P.appOn = () => get(AUTO) === '1';
+  P.on = (w) => { const v = w && w.settings && w.settings.vistas; return v === 'on' || (v !== 'off' && P.appOn()); };
+  const switched = (was) => { const w = world(); UI.refreshPanel(); look(); if (w && P.on(w) && !was) P.welcome(w); };
+  P.setApp = (v) => { const was = P.on(world()); put(AUTO, v ? '1' : null); switched(was); };
+  P.setWorld = (w, v) => { const was = P.on(w); if (v === 'on' || v === 'off') w.settings.vistas = v; else delete w.settings.vistas; MA.app.changed(); switched(was); };
 
   // ---------------------------------------------------------------- what a picture depends on
   const turnOf = (s) => (((s.vista ? s.turn : s.postcard && s.postcard.turn) || 0) % VIEWS + VIEWS) % VIEWS;
@@ -56,6 +66,13 @@
   const load = async (k) => { try { const d = await db(); return await new Promise((ok) => { const st = d.transaction('cards', 'readwrite').objectStore('cards'), q = st.get(k); q.onsuccess = () => { const r = q.result; if (r) st.put(Object.assign(r, { at: Date.now() })); ok(r ? r.blob : null); }; q.onerror = () => ok(null); }); } catch (e) { return null; } };
   const store = async (k, blob) => { try { kept.add(k); const d = await db(), st = d.transaction('cards', 'readwrite').objectStore('cards'); st.put({ key: k, blob, at: Date.now() }); const n = st.count(); n.onsuccess = () => { let over = n.result - STORE; if (over > 0) st.index('at').openCursor().onsuccess = (e) => { const c = e.target.result; if (c && over-- > 0) { c.delete(); c.continue(); } }; }; } catch (e) { /* it is painted again next time */ } };
   const picture = (blob) => new Promise((ok, no) => { const u = URL.createObjectURL(blob), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => { URL.revokeObjectURL(u); no(new Error('unreadable picture')); }; im.src = u; });
+
+  // The last picture of every settlement and realm, so that it can still be shown after the place has changed: world and id -> key
+  const LAST = 'ma:vista:last'; let lasts = null, saving = 0; const whose = (w, s) => w.id + ':' + s.id;
+  const lastOf = (w, s) => { if (!lasts) { try { lasts = new Map(JSON.parse(get(LAST) || '[]')); } catch (e) { lasts = new Map(); } } return lasts.get(whose(w, s)); };
+  const keepLast = (w, s, k) => { if ((s.vista && s.vista !== 'realm') || lastOf(w, s) === k) return; const q = whose(w, s); lasts.delete(q); lasts.set(q, k); while (lasts.size > STORE) lasts.delete(lasts.keys().next().value); clearTimeout(saving); saving = setTimeout(() => put(LAST, JSON.stringify([...lasts])), 400); };
+  // the picture to show when nothing is painted by itself: today's, else the last one
+  const pick = (w, s) => { const has = (k) => k && (mem.has(k) || kept.has(k)), k = P.key(w, s), l = lastOf(w, s); return has(k) ? { k } : has(l) ? { k: l, old: true } : null; };
 
   // ---------------------------------------------------------------- painting, one picture at a time
   // A settlement that was never designed shows the plan it would get when it is first opened. That plan is not saved.
@@ -91,12 +108,12 @@
   // Painters at work: one, or up to three side by side while the first pictures of a world are made without the graphics card.
   const hands = [], painter = (i) => { clearTimeout(idle); if (!hands[i]) hands[i] = thread(i).then((t) => { P.threaded = !!t; return t || (kit = kit || here()); }); return hands[i]; };
   const dismiss = (i) => { const q = hands[i]; hands[i] = null; if (q) q.then((t) => t.end()); };
-  const rest = () => { clearTimeout(idle); idle = setTimeout(() => { if (!busy) hands.forEach((q, i) => dismiss(i)); }, 300000); };
+  const rest = () => { clearTimeout(idle); idle = setTimeout(() => { if (!busy) hands.forEach((q, i) => dismiss(i)); }, 60000); };
   let batch = false; const lanes = () => (batch && P.soft && P.threaded ? Math.max(1, Math.min(3, Math.floor((navigator.hardwareConcurrency || 2) / 3))) : 1);
   const paint = async (w, s, k, i) => {
     const old = await load(k); if (old) { try { return await picture(old); } catch (e) { /* damaged: paint it again */ } }
     const t0 = performance.now(); let blob = null; for (let go = 0; !blob; go++) { const p = await painter(i); try { blob = await p.paint(P.brief(w, s), { turn: turnOf(s), fine: slow || go ? 1 : 1.5, soft: gentle() || P.soft }, w, s); } catch (e) { if (go) throw e; console.warn('postcard, once more:', e); dismiss(i); } } // a graphics card that gave up often manages the second time
-    if (performance.now() - t0 > 12000 && painted++) slow = true; /* the first one has the shaders to compile */ if (P.key(w, s) === k) store(k, blob); return picture(blob);
+    if (performance.now() - t0 > 12000 && painted++) slow = true; /* the first one has the shaders to compile */ if (P.key(w, s) === k) { store(k, blob); keepLast(w, s, k); } return picture(blob);
   };
   const lane = async (i) => {
     while (line.length && i < lanes()) {
@@ -113,15 +130,17 @@
   // fetch what was painted earlier, for at most ms; what is left comes in afterwards
   P.preload = (w, ms) => {
     tended = w; const job = (async () => {
-      const d = await db(), keys = await new Promise((ok, no) => { const q = d.transaction('cards').objectStore('cards').getAllKeys(); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); kept.clear(); for (const k of keys) kept.add(k); if (!kept.size) return;
-      let t = performance.now(); for (const s of all(w)) { const k = P.key(w, s); if (kept.has(k) && !mem.has(k)) { const b = await new Promise((ok) => { const q = d.transaction('cards').objectStore('cards').get(k); q.onsuccess = () => ok(q.result && q.result.blob); q.onerror = () => ok(null); }); if (b) await picture(b).then((im) => remember(k, im), () => {}); } if (performance.now() - t > 12) { await breath(); t = performance.now(); } if (world() !== w) return; }
+      const d = await db(), keys = await new Promise((ok, no) => { const q = d.transaction('cards').objectStore('cards').getAllKeys(); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); kept.clear(); for (const k of keys) kept.add(k); if (!kept.size) return; const auto = P.on(w);
+      let t = performance.now(); for (const s of all(w)) { const k = P.key(w, s); if (kept.has(k)) keepLast(w, s, k); if (auto && kept.has(k) && !mem.has(k)) { const b = await new Promise((ok) => { const q = d.transaction('cards').objectStore('cards').get(k); q.onsuccess = () => ok(q.result && q.result.blob); q.onerror = () => ok(null); }); if (b) await picture(b).then((im) => remember(k, im), () => {}); } if (performance.now() - t > 12) { await breath(); t = performance.now(); } if (world() !== w) return; }
     })().catch((e) => console.warn('kept pictures', e)); return Promise.race([job, new Promise((r) => setTimeout(r, ms))]);
   };
   let touched = performance.now(), at = 0; for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart']) addEventListener(e, () => { touched = performance.now(); }, { capture: true, passive: true });
   const elsewhere = () => document.hidden || (MA.Explore && MA.Explore.active) || document.querySelector('#globe, #loading, .rm.open, .pc-view, .pc-making, .modal-back');
   P.quiet = true; // false: only paint what is looked at
+  // Painting shares the graphics card with the map, so it waits for a real pause: longer where a picture takes long
+  const PAUSE = 8000, pause = () => (slow || P.soft ? PAUSE * 2.5 : PAUSE);
   const tend = () => {
-    const w = world(); if (!w) return; if (w !== tended) { P.welcome(w); return; } if (!P.quiet || showing || busy || line.length || performance.now() - touched < 2500 || elsewhere()) return;
+    const w = world(); if (!w) return; if (w !== tended) { P.welcome(w); return; } if (!P.quiet || !P.on(w) || showing || busy || line.length || performance.now() - touched < pause() || elsewhere()) return;
     const l = order(w), t = performance.now(); for (let n = 0; n < l.length && performance.now() - t < 8; n++) { const s = l[at++ % l.length], k = P.key(w, s); if (mem.has(k) || kept.has(k) || bad.has(k)) continue; P.painting(w, s, () => world() === w && performance.now() - touched > 1000).then(() => setTimeout(tend, 200)); return; }
   };
   setInterval(tend, 2500);
@@ -131,10 +150,10 @@
   const SEEN = 'ma:vista:worlds', seenWorlds = () => { try { return JSON.parse(localStorage.getItem(SEEN) || '[]'); } catch (e) { return []; } }; let showing = null;
   const howLong = (ms) => (ms < 50000 ? (ms < 12000 ? 'Almost done' : 'Less than a minute left') : `About ${Math.round(ms / 60000) || 1} ${Math.round(ms / 60000) > 1 ? 'minutes' : 'minute'} left`);
   P.greet = async (w) => {
-    if (showing || !P.quiet || !w || world() !== w || seenWorlds().includes(w.id) || document.querySelector('.modal-back, #globe')) return; const all = [], l = order(w); let t = performance.now(); for (const s of l) { const k = P.key(w, s); if (!mem.has(k) && !kept.has(k)) all.push(s); if (performance.now() - t > 12) { await breath(); t = performance.now(); } } if (world() !== w) return;
+    if (showing || !P.quiet || !P.on(w) || !w || world() !== w || seenWorlds().includes(w.id) || document.querySelector('.modal-back, #globe')) return; const all = [], l = order(w); let t = performance.now(); for (const s of l) { const k = P.key(w, s); if (!mem.has(k) && !kept.has(k)) all.push(s); if (performance.now() - t > 12) { await breath(); t = performance.now(); } } if (world() !== w) return;
     try { localStorage.setItem(SEEN, JSON.stringify(seenWorlds().concat(w.id).slice(-300))); } catch (e) { /* it is shown again next time */ } if (all.length < 3) return;
     const total = l.length, was = document.activeElement; let done = total - all.length, open = true, fails = 0; const count1 = h('b', {}), left = h('span', {}), bar = h('i', {}), track = h('div', { class: 'pc-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-label': 'Painted ' + N.all }, bar), frame = h('div', { class: 'pc-easel' }, h('span', { class: 'pc-wait' }, 'Mixing the paints…')), go = h('button', { type: 'button', class: 'btn primary', onclick: () => shut() }, 'Carry on to the map');
-    const el = showing = h('div', { class: 'pc-greet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Painting the ' + N.all }, h('div', { class: 'pc-greet-in' }, h('h2', {}, 'Painting the ' + N.all), h('p', {}, `Every settlement and realm of ${w.name || 'this world'} gets its ${N.a} now. This happens once. Later, only what changes is painted again.`), frame, track, h('div', { class: 'pc-count' }, count1, left), go, h('small', {}, 'The rest are painted whenever you pause for a moment.')));
+    const el = showing = h('div', { class: 'pc-greet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Painting the ' + N.all }, h('div', { class: 'pc-greet-in' }, h('h2', {}, 'Painting the ' + N.all), h('p', {}, `Every settlement and realm of ${w.name || 'this world'} gets its ${N.a} now. This happens once. Later, only what changes is painted again.`), frame, track, h('div', { class: 'pc-count' }, count1, left), go, h('small', {}, 'The rest are painted whenever you pause for a moment. You can turn this off under Settings.')));
     const key = (e) => { e.stopImmediatePropagation(); if (e.key === 'Escape') { e.preventDefault(); shut(); } else if (e.key === 'Tab') { e.preventDefault(); go.focus(); } }, shut = () => { if (!open) return; open = false; showing = null; batch = false; document.removeEventListener('keydown', key, true); el.classList.add('off'); setTimeout(() => el.remove(), 350); if (was && was.isConnected && was.focus) was.focus(); };
     const tell = (ms) => { count1.textContent = `${done} of ${total}`; left.textContent = ms ? howLong(ms) : ''; bar.style.width = done / total * 100 + '%'; track.setAttribute('aria-valuenow', done); }; tell(0); document.addEventListener('keydown', key, true); document.body.appendChild(el); go.focus(); await P.ready();
     batch = true; const queue = all.slice(), times = []; const work = async (first) => {
@@ -179,28 +198,40 @@
     const base = M + ph, name = s.name || (s.vista ? s.type || 'Unnamed place' : 'Unnamed settlement'), room = 1230; g.fillStyle = INK; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; fit(g, name, '700 $px ' + CAPS, 66, room); g.fillText(name, M + 6, base + 77); const sub = under(w, s); g.fillStyle = '#6b5136'; fit(g, sub, 'italic $px ' + SERIF, 33, room); g.fillText(sub, M + 8, base + 120);
     seal(g, W - M - 118, base + 32, 92, s); return cv;
   };
+  const shown = async (w, s, side) => { const q = pick(w, s), [img] = await Promise.all([q && P.kept(q.k), P.ready()]); return img ? P.card(w, s, img, side) : null; };
   P.ready = () => Promise.all([document.fonts.load('700 40px Cinzel'), document.fonts.load('italic 30px "IM Fell English"')]).catch(() => {});
   P.make = async (w, s, need, side) => { const [img] = await Promise.all([P.painting(w, s, need), P.ready()]); return img ? P.card(w, s, img, side) : null; };
-  P.url = async (w, s, side) => { const cv = await P.make(w, s, null, side); return cv ? new Promise((ok) => cv.toBlob((b) => ok(b ? URL.createObjectURL(b) : ''), 'image/jpeg', 0.9)) : ''; };
+  // made: only a picture that is there already
+  P.url = async (w, s, side, made) => { const cv = made ? await shown(w, s, side) : await P.make(w, s, null, side); return cv ? new Promise((ok) => cv.toBlob((b) => ok(b ? URL.createObjectURL(b) : ''), 'image/jpeg', 0.9)) : ''; };
 
   // ---------------------------------------------------------------- a card on screen: it keeps itself up to date for as long as it is shown
-  const live = new Set(), about = (w, s) => [P.key(w, s), under(w, s), s.name, s.owner, s.type, s.icon, s.capital].join('|');
-  const swap = (f, cv) => { cv.className = 'pc-img'; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', N.one + ' of ' + (f.s.name || 'the settlement')); f.box.replaceChildren(cv); f.el.classList.remove('busy'); };
+  const live = new Set(), about = (w, s) => [P.key(w, s), P.on(w) ? 'on' : (pick(w, s) || {}).k, under(w, s), s.name, s.owner, s.type, s.icon, s.capital].join('|');
+  const swap = (f, cv) => { cv.className = 'pc-img'; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', N.one + ' of ' + (f.s.name || 'the settlement')); f.box.replaceChildren(cv); f.el.classList.remove('busy', 'pc-none'); f.more.replaceChildren(); };
+  const button = (text, title, on, main) => h('button', { type: 'button', class: 'btn' + (main ? ' primary' : ''), title, onclick: on }, text);
+  // nothing painted yet, and nothing is painted by itself: whoever wants a picture asks for it
+  const none = (f) => { f.el.classList.remove('busy'); f.el.classList.add('pc-none'); f.box.replaceChildren(); f.more.replaceChildren(...(MA.app.dmMode ? [V().maker(() => P.create(f.s), 'Paint what this looks like')] : [])); };
   // a painting that fails says so, and can be asked for again
   const sorry = (f, why) => { f.el.classList.remove('busy'); f.box.replaceChildren(h('div', { class: 'pc-wait pc-fail', title: why }, h('span', {}, `The ${N.a} could not be painted.`), h('small', {}, why), h('span', { class: 'btn pc-again', role: 'button', tabindex: '0', onclick: (e) => { e.stopPropagation(); bad.delete(P.key(world(), f.s)); f.box.replaceChildren(); fill(f); } }, 'Try again'))); };
   const fill = async (f) => {
-    const w = world(), now = about(w, f.s); f.shown = now; const k = P.key(w, f.s); if (!mem.has(k)) { f.el.classList.add('busy'); if (!f.box.firstChild) f.box.appendChild(h('div', { class: 'pc-wait' }, `Painting the ${N.a}…`)); }
+    const w = world(), now = about(w, f.s); f.shown = now;
+    if (!P.on(w)) { const q = pick(w, f.s); if (!q) { none(f); return; } const cv = await shown(w, f.s, f.side); if (f.shown !== now) return; if (!cv) { kept.delete(q.k); none(f); return; } swap(f, cv); if (!q.old) keepLast(w, f.s, q.k); else if (MA.app.dmMode) f.more.replaceChildren(h('p', { class: 'hint pc-old' }, `This place has changed since its ${N.a} was painted.`), h('div', { class: 'pc-tools' }, button('Update ' + N.one, 'Paint it again as it is now', () => P.create(f.s), true))); return; }
+    f.el.classList.remove('pc-none'); f.more.replaceChildren(); const k = P.key(w, f.s); if (!mem.has(k)) { f.el.classList.add('busy'); if (!f.box.firstChild) f.box.appendChild(h('div', { class: 'pc-wait' }, `Painting the ${N.a}…`)); }
     const cv = await P.make(w, f.s, () => f.el.isConnected || Date.now() - f.born < 600, f.side); if (f.shown !== now) return; if (cv) { swap(f, cv); return; } const why = P.why(w, f.s); if (why) sorry(f, why); else if (f.el.isConnected) f.shown = ''; /* it changed on the way: look() starts again */
   };
   const look = () => { const w = world(); for (const f of live) { if (!f.el.isConnected) { if (Date.now() - f.born > 1500) live.delete(f); continue; } if (!w || (f.s.vista ? !V().alive(w, f.s) : !w.settlements.includes(f.s))) continue; const a = about(w, f.s); if (a === f.shown) { f.seen = ''; continue; } if (a === f.seen) { f.seen = ''; fill(f); } else f.seen = a; } }; // two looks alike: the change has settled
   setInterval(look, 1400);
   const redo = (s) => { for (const f of live) if (f.s === s) fill(f); };
-  const turn = (s) => { const a = MA.app; a.ed.checkpoint(); if (a.ed !== a.worldEd) a.worldEd.checkpoint(); const t = (turnOf(s) + 1) % VIEWS; if (s.vista) { const r = MA.War.realm(world(), s.name); s.turn = t; if (t) r.vista = { turn: t }; else delete r.vista; } else if (t) s.postcard = { turn: t }; else delete s.postcard; a.changed(); redo(s); };
+  const turn = (s) => { const a = MA.app; a.ed.checkpoint(); if (a.ed !== a.worldEd) a.worldEd.checkpoint(); const t = (turnOf(s) + 1) % VIEWS; if (s.vista) { const r = MA.War.realm(world(), s.name); s.turn = t; if (t) r.vista = { turn: t }; else delete r.vista; } else if (t) s.postcard = { turn: t }; else delete s.postcard; a.changed(); if (P.on(world())) redo(s); else P.create(s); };
+  // painted because somebody asked, behind the screen that js/vistas.js shows for it
+  P.create = async (s) => {
+    const w = world(), me = V().hold(s); if (!me) return; await new Promise((r) => setTimeout(r, 60)); const k = P.key(w, s); let img = null, why = ''; try { P.again(k); img = await P.painting(w, s, me.on); why = img ? '' : P.why(w, s); } catch (e) { console.error(e); why = e.message || String(e); }
+    const on = me.on(); me.end(); if (world() !== w) return; redo(s); if (!on) return; if (img) { if (!document.querySelector('.pc-view')) P.open(s); } else MA.dom.toast(`The ${N.a} could not be painted. ${why}`.trim(), 'error', 6000);
+  };
   P.saveCard = (cv, s) => cv.toBlob((b) => MA.storage.download(b, MA.storage.safeName((s.name || s.type || 'place') + ' ' + N.a) + '.jpg'), 'image/jpeg', 0.94);
-  const save = async (s) => { const w = world(), cv = await P.make(w, s); if (!cv) { MA.dom.toast(`The ${N.a} could not be painted.`, 'error', 4000); return; } cv.toBlob((b) => MA.storage.download(b, MA.storage.safeName((s.name || 'settlement') + ' ' + N.a) + '.jpg'), 'image/jpeg', 0.94); };
+  const save = async (s) => { const w = world(), cv = P.on(w) ? await P.make(w, s) : await shown(w, s); if (!cv) { MA.dom.toast(`The ${N.a} could not be painted.`, 'error', 4000); return; } cv.toBlob((b) => MA.storage.download(b, MA.storage.safeName((s.name || 'settlement') + ' ' + N.a) + '.jpg'), 'image/jpeg', 0.94); };
   const tools = (s) => h('div', { class: 'pc-tools' }, MA.app.dmMode ? h('button', { type: 'button', class: 'btn', title: 'Paint it from another side', onclick: () => turn(s) }, 'Another view') : null, h('button', { type: 'button', class: 'btn', title: `Save this ${N.a} as a picture`, onclick: () => save(s) }, 'Save picture'));
   P.figure = (s, opt) => {
-    opt = opt || {}; const box = h(opt.big ? 'div' : 'button', opt.big ? { class: 'pc-box' } : { type: 'button', class: 'pc-box', title: 'See it large', onclick: () => { if (box.querySelector('.pc-img')) P.open(s); } }), el = h('figure', { class: 'postcard' + (opt.cls ? ' ' + opt.cls : '') }, box, tools(s)), f = { el, box, s, side: opt.side || 760, born: Date.now(), shown: '', seen: '' }; live.add(f); const w = world(), img = mem.get(P.key(w, s)); if (img && document.fonts.check('700 40px Cinzel')) { f.shown = about(w, s); swap(f, P.card(w, s, img, f.side)); } else fill(f); return el;
+    opt = opt || {}; const more = h('div', { class: 'pc-more' }), box = h(opt.big ? 'div' : 'button', opt.big ? { class: 'pc-box' } : { type: 'button', class: 'pc-box', title: 'See it large', onclick: () => { if (box.querySelector('.pc-img')) P.open(s); } }), el = h('figure', { class: 'postcard' + (opt.cls ? ' ' + opt.cls : '') }, box, more, tools(s)), f = { el, box, more, s, side: opt.side || 760, born: Date.now(), shown: '', seen: '' }; live.add(f); const w = world(), img = mem.get(P.key(w, s)); if (img && document.fonts.check('700 40px Cinzel')) { f.shown = about(w, s); swap(f, P.card(w, s, img, f.side)); } else fill(f); return el;
   };
   P.open = (s) => P.view(s);
   // large, over everything. cv: a finished card, for what does not keep itself up to date
@@ -209,11 +240,25 @@
     const x = h('button', { type: 'button', class: 'btn pc-shut', onclick: shut }, 'Close'), back = h('div', { class: 'pc-view', role: 'dialog', 'aria-modal': 'true', 'aria-label': N.one + ' of ' + (s.name || 'the settlement'), onclick: (e) => { if (e.target === back) shut(); } }, cv ? h('figure', { class: 'postcard' }, h('div', { class: 'pc-box' }, cv), h('div', { class: 'pc-tools' }, h('button', { type: 'button', class: 'btn', onclick: () => P.saveCard(cv, s) }, 'Save picture'))) : P.figure(s, { big: true, side: 1600 })); if (cv) cv.className = 'pc-img'; back.querySelector('.pc-tools').appendChild(x); document.addEventListener('keydown', key, true); document.body.appendChild(back); x.focus();
   };
 
+  // ---------------------------------------------------------------- the settings: for the app under Settings, for one world under This World
+  const ofWorld = (w) => { const pick = h('select', {}, [['', `As in the app settings (${P.appOn() ? 'on' : 'off'})`], ['on', 'On in this world'], ['off', 'Off in this world']].map(([v, t]) => h('option', { value: v, selected: v === (w.settings.vistas || '') }, t))); pick.addEventListener('change', () => P.setWorld(w, pick.value)); return h('div', { class: 'form pc-set' }, h('label', { class: 'fld', title: `Paint a ${N.a} of every settlement and realm by itself` }, h('span', {}, `Automatic ${N.many}`), pick)); };
+  const prefs = () => {
+    const Pal = MA.Palette; if (!Pal || !Pal.prefsSection) return; const base = Pal.prefsSection;
+    Pal.prefsSection = function () { const box = base.apply(this, arguments); try { const on = h('input', { type: 'checkbox', checked: P.appOn() }); on.addEventListener('change', () => P.setApp(on.checked)); const at = box.querySelector('.hint'); (at || box.lastChild).after(h('label', { class: 'fld chk pc-app' }, on, h('span', {}, `Paint ${N.many} of settlements and realms automatically`)), h('p', { class: 'hint' }, `A ${N.a} is a painted picture of a place. When this is off, press Create ${N.one} on anything you want to see. A world can have its own choice under This World.`)); } catch (e) { console.error(e); } return box; };
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prefs); else prefs();
+  // The booklet mentions it, until it is turned on or waved away. A world that says off itself is left alone.
+  P.hint = (done) => {
+    const w = world(); if (!w || P.on(w) || w.settings.vistas === 'off' || get(HINT)) return null; const away = () => { put(HINT, '1'); el.remove(); };
+    const el = h('aside', { class: 'pc-hint' }, h('div', { class: 'pc-brush', html: MA.icon.svg('quill') }), h('div', {}, h('b', {}, `Would you like pictures in your booklet?`), h('p', {}, `The app can paint a ${N.a} of every settlement and realm. It paints while you pause, which can slow down some computers. You can change this under Settings at any time.`), h('div', { class: 'pc-tools' }, button(`Turn on ${N.many}`, 'Paint them automatically, in every world', () => { away(); P.setApp(true); if (done) done(); }, true), button('Not now', 'Do not suggest it again', away)))); return el;
+  };
+
   // ---------------------------------------------------------------- where it is shown: the side panel of a settlement, on the map and inside it
   const panel0 = UI.propsPanel;
   UI.propsPanel = function (ed) {
     const el = panel0.apply(this, arguments); try {
       const many = ed && ed.multiList && ed.multiList(), o = ed && !many && ed.sel && ed.getSel && ed.getSel(), s = ed && ed.kind === 'world' ? (o && ed.sel.type === 'settlement' ? o : null) : ed && ed.kind === 'town' && !o && !many ? ed.stl : null;
+      const form = !s && el && el.querySelector && el.querySelector(':scope > .this-world + .form'), w = world(); if (form && w) form.after(ofWorld(w)); if (el && el.classList && el.classList.contains('ld-panel')) return el; /* a realm or a leader is on the panel, not the selected settlement */
       if (s && el && el.querySelector && P.can(s)) { const at = ed.kind === 'world' ? el.querySelector(':scope > .p-head') : [...el.querySelectorAll(':scope > .form-h')].find((q) => q.textContent === 'This Settlement'); if (at) at.after(P.figure(s)); }
     } catch (e) { console.error(e); } return el;
   };
