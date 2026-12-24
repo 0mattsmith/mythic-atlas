@@ -142,10 +142,10 @@
   FA.stock = (w, s, f, type) => stockFarm(w, s, f, landRound(w, s), U.rng((rand(w) * 1e9) | 0), type); FA.landRound = landRound;
   // the herds of a settlement. A place that has none yet gets them the first time anybody asks
   FA.herds = (w, s) => {
-    if (!FA.on(w) || !s) return []; const F = of(w), had = F.herds[s.id]; if (!lives(s)) return []; const farms = FA.farmsIn(w, s), sd = U.hashStr(s.id + F.seed); let list = had;
-    if (!list) { const land = landRound(w, s), r = U.rng(sd), n = farms && farms.length ? farms.length : FARMS[s.type] || Math.max(1, Math.round(2.4 * (MA.SETTLEMENTS[s.type] || { r: 1 }).r)); list = []; for (let i = 0; i < n; i++) list.push(...stockFarm(w, s, i, land, r)); if ((MA.SETTLEMENTS[s.type] || { r: 1 }).r >= 1.1) { const war = /castle|fortified|city|capital/.test(s.type) && r() < 0.7, k = breed(w, s, 'horses', land, r, war ? ['horse-war'] : null); if (k) list.push(newHerd(w, k, 's', r, 1.2)); } F.herds[s.id] = list; if (farms) F.set = Object.assign(F.set || {}, { [s.id]: 1 }); }
+    if (!FA.on(w) || !s) return []; const F = of(w), had = F.herds[s.id]; if (!lives(s)) return []; const open = s.farmStart != null, farms = FA.farmsIn(w, s), sd = U.hashStr(s.id + F.seed); let list = had;
+    if (!list) { const land = landRound(w, s), r = U.rng(sd), n = open ? s.farmStart : farms && farms.length ? farms.length : FARMS[s.type] || Math.max(1, Math.round(2.4 * (MA.SETTLEMENTS[s.type] || { r: 1 }).r)); list = []; for (let i = 0; i < n; i++) list.push(...stockFarm(w, s, i, land, r)); if ((MA.SETTLEMENTS[s.type] || { r: 1 }).r >= 1.1) { const war = /castle|fortified|city|capital/.test(s.type) && r() < 0.7, k = breed(w, s, 'horses', land, r, war ? ['horse-war'] : null); if (k) list.push(newHerd(w, k, 's', r, 1.2)); } F.herds[s.id] = list; if (farms) F.set = Object.assign(F.set || {}, { [s.id]: 1 }); }
     if (farms && list.length) { // now that there is a plan, every herd gets a farm that really stands there
-      if (!(F.set || {})[s.id]) { F.set = Object.assign(F.set || {}, { [s.id]: 1 }); const top = Math.max(-1, ...list.map((e) => (e.f >= 0 ? e.f : -1))), land = landRound(w, s), r = U.rng(sd + 1); for (let i = top + 1; i < farms.length; i++) list.push(...stockFarm(w, s, i, land, r)); }
+      if (!(F.set || {})[s.id] && !open) { F.set = Object.assign(F.set || {}, { [s.id]: 1 }); const top = Math.max(-1, ...list.map((e) => (e.f >= 0 ? e.f : -1))), land = landRound(w, s), r = U.rng(sd + 1); for (let i = top + 1; i < farms.length; i++) list.push(...stockFarm(w, s, i, land, r)); }
       const ids = new Set(farms.map((b) => b.id)), stable = stablesIn(w, s), home = {}; for (const e of list) if (e.f >= 0 && e.b && ids.has(e.b)) home[e.f] = e.b; const kept = {}; for (const e of list) if (e.t && home[e.f]) kept[home[e.f]] = e.t; const left = farms.filter((b) => !Object.values(home).includes(b.id));
       for (const e of list) { if (e.f === 's') { if (stable) e.b = stable.id; else delete e.b; continue; } if (e.f === 'h') { delete e.b; continue; } if (!home[e.f]) { const lead = list.find((x) => x.f === e.f && !/dogs|cats/.test((FA.kind(w, x.kind) || {}).group)) || e, ok = (b) => !MA.Farms || MA.Farms.takes(w, b, lead, kept[b.id]), i = left.findIndex(ok), more = i < 0 ? farms.filter(ok) : [], b = i >= 0 ? left.splice(i, 1)[0] : more[e.f % more.length]; if (b) { home[e.f] = b.id; if (lead.t) kept[b.id] = lead.t; } } /* never onto a farm that keeps no such animals */ if (home[e.f]) e.b = home[e.f]; else delete e.b; }
     } return list;
@@ -165,7 +165,7 @@
   const say = (w, icon, text, at, hid) => W.log(w, icon, cap(text), at, hid || (at && at.hidden) ? { hid: 1 } : {});
   const lose = (w, e, n) => { const q = FA.kind(w, e.kind), had = e.n; e.n = Math.max(0, e.n - Math.max(0, Math.round(n))); if (e.stars && e.stars.length && e.n < had && (e.n < e.stars.length || rand(w) < 0.12 * (had - e.n) / Math.max(1, had) * 4)) { const x = e.stars.splice(Math.floor(rand(w) * e.stars.length), 1)[0]; if (!e.stars.length) delete e.stars; return { n: had - e.n, star: x, q }; } return { n: had - e.n, q }; };
   const mourn = (w, r, at, hid) => { if (r.star) say(w, 'tombstone', `${r.star.name}, the ${r.star.what}, is dead.`, at, hid); };
-  const BIG = { cattle: 1, horses: 1, donkeys: 1 }, small = (g) => !BIG[g];
+  const BIG = { cattle: 1, horses: 1, donkeys: 1, camels: 1 }, small = (g) => !BIG[g];
   // a pack takes animals from a settlement, or only from the herds that `ok` allows
   FA.takeFrom = (w, s, p, ok) => {
     const q = p && FA.kind(w, p.kind), weak = q && q.danger < 1, list = FA.herds(w, s).filter((e) => e.n > 0 && (!ok || ok(e)) && !/dogs|cats/.test(FA.kind(w, e.kind).group) && (!weak || FA.kind(w, e.kind).bird)); if (!list.length) return null;
@@ -195,7 +195,7 @@
     if (p.raid && !p.raid.done && h >= p.raid.h0 + 24) { p.raid.done = 1; const s = EV.byId(w, p.raid.s); if (s && lives(s)) raid(w, p, s); }
     if (p.n < p.full && p.hunger < 0.6) p.n = Math.min(p.full, p.n + add(w, Math.max(1, p.full * 0.5) * (GROW[q.group] || 0.005) * 2)); else if (p.hunger > 0.95 && p.n > Math.max(1, p.full * 0.4) && rand(w) < 0.12) lose(w, p, Math.max(1, p.full * 0.03)); p.hunger = +p.hunger.toFixed(3);
   };
-  const WHO = { birds: (q) => !!q.bird, hoofed: (q) => /cattle|sheep|goats|deer|grazers/.test(q.group), pigs: (q) => /pigs|boars/.test(q.group), horses: (q) => /horses|donkeys/.test(q.group), fish: (q) => q.group === 'fish', water: (q) => !!q.water, all: () => true };
+  const WHO = { birds: (q) => !!q.bird, hoofed: (q) => /cattle|sheep|goats|deer|grazers/.test(q.group), pigs: (q) => /pigs|boars/.test(q.group), horses: (q) => /horses|donkeys|camels/.test(q.group), fish: (q) => q.group === 'fish', water: (q) => !!q.water, all: () => true };
   // sickness kills over its first twelve days, not all at once
   const sick = (w, e) => {
     const h = hours(w), D = e.sudden ? 1 : clamp(Math.ceil((e.end - e.start) / 24), 1, 12); if (h - e.start > D * 24 && !e.sudden) return; const part = (x, v) => 1 - Math.pow(1 - clamp(x.pct / 100 * v, 0, 0.98), 1 / D);
@@ -215,7 +215,7 @@
   W.listeners.push((type, w) => { if (type === 'hour' && FA.on(w) && Math.floor(hours(w) + 0.01) % 24 === 6) try { FA.day(w); } catch (e) { console.error(e); } });
 
   // ---------------------------------------------------------------- events know about the animals
-  const WHOM = FA.WHOM = { birds: 'poultry and other birds', hoofed: 'cattle, sheep, goats and deer', pigs: 'pigs and boar', horses: 'horses and donkeys', fish: 'fish', water: 'animals in the water', all: 'animals' }, noAnimals = () => (FA.on(MA.app && MA.app.world) ? '' : ' (when this world has animals)');
+  const WHOM = FA.WHOM = { birds: 'poultry and other birds', hoofed: 'cattle, sheep, goats and deer', pigs: 'pigs and boar', horses: 'horses, donkeys and camels', fish: 'fish', water: 'animals in the water', all: 'animals' }, noAnimals = () => (FA.on(MA.app && MA.app.world) ? '' : ' (when this world has animals)');
   EV.FX.herds = { name: 'Livestock dies', icon: 'cow', make: { who: 'all', pct: 40 }, say: (x) => `${Math.round(x.pct)}% of the farm animals die: ${x.who === 'all' ? 'all kinds' : WHOM[x.who]}` + noAnimals() };
   EV.FX.wild = { name: 'Wild animals die', icon: 'paw-print', make: { who: 'all', pct: 30 }, say: (x) => `${Math.round(x.pct)}% of the wild ${x.who === 'all' ? 'animals' : WHOM[x.who]} nearby die` + noAnimals() };
   EV.FX.taken = { name: 'Livestock is taken', icon: 'wolf-head', once: true, main: () => true, small: 1, make: {}, say: () => 'A few animals of the farm are gone' + noAnimals(), run: (w, e, s) => { if (!FA.on(w)) return; const p = of(w).packs.find((x) => x.id === e.whoId), t = FA.takeFrom(w, s, p, (c) => c.b === e.home) || FA.takeFrom(w, s, p); if (!t) return; say(w, FA.iconOf(t.q), `${cap(farmAt(w, s, t.herd))} lost ${FA.many(t.q, t.n)}.`, s, p && p.hidden); mourn(w, t, s); if (LK) LK.forget(); } };

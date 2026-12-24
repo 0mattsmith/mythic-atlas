@@ -14,7 +14,7 @@
   const groups = {
     // on the farm
     cattle: { name: 'Cattle', icon: 'cow', farm: 1 }, sheep: { name: 'Sheep', icon: 'sheep', farm: 1 }, goats: { name: 'Goats', icon: 'goat', farm: 1 }, pigs: { name: 'Pigs', icon: 'pig', farm: 1 },
-    horses: { name: 'Horses', icon: 'horse-head', farm: 1 }, donkeys: { name: 'Donkeys & camels', icon: 'donkey', farm: 1 }, chickens: { name: 'Chickens', icon: 'chicken', farm: 1 }, waterfowl: { name: 'Ducks & geese', icon: 'goose', farm: 1 },
+    horses: { name: 'Horses', icon: 'horse-head', farm: 1 }, donkeys: { name: 'Donkeys & mules', icon: 'donkey', farm: 1 }, camels: { name: 'Camels', icon: 'camel', farm: 1, like: 'donkeys' }, chickens: { name: 'Chickens', icon: 'chicken', farm: 1 }, turkeys: { name: 'Turkeys', icon: 'rooster', farm: 1, like: 'chickens' }, waterfowl: { name: 'Ducks & geese', icon: 'goose', farm: 1 },
     dogs: { name: 'Dogs', icon: 'hound', farm: 1 }, cats: { name: 'Cats', icon: 'cat', farm: 1 },
     // on land
     bears: { name: 'Bears', icon: 'bear-head' }, wolves: { name: 'Wolves', icon: 'wolf-head' }, bigcats: { name: 'Big cats', icon: 'lion' }, foxes: { name: 'Foxes', icon: 'fox-head' }, deer: { name: 'Deer', icon: 'deer' }, boars: { name: 'Boar', icon: 'boar' },
@@ -56,13 +56,17 @@
     ['axe-beak', 'axe beak', 'axe beaks', 'tundra snow desert:0.4', 1, 'A tall running bird with a beak like a wedge. Some people ride them.', { color: '#54606c', icon: 'dinosaur-rex', dnd: 1 }] ]);
   farm('donkeys', 'string', { herd: [2, 9], food: 0, grow: 0.002 }, [
     ['donkey', 'donkey', 'donkeys', 'hills grass valley plains farmland', 3, 'Carries sacks to the mill.', { color: '#6e675f' }],
-    ['mule', 'mule', 'mules', 'mountains:1.5 hills cliffs', 2, 'Surer on a mountain path than its driver.', { color: '#5a4638' }],
+    ['mule', 'mule', 'mules', 'mountains:1.5 hills cliffs', 2, 'Surer on a mountain path than its driver.', { color: '#5a4638' }] ]);
+  farm('camels', 'string', { herd: [2, 9], food: 0, grow: 0.002 }, [
     ['camel-one', 'dromedary', 'dromedaries', 'desert:3 dunes:3', 3, 'One hump. Crosses a desert between two wells.', { color: '#a88250', icon: 'camel' }],
     ['camel-two', 'two-humped camel', 'two-humped camels', 'desert tundra:0.8', 1, 'Two humps and a winter coat, for cold deserts.', { color: '#7a5a38', icon: 'camel-head' }] ]);
   farm('chickens', 'flock', { herd: [12, 50], food: 0.03, grow: 0.03, bird: 1 }, [
     ['hen-brown', 'brown hen', 'brown hens', 'grass plains farmland valley hills forest desert', 3, 'An egg nearly every day.', { color: '#8a5230' }],
     ['hen-white', 'white hen', 'white hens', 'farmland valley grass beach', 2, 'Lays well and panics easily.', { color: '#8f8676' }],
     ['hen-black', 'black game fowl', 'black game fowl', 'forest hills ancient swamp', 1, 'Fierce cocks that see off foxes.', { color: '#2c2a30', icon: 'rooster' }] ]);
+  farm('turkeys', 'flock', { herd: [8, 30], food: 0.08, grow: 0.02, bird: 1 }, [
+    ['turkey-bronze', 'bronze turkey', 'bronze turkeys', 'forest:1.5 grass plains farmland valley hills', 3, 'Struts like a duke, and tastes better.', { color: '#5a3a26' }],
+    ['turkey-white', 'white turkey', 'white turkeys', 'farmland valley grass', 2, 'Raised for midwinter feasts.', { color: '#a39a88' }] ]);
   farm('waterfowl', 'flock', { herd: [6, 26], food: 0.05, grow: 0.025, bird: 1 }, [
     ['duck-white', 'white duck', 'white ducks', 'marsh:2 swamp:1.5 beach valley', 3, 'Eats slugs, gives eggs and feathers.', { color: '#8b8576', icon: 'duck' }],
     ['goose-grey', 'grey goose', 'grey geese', 'grass marsh valley farmland', 3, 'Better than any watchdog.', { color: '#66645e' }] ]);
@@ -203,6 +207,6 @@
   // which animals each terrain gives a farm, besides hens, a dog and a cat: [group, weight]
   MA.FAUNA.farms = {
     grass: { cattle: 4, sheep: 2, pigs: 1, horses: 1 }, plains: { cattle: 4, horses: 2, sheep: 1 }, farmland: { cattle: 3, pigs: 3, horses: 1, sheep: 1 }, valley: { cattle: 3, sheep: 2, pigs: 1 }, hills: { sheep: 4, goats: 2, cattle: 1.5 }, mountains: { goats: 4, sheep: 2, cattle: 0.6 }, cliffs: { goats: 3, sheep: 3 },
-    forest: { pigs: 4, goats: 1, cattle: 1 }, ancient: { pigs: 3, goats: 1 }, marsh: { waterfowl: 3, cattle: 2, pigs: 1 }, swamp: { waterfowl: 3, cattle: 2, pigs: 1 }, desert: { donkeys: 3, goats: 3, sheep: 1 }, dunes: { donkeys: 4, goats: 2 }, tundra: { sheep: 2, horses: 1, cattle: 1 }, snow: { sheep: 1, goats: 2, cattle: 1 }, volcanic: { goats: 1, cattle: 1 }, beach: { sheep: 2, goats: 1, waterfowl: 2 }, lake: { waterfowl: 1 },
+    forest: { pigs: 4, goats: 1, cattle: 1 }, ancient: { pigs: 3, goats: 1 }, marsh: { waterfowl: 3, cattle: 2, pigs: 1 }, swamp: { waterfowl: 3, cattle: 2, pigs: 1 }, desert: { camels: 2.5, donkeys: 0.5, goats: 3, sheep: 1 }, dunes: { camels: 4, goats: 2 }, tundra: { sheep: 2, horses: 1, cattle: 1 }, snow: { sheep: 1, goats: 2, cattle: 1 }, volcanic: { goats: 1, cattle: 1 }, beach: { sheep: 2, goats: 1, waterfowl: 2 }, lake: { waterfowl: 1 },
   };
 })(window.MA);
