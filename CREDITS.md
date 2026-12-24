@@ -1,6 +1,6 @@
 # Credits
 
-- **Icons:** game-icons.net — by Lorc, Delapouite and contributors. Licensed under Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/). Retrieved via the `@iconify-json/game-icons` package and bundled in `js/icons.js` and `js/fauna-icons.js`.
+- **Icons:** game-icons.net — by Lorc, Delapouite and contributors. Licensed under Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/). Retrieved via the `@iconify-json/game-icons` package and bundled in `js/icons.js` and `js/fauna-icons.js` and `js/farms-icons.js`.
 - **Fonts:** MedievalSharp, IM Fell English and Cinzel — SIL Open Font License 1.1, via Fontsource. Embedded in `css/fonts.css`.
 - **3D engine:** Three.js r187 — MIT License (`js/vendor/LICENSE-three.txt`), https://threejs.org. Bundled in `js/vendor/three.min.js`.
 - **3D characters:** KayKit Character Pack: Adventurers by Kay Lousberg (https://kaylousberg.com) — CC0 1.0 (`assets/3d/LICENSE-KayKit-Adventurers.txt`).

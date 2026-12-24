@@ -7,7 +7,8 @@
                     defs:  { key: changes to a kind of fauna-list.js, or a whole kind of the user's own (mine: 1) }
                     packs[]: { id, kind, n, full, x, y (home), river? (line id), u? (0-1 along it), name?, lore, secrets, notes, hidden, lock,
                                hunger 0-1, h0? (the hour it left home), raid?: { s, h0, h1, done }, stars[], mine? (made or changed by the user) }
-                    herds: { settlement id: [{ id, kind, n, full, f (farm 0, 1, 2... or 's' for the stables), b? (its building), stars[] }] }
+                    herds: { settlement id: [{ id, kind, n, full, f (farm 0, 1, 2... or 's' for the stables), b? (its building), stars[],
+                                             t? (kind of farm, farms.js), m? (breeding males, if the user set them), cap? (most the farm can hold) }] }
                     raids: { settlement id: pack id }     who did it last, for the hunters }
      a star       { id, name, what, text }     an animal with a name of its own
    Time is the clock of the war simulation. Once a day everything eats, grows, hunts or starves a little. */
@@ -133,11 +134,12 @@
   // the breed that suits the land and the people of a place
   const breed = (w, s, group, land, r, only) => { const o = {}, any = {}; for (const k of FA.keys(w)) { const q = FA.kind(w, k), v = FA.odds(w, k); if (q.group !== group || !v || (only && !only.includes(k))) continue; any[k] = WEIGHT[v]; let a = 0; for (const t in land) a += land[t] * ((q.land || {})[t] || 0); if (q.folk && q.folk === s.type) a += 8; if (a > 0) o[k] = a * WEIGHT[v]; } return pickBy(r, o) || pickBy(r, any); };
   const newHerd = (w, key, f, r, size) => { const q = FA.kind(w, key), [a, b] = q.herd || [4, 16], full = Math.max(1, Math.round((a + (b - a) * r()) * (size || 1))), e = { id: U.uid('hd'), kind: key, n: full, full, f }; if (r() < 0.05) e.stars = [star(w, q)]; return e; };
-  const stockFarm = (w, s, f, land, r) => {
-    const out = [], put = (g, size, only) => { const k = breed(w, s, g, land, r, only); if (k) out.push(newHerd(w, k, f, r, size)); }, o = {}; for (const t in land) { const g = L.farms[t] || {}; for (const k in g) o[k] = (o[k] || 0) + g[k] * land[t]; } if (s.type === 'nomad_camp') { o.horses = (o.horses || 0) + 3; o.goats = (o.goats || 0) + 3; }
+  const stockFarm = (w, s, f, land, r, type) => {
+    const out = [], put = (g, size, only) => { const k = breed(w, s, g, land, r, only); if (k) out.push(newHerd(w, k, f, r, size)); }, o = {}, t0 = MA.Farms ? type || MA.Farms.pick(w, s, f, land, r) : ''; if (t0 && t0 !== 'mixed') { MA.Farms.stock(t0, put, r); for (const e of out) e.t = t0; return out; } /* what kind of farm it is: farms.js */ for (const t in land) { const g = L.farms[t] || {}; for (const k in g) o[k] = (o[k] || 0) + g[k] * land[t]; } if (s.type === 'nomad_camp') { o.horses = (o.horses || 0) + 3; o.goats = (o.goats || 0) + 3; }
     for (const k of FA.keys(w)) { const q = FA.kind(w, k); if (q.mine && FA.isFarm(q) && !(q.group in o) && FA.odds(w, k)) o[q.group] = 1; }
-    const a = pickBy(r, o); if (a) put(a, s.type === 'hamlet' || s.type === 'wild_camp' ? 0.6 : 1); if (a) delete o[a]; if (r() < 0.45) { const b = pickBy(r, o); if (b) put(b, 0.6); } if (a !== 'waterfowl' && r() < 0.8) put('chickens', 1); if (r() < 0.65) put('dogs', 1); if (r() < 0.5) put('cats', 1); return out;
+    const a = pickBy(r, o); if (a) put(a, s.type === 'hamlet' || s.type === 'wild_camp' ? 0.6 : 1); if (a) delete o[a]; if (r() < 0.45) { const b = pickBy(r, o); if (b) put(b, 0.6); } if (a !== 'waterfowl' && r() < 0.8) put('chickens', 1); if (r() < 0.65) put('dogs', 1); if (r() < 0.5) put('cats', 1); if (t0) for (const e of out) e.t = t0; return out;
   };
+  FA.stock = (w, s, f, type) => stockFarm(w, s, f, landRound(w, s), U.rng((rand(w) * 1e9) | 0), type); FA.landRound = landRound;
   // the herds of a settlement. A place that has none yet gets them the first time anybody asks
   FA.herds = (w, s) => {
     if (!FA.on(w) || !s) return []; const F = of(w), had = F.herds[s.id]; if (!lives(s)) return []; const farms = FA.farmsIn(w, s), sd = U.hashStr(s.id + F.seed); let list = had;
@@ -205,7 +207,7 @@
   FA.day = (w) => {
     tidy(w); const f = w.fauna, before = {}; for (const s of w.settlements) before[s.id] = foodLeft(w, s); const ill = EV.read(w).active.filter((e) => !e.sudden && hasSick(e)); for (const e of ill) sick(w, e);
     for (const p of f.packs.slice()) packDay(w, p, FA.kind(w, p.kind));
-    for (const s of w.settlements) for (const e of FA.herds(w, s)) { const q = FA.kind(w, e.kind); if (!q || e.n >= e.full || ill.some((v) => EV.exposure(w, v, s) > 0 && v.fx.some((x) => x.do === 'herds' && (WHO[x.who] || WHO.all)(q)))) continue; e.n = Math.min(e.full, e.n + add(w, e.full * (q.grow || 0.005) * (winter(w) ? 0.4 : 1))); } // calves are born, and empty stalls are filled at the market
+    for (const s of w.settlements) for (const e of FA.herds(w, s)) { const q = FA.kind(w, e.kind); const room = q && MA.Farms ? MA.Farms.room(w, e) : e.full; if (!q || (e.n >= e.full && e.n >= room) || ill.some((v) => EV.exposure(w, v, s) > 0 && v.fx.some((x) => x.do === 'herds' && (WHO[x.who] || WHO.all)(q)))) continue; const pace = (q.grow || 0.005) * (winter(w) ? 0.4 : 1) * (MA.Farms ? MA.Farms.cover(w, e) : 1); if (e.n < e.full) e.n = Math.min(e.full, e.n + add(w, e.full * pace)); else { e.n = Math.min(room, e.n + add(w, e.n * pace * 0.5)); e.full = Math.max(e.full, e.n); } } // calves are born, empty stalls are filled at the market, and a healthy herd grows until the farm is full
     // an empty stretch of the wild does not stay empty
     if (rand(w) < 0.06) { const R = FA.room(w), wat = f.packs.filter((p) => FA.kind(w, p.kind).water).length, sea = wat < R.water * 0.85, bare = sea || f.packs.length - wat < R.land * 0.85; if (bare && f.packs.length) { const n = f.packs.length; populate(w, sample(w, 1500), sea, 1); const p = f.packs[n]; if (p && !sea) say(w, FA.iconOf(FA.kind(w, p.kind)), `${FA.phrase(w, p)} settles in a new hunting ground.`.replace('hunting ground', FA.kind(w, p.kind).eats === 'plants' ? 'pasture' : 'hunting ground'), p); } }
     if (LK && w.settlements.some((s) => foodLeft(w, s) !== before[s.id])) LK.forget();
