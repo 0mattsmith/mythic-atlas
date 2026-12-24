@@ -21,7 +21,7 @@
   const { h } = MA.dom, U = MA.util, UI = MA.ui, P = MA.Postcards = {};
   const N = P.NAME = { one: 'Vista', many: 'Vistas', a: 'vista', all: 'vistas' }; // what the app calls them, everywhere
   const VERSION = 3; // raise it when the painter changes, so that old pictures are painted again. The whole map has its own number, in V.key
-  const NEAR = 34, KEEP = 300, STORE = 600, AHEAD = 120, VIEWS = 8, FILES = ['js/vendor/three.min.js', 'js/postcard/models.js', 'js/postcard/things.js', 'js/postcard/land.js', 'js/postcard/grand.js', 'js/postcard/paint.js', 'js/postcard/soft.js', 'js/postcard/worker.js'];
+  const NEAR = 34, KEEP = 300, STORE = 600, AHEAD = 120, VIEWS = 8, FILES = ['js/vendor/three.min.js', 'js/postcard/models.js', 'js/postcard/things.js', 'js/postcard/farms.js', 'js/postcard/land.js', 'js/postcard/grand.js', 'js/postcard/paint.js', 'js/postcard/soft.js', 'js/postcard/worker.js'];
   const world = () => MA.app && MA.app.world;
 
   // everything that is not a settlement (realms, waters, caves…) is described by js/vistas.js. Such a subject has .vista
@@ -42,14 +42,14 @@
   const turnOf = (s) => (((s.vista ? s.turn : s.postcard && s.postcard.turn) || 0) % VIEWS + VIEWS) % VIEWS;
   const hash = () => { let a = 0x811c9dc5, b = 0x1b873593; const add = (v) => { v |= 0; a = Math.imul(a ^ v, 0x01000193); b = Math.imul(b ^ (v + (a >>> 13)), 0x5bd1e995); b ^= b >>> 15; }; return { num: (v) => add(Math.round((+v || 0) * 100)), text: (t) => { t = String(t == null ? '' : t); add(t.length + 977); for (let i = 0; i < t.length; i++) add(t.charCodeAt(i)); }, end: () => (a >>> 0).toString(36) + (b >>> 0).toString(36) }; };
   P.hash = hash;
-  const ground = (w, s, o) => (o.type === 'farm' && s.type !== 'vista' && MA.Farms ? MA.Farms.ground(w, s, o) : null); // what a farm looks like, null for crops
+  const ground = (w, s, o, full) => (o.type === 'farm' && s.type !== 'vista' && MA.Farms ? MA.Farms.ground(w, s, o, full) : null); // what a farm looks like, null for crops
   P.key = (w, s, look) => { // look: the number of an older painter
     if (s.vista) return V().key(w, s, look);
     const H = hash(), t = s.townId && w.towns[s.townId]; for (const v of [look || VERSION, s.id, s.type, s.owner, s.wreck ? 1 : 0, turnOf(s), MA.Seasons ? MA.Seasons.sig(w) : '', w.W, w.H, w.seed]) H.text(v); H.num(s.x); H.num(s.y); H.num(MA.ThroughRoads.frame(w, s, s.townId && w.towns[s.townId]).k);
     const points = (l) => { for (const p of l) { H.num(p[0]); H.num(p[1]); } };
     if (t) {
       H.text(t.terrain); H.num(t.W); H.num(t.H);
-      for (const o of t.objects) { if (o.hidden || o.kind === 'npc' || o.kind === 'label') continue; H.text(o.type); H.text(o.style); H.text(o.color); H.text(o.wallColor); for (const v of [o.x, o.y, o.w, o.h, o.rot, o.r, o.burnt ? 1 : 0, o.vacant ? 1 : 0]) H.num(v); const g = ground(w, s, o); if (g) H.text(g.look + g.cols); }
+      for (const o of t.objects) { if (o.hidden || o.kind === 'npc' || o.kind === 'label') continue; H.text(o.type); H.text(o.style); H.text(o.color); H.text(o.wallColor); for (const v of [o.x, o.y, o.w, o.h, o.rot, o.r, o.burnt ? 1 : 0, o.vacant ? 1 : 0]) H.num(v); const g = ground(w, s, o); if (g) H.text(g.kind + 2); }
       for (const l of t.lines || []) { if (l.hidden) continue; H.text(l.kind); H.text(l.color); H.num(l.width); H.num(l.closed ? 1 : 0); points(l.points); }
       for (const p of t.polys || []) { if (p.hidden) continue; H.text(p.kind); H.text(p.color); points(p.points); for (const q of p.holes || []) points(q); }
     }
@@ -87,7 +87,7 @@
     return {
       data: { T: MA.T, TERRAIN: Object.fromEntries(Object.entries(MA.TERRAIN).map(([k, v]) => [k, { key: v.key }])), BUILDINGS: Object.fromEntries(Object.entries(MA.BUILDINGS).map(([k, v]) => [k, flat(v)])) },
       k: F.k, stl: flat(s, { wreck: s.wreck ? 1 : 0 }), seasons: { now, town: S && S.townCover ? S.townCover(w, s, t) : 0, grid, iced },
-      town: flat(t, { objects: t.objects.filter((o) => seen(o) && o.kind !== 'npc' && o.kind !== 'label').map((o) => flat(o, { ground: ground(w, s, o) })), lines: (t.lines || []).filter(seen).map((l) => flat(l, { points: l.points })), polys: (t.polys || []).filter(seen).map((p) => flat(p, { points: p.points, holes: p.kind === 'water' && W.holesOf ? W.holesOf(p) : p.holes || [] })) }),
+      town: flat(t, { objects: t.objects.filter((o) => seen(o) && o.kind !== 'npc' && o.kind !== 'label').map((o) => flat(o, { ground: ground(w, s, o, true) })), lines: (t.lines || []).filter(seen).map((l) => flat(l, { points: l.points })), polys: (t.polys || []).filter(seen).map((p) => flat(p, { points: p.points, holes: p.kind === 'water' && W.holesOf ? W.holesOf(p) : p.holes || [] })) }),
       world: { W: w.W, H: w.H, terrain: w.terrain, elev: w.elev, settings: { season: now }, lines: w.lines.filter((l) => l.kind === 'river' && seen(l) && l.points && l.points.length > 1).map((l) => ({ id: l.id, kind: 'river', points: l.points, wide: W.riverWidth(l) })) },
     };
   };
