@@ -14,7 +14,7 @@
   S.townCover = (w, stl, town) => { if (S.of(w) !== 'winter' || !stl) return 0; const g = town && town.terrain; if (g === 'snow') return 1; if (DRY.includes(g) && w.settings.seasonSnow !== 'deep') return 0; return S.coverAt(w, stl.x, stl.y); };
   // water that comes from the world map freezes with it; ponds and streams of the town's own freeze when the town is under snow
   S.townIced = (w, stl, town, it) => {
-    if (S.of(w) !== 'winter' || w.settings.seasonFreeze === false) return false; const o = it.o, river = o.fromWorldRiver || o.worldRiver, ln = river && w.lines.find((l) => l.id === river); if (ln) return S.riverFrozen(w, ln);
+    if (w.settings.seasonFreeze === false) return false; const o = it.o, river = o.fromWorldRiver || o.worldRiver, ln = river && w.lines.find((l) => l.id === river); if (ln) return S.riverFrozenAt(w, ln, stl.x, stl.y); if (S.of(w) !== 'winter') return false;
     if (o.worldBody) return S.bodyFrozen(w, o.worldBody); const p = it.p || (MA.Water ? MA.Water.props(o, w) : {}); return p.type !== 'sea' && S.townCover(w, stl, town) >= 0.52;
   };
 
@@ -92,5 +92,5 @@
   // colour of the ice at a spot (feet), where depth is 0 at the bank and 1 in the deep: darker over deep water, snow blown across, a few cracks
   S.townIce = (pal, depth, x, y) => { const L = pal.season; let q = mixA(L.ice, L.iceDeep, U.clamp(depth, 0, 1) * 0.55); const d = N(x / 46, y / 30) * 0.6 + N(x / 13 + 9, y / 11) * 0.4; if (d > 0.05) q = mixA(q, rgb(L.snow), Math.min(0.75, (d - 0.05) * 2.6)); const c = Math.abs(N(x / 60 + 40, y / 60 + 7) + N(x / 17, y / 17 + 31) * 0.25); return c < 0.022 ? mixA(q, L.iceDeep, 0.6) : q; };
   // a frozen river also shows as ice where it runs on past the edge of the plan
-  wrap(TD, 'line', (base, ctx, l, z, opts) => { const L = opts && opts.pal && opts.pal.season; if (L && L.s === 'winter' && !opts.waterDone && (l.kind === 'river' || l.kind === 'stream')) { const w = MA.app.world, id = String(l.id || ''), ln = w && w.lines.find((q) => q.id === id || q.id === l.fromWorldRiver); if (ln && S.riverFrozen(w, ln)) return base(ctx, l, z, Object.assign({}, opts, { pal: Object.assign({}, opts.pal, { water: hex(L.ice) }) })); } return base(ctx, l, z, opts); });
+  wrap(TD, 'line', (base, ctx, l, z, opts) => { const L = opts && opts.pal && opts.pal.season; if (L && L.s === 'winter' && !opts.waterDone && (l.kind === 'river' || l.kind === 'stream')) { const w = MA.app.world, id = String(l.id || ''), ln = w && w.lines.find((q) => q.id === id || q.id === l.fromWorldRiver); if (ln && MA.app.ed.stl && S.riverFrozenAt(w, ln, MA.app.ed.stl.x, MA.app.ed.stl.y)) return base(ctx, l, z, Object.assign({}, opts, { pal: Object.assign({}, opts.pal, { water: hex(L.ice) }) })); } return base(ctx, l, z, opts); });
 })(window.MA);

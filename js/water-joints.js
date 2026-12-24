@@ -69,7 +69,7 @@
     if (typeof Path2D === 'undefined' || list.length < 2 || !W.flows) return []; const rough = !!(MA.app && MA.app._pointerDown); /* quicker while something is being dragged */ const K = known(world);
     const out = []; for (const g of K.at) { const b = g.box; if (vb && (b[2] < vb.x0 || b[0] > vb.x1 || b[3] < vb.y0 || b[1] > vb.y1)) continue; const rs = list.filter((r) => g.rs.some((q) => q.ln === r.ln)); if (new Set(rs.map((r) => r.ln)).size < 2) continue; const r = rs.reduce((a, c) => (c.wd > a.wd ? c : a)); if (r.px < 5) continue; // too small to see
       const j = made(world, K, g, rough); if (!j) continue;
-      out.push({ r, bank: j.bank, ripple: j.ripple, fill: j.fill, has: (ln) => g.rs.some((q) => q.ln === ln), inside: (ln, x, y) => x > b[0] && y > b[1] && x < b[2] && y < b[3] && j.inside(x, y) }); } // the look comes from the largest river there
+      out.push({ r, x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, bank: j.bank, ripple: j.ripple, fill: j.fill, has: (ln) => g.rs.some((q) => q.ln === ln), inside: (ln, x, y) => x > b[0] && y > b[1] && x < b[2] && y < b[3] && j.inside(x, y) }); } // the look comes from the largest river there
     return out;
   };
 })();

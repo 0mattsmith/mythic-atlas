@@ -44,15 +44,18 @@
   const cell = (w, x, y) => clamp(Math.floor(y), 0, w.H - 1) * w.W + clamp(Math.floor(x), 0, w.W - 1), wet = (w, i) => w.elev[i] <= 0 || w.terrain[i] === T.lake;
   const nearShore = (w, x, y) => { for (const [a, b] of [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [-2, 2], [2, -2], [-2, -2], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Y = y + b; if (X >= 0 && Y >= 0 && X < w.W && Y < w.H && !wet(w, cell(w, X, Y))) return true; } return false; };
   // 'sea', 'coast', 'lake' or 'river' for water, or the key of the terrain
-  FA.placeAt = (w, x, y) => { const i = cell(w, x, y); if (!wet(w, i)) return MA.TERRAIN[w.terrain[i]].key; const wt = WT && WT.of(w), b = wt && wt.bodies[wt.mask[i]], t = b ? b.type : w.elev[i] <= 0 ? 'sea' : 'lake'; return t === 'sea' ? (nearShore(w, x, y) ? 'coast' : 'sea') : /river|stream/.test(t) ? 'river' : 'lake'; };
+  FA.placeAt = (w, x, y) => { const i = cell(w, x, y); if (!wet(w, i)) return MA.TERRAIN[w.terrain[i]].key; const wt = WT && WT.of(w), b = wt && wt.bodies[wt.mask[i]], t = b ? b.type : w.elev[i] <= 0 ? 'sea' : 'lake'; if (t === 'swamp' || t === 'marsh') return t + 'water'; return t === 'sea' ? (nearShore(w, x, y) ? 'coast' : 'sea') : /river|stream/.test(t) ? 'river' : 'lake'; };
   const flies = (q) => q.group === 'birds' || (q.group === 'wonders' && !/bulette|cockatrice|unicorn/.test(q.icon + q.one));
   FA.flies = flies; FA.wet = (w, x, y) => wet(w, cell(w, x, y)); // for roam.js
+  // swamp and marsh water (js/water-wetland.js). These kinds of the bank and the mud take to it; fish and the like go by how they like lakes
+  const MUD = { crocodile: [3, 1], 'giant constrictor': [1.5, 0.3], 'giant toad': [1.5, 1], otter: [0.3, 1], beaver: [0.3, 0.8], 'wild goose': [0.3, 1.5], eel: [2, 2], quipper: [1.5, 0.4], pike: [0.6, 1], trout: [0, 0], salmon: [0, 0] }, MUDDY = new WeakMap();
+  FA.places = (q) => { let o = MUDDY.get(q); if (o) return o; const m = MUD[q.one], lake = (q.water || {}).lake || 0; o = Object.assign({}, q.land, q.water); const [a, b] = m || [lake * 0.4, lake * 0.6]; if (a) o.swampwater = a; if (b) o.marshwater = b; MUDDY.set(q, o); return o; };
   // how well a place suits a kind: 0 = not at all
-  FA.suits = (w, q, x, y) => { const at = FA.placeAt(w, x, y), v = ((q.water || {})[at] || 0) + ((q.land || {})[at] || 0); if (!v || !q.near) return v; const d = EV.water(w, { x, y }); return (q.near === 2 ? d.sea : d.d) < 2.2 ? v : 0; };
+  FA.suits = (w, q, x, y) => { let at = FA.placeAt(w, x, y); const places = FA.places(q); if (q.water && WT && WT.wetKindAt && !wet(w, cell(w, x, y))) { const k = WT.wetKindAt(w, x, y); if (k) at = k + 'water'; } const v = places[at] || 0; if (!v || !q.near) return v; const d = EV.water(w, { x, y }); return (q.near === 2 ? d.sea : d.d) < 2.2 ? v : 0; };
   // a handful of cells that stand for the whole map, sorted by what they are
   const sample = (w, n) => {
     const out = [], seed = of(w).seed, by = {}; for (let k = 0; k < n; k++) { const x = (0.03 + 0.94 * U.hash2(k, seed, 1)) * w.W, y = (0.03 + 0.94 * U.hash2(k, seed, 2)) * w.H; out.push({ x, y, at: FA.placeAt(w, x, y) }); }
-    for (const l of w.lines) if (l.kind === 'river' && l.points.length > 1 && !(WT && /canal/.test(WT.typeOf ? WT.typeOf(l) : ''))) for (let k = 0; k < 3; k++) { const u = 0.15 + 0.75 * U.hash2(k, U.hashStr(l.id) % 9973, seed), P = alongRiver(l, u); if (P) out.push({ x: P[0], y: P[1], at: 'river', river: l.id, u }); }
+    for (const l of w.lines) if (l.kind === 'river' && l.points.length > 1 && !(WT && /canal/.test(WT.typeOf ? WT.typeOf(l) : ''))) for (let k = 0; k < 3; k++) { const u = 0.15 + 0.75 * U.hash2(k, U.hashStr(l.id) % 9973, seed), P = alongRiver(l, u); if (P) { const q = WT && WT.toneAt ? WT.toneAt(w, l, P[0], P[1]) : null; out.push({ x: P[0], y: P[1], at: !q ? 'river' : q.swamp > 0.5 ? 'swampwater' : q.marsh > 0.5 ? 'marshwater' : 'river', river: l.id, u }); } }
     for (const q of out) (by[q.at] = by[q.at] || []).push(q); return { all: out, by, n: out.length };
   };
   const paths = new WeakMap();
@@ -70,12 +73,12 @@
     return { id: U.uid('st'), name, what: farm ? { cattle: 'prize bull', sheep: 'prize ram', goats: 'prize billy goat', pigs: 'prize sow', horses: 'finest horse in the stable', chickens: 'champion cock', dogs: 'best nose in the valley', cats: 'terror of mice' }[q.group] || 'pride of the farm' : q.danger ? 'legendary ' + q.one : 'biggest ' + q.one + ' anyone has seen', text: '' }; };
   const newPack = (w, key, P) => {
     const q = FA.kind(w, key), [a, b] = q.size || [2, 8], full = Math.max(1, Math.round(a + (b - a) * Math.pow(rand(w), 1.4))), p = { id: U.uid('pk'), kind: key, n: Math.max(1, Math.round(full * (0.8 + 0.2 * rand(w)))), full, x: +P.x.toFixed(2), y: +P.y.toFixed(2), hunger: +(0.1 + 0.3 * rand(w)).toFixed(2), h0: Math.floor(hours(w) - 24 * 20 * rand(w)), hidden: false };
-    if (P.river) { p.river = P.river; p.u = +P.u.toFixed(3); } if (full < 60 && rand(w) < 0.07) p.stars = [star(w, q)]; of(w).packs.push(p); return p;
+    if (P.river && q.water) { p.river = P.river; p.u = +P.u.toFixed(3); } if (full < 60 && rand(w) < 0.07) p.stars = [star(w, q)]; of(w).packs.push(p); return p;
   };
   FA.alongRiver = alongRiver;
   // the best free place for one more pack of a kind, or null
   const spot = (w, q, S) => {
-    let best = null, bv = 0; const f = of(w), places = Object.assign({}, q.land, q.water), life = w.water && w.water.life, want = q.life && WT && life && life.length ? WT.kindIndex('life', q.life) : 0;
+    let best = null, bv = 0; const f = of(w), places = FA.places(q), life = w.water && w.water.life, want = q.life && WT && life && life.length ? WT.kindIndex('life', q.life) : 0;
     const pool = Object.keys(places).filter((k) => places[k] > 0 && S.by[k]).flatMap((k) => { const a = S.by[k], o = [], n = Math.min(a.length, 14); for (let i = 0; i < n; i++) o.push(a[Math.floor(rand(w) * a.length)]); return o; });
     for (const P of pool) {
       let v = places[P.at] * (0.5 + 0.5 * rand(w)); const gap = q.water ? 2 : 3.2; for (const p of f.packs) { const d = dist(p, P); if (d < gap) v *= 0.05 + 0.5 * d / gap; if (p.kind && d < 14 && (FA.kind(w, p.kind) || {}).group === q.group) v *= 0.5; }
@@ -89,7 +92,7 @@
   const WEIGHT = [0, 0.22, 0.6, 1];
   const populate = (w, S, water, count) => {
     const keys = wildKeys(w).filter((k) => !!FA.kind(w, k).water === water), have = {}, groups = {}; if (!keys.length) return 0; for (const p of of(w).packs) { have[p.kind] = (have[p.kind] || 0) + 1; const q = FA.kind(w, p.kind); if (q) groups[q.group] = (groups[q.group] || 0) + 1; }
-    const share = {}; for (const k of keys) { const q = FA.kind(w, k), t = q.water || q.land || {}; let v = 0; for (const a in t) v += t[a] * ((S.by[a] || []).length / S.n); share[k] = Math.sqrt(v) * WEIGHT[FA.odds(w, k)]; } let made = 0;
+    const share = {}; for (const k of keys) { const q = FA.kind(w, k), t = FA.places(q); let v = 0; for (const a in t) v += t[a] * ((S.by[a] || []).length / S.n); share[k] = Math.sqrt(v) * WEIGHT[FA.odds(w, k)]; } let made = 0;
     for (let i = 0; i < count * 2 && made < count; i++) { // variety first: every pack of a kind makes the next one less likely
       let sum = 0; const odds = keys.map((k) => { const v = share[k] / (1 + 1.6 * (have[k] || 0)) / (1 + 0.35 * (groups[FA.kind(w, k).group] || 0)); sum += v; return v; }); if (!sum) break; let r = rand(w) * sum, j = 0; while (j < keys.length - 1 && (r -= odds[j]) > 0) j++;
       const k = keys[j], q = FA.kind(w, k), P = spot(w, q, S); if (!P) { share[k] *= 0.4; continue; } newPack(w, k, P); have[k] = (have[k] || 0) + 1; groups[q.group] = (groups[q.group] || 0) + 1; made++;
@@ -103,7 +106,7 @@
   // water animals that are put on or beside a river follow it
   const toRiver = (w, p) => { const q = FA.kind(w, p.kind); delete p.river; delete p.u; if (!q || !q.water || !(q.water.river > 0) || wet(w, cell(w, p.x, p.y))) return; let best = null, bd = 1.5; for (const l of w.lines) if (l.kind === 'river' && l.points.length > 1) for (let i = 0; i <= 60; i++) { const P = alongRiver(l, i / 60), d = Math.hypot(P[0] - p.x, P[1] - p.y); if (d < bd) { bd = d; best = [l.id, i / 60]; } } if (best) { p.river = best[0]; p.u = +best[1].toFixed(3); } };
   // can it stay where the user put it? land animals on land, water animals in the water
-  FA.canStay = (w, p) => { const q = FA.kind(w, p.kind); toRiver(w, p); return !!q && (flies(q) || !!p.river || !!q.water === wet(w, cell(w, p.x, p.y)) || (!!q.water && !!q.land)); };
+  FA.canStay = (w, p) => { const q = FA.kind(w, p.kind); toRiver(w, p); return !!q && (flies(q) || !!p.river || !!q.water === wet(w, cell(w, p.x, p.y)) || (!!q.water && !!q.land) || (!!q.land && !q.water && /water$/.test(FA.placeAt(w, p.x, p.y)) && FA.suits(w, q, p.x, p.y) > 0)); };
 
   // ---------------------------------------------------------------- roaming: worked out from the clock, never saved
   const loops = new Map(); const forget = FA.forget = () => loops.clear();

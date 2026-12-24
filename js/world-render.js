@@ -137,6 +137,8 @@
       const CUT = MA.Water && MA.Water.cutsOf ? MA.Water.cutsOf(world) : null; const WT = this.wt, WM = this.wMask, WI = this.wInfo || []; const w1 = Math.max(1, Math.round(0.17 * S)), w2 = w1 + Math.max(1, Math.round(0.05 * S));
       const CL = MA.T.cliffs, FARM = MA.T.farmland, BEACH = MA.T.beach;
       const LK = this.look, SN = LK && MA.Seasons.coverBlock(world, cx0, cy0, cx1, cy1), ICE = LK && MA.Seasons.ice(world); // winter snow and frozen lakes (js/seasons.js)
+      // the crinkled shore reaches a little past the cells of a lake: that rim takes the lake's own colour
+      const RIM = new Map(), nearBody = (at) => { let v = RIM.get(at); if (v !== undefined) return v; v = null; let bd = 99; const X = at % W, Y = (at / W) | 0; for (let y = Math.max(0, Y - 3); y <= Math.min(H - 1, Y + 3); y++) for (let x = Math.max(0, X - 3); x <= Math.min(W - 1, X + 3); x++) { const q = WI[WM[y * W + x]], d = (x - X) ** 2 + (y - Y) ** 2; if (q && d < bd) { bd = d; v = q.tint; } } RIM.set(at, v); return v; };
       for (let py = py0; py < py1; py++) {
         const j = py - py0 + mg; const wv = (py + 0.5) / S - 0.5;
         for (let px = px0; px < px1; px++) {
@@ -147,8 +149,8 @@
             const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1); const x0 = Math.min(Math.floor(cu), W - 2), y0 = Math.min(Math.floor(cv), H - 2); const fx = cu - x0, fy = cv - y0; const k = y0 * W + x0; const nl = lerp2(aA, iAy[j] * gA + iAx[i], gA, fAx[i], fAy[j]);
             let dpth; if (WT) { const t0 = WT[k] + (WT[k + 1] - WT[k]) * fx, t1 = WT[k + W] + (WT[k + W + 1] - WT[k + W]) * fx; dpth = U.clamp((t0 + (t1 - t0) * fy) * (1 - nl * 0.1), 0, 1); } else dpth = tt === LAKE && e > 0 ? 0.3 : U.clamp(-e / 55, 0, 1);
             r = sh[0] + (dp[0] - sh[0]) * dpth; g = sh[1] + (dp[1] - sh[1]) * dpth; b = sh[2] + (dp[2] - sh[2]) * dpth;
-            let bi = null; if (WM) { const n0 = fx < 0.5 ? 0 : 1, m0 = fy < 0.5 ? 0 : W; const at = WM[k + n0 + m0] ? k + n0 + m0 : WM[k + (1 - n0) + m0] ? k + (1 - n0) + m0 : WM[k + n0 + (W - m0)] ? k + n0 + (W - m0) : k + (1 - n0) + (W - m0); bi = WI[CUT && WM[at] ? MA.Water.exact(world, u + 0.5, wv + 0.5, WM[at], at, CUT) : WM[at]]; }
-            if (bi && bi.tint) { const c = bi.tint, q = 1 - dpth * 0.45; r += (c[0] - r) * q; g += (c[1] - g) * q; b += (c[2] - b) * q; }
+            let bi = null, rim = null; if (WM) { const n0 = fx < 0.5 ? 0 : 1, m0 = fy < 0.5 ? 0 : W; const at = WM[k + n0 + m0] ? k + n0 + m0 : WM[k + (1 - n0) + m0] ? k + (1 - n0) + m0 : WM[k + n0 + (W - m0)] ? k + n0 + (W - m0) : k + (1 - n0) + (W - m0); bi = WI[CUT && WM[at] ? MA.Water.exact(world, u + 0.5, wv + 0.5, WM[at], at, CUT) : WM[at]]; if (!bi && this.wTints) rim = nearBody(k + n0 + m0); }
+            if (rim || (bi && bi.tint)) { const c = rim || bi.tint, q = 1 - dpth * 0.45; r += (c[0] - r) * q; g += (c[1] - g) * q; b += (c[2] - b) * q; }
             const d0 = D[k] + (D[k + 1] - D[k]) * fx, d1 = D[k + W] + (D[k + W + 1] - D[k + W]) * fx; const d = d0 + (d1 - d0) * fy + nl * 0.12;
             const iced = ICE && ICE[k + (fx < 0.5 ? 0 : 1) + (fy < 0.5 ? 0 : W)]; // ice, with a few long cracks where the slow noise crosses zero
             if (iced) { const n5 = lerp2(aD, iDy[j] * gD + iDx[i], gD, fDx[i], fDy[j]) + nl * 0.07, cr = Math.max(0, 1 - Math.abs(n5) / 0.022, 0.8 - Math.abs(n5 - 0.42) / 0.018), q = 1 - dpth * 0.12; r = LK.ice[0] * q; g = LK.ice[1] * q; b = LK.ice[2] * q; r += (LK.crack[0] - r) * cr * 0.6; g += (LK.crack[1] - g) * cr * 0.6; b += (LK.crack[2] - b) * cr * 0.6; }

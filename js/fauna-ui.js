@@ -14,7 +14,7 @@
   const edit = (f) => { const e = editor(); if (e && !S.running) e.checkpoint(); const r = f(); if (MA.Links) MA.Links.forget(); after(); return r; }, after = () => { app().changed(); if (wed().sel && !wed().getSel()) wed().sel = null; UI.refreshPanel(); app().requestRender(); if (S.bar) S.bar(); };
   FU.edit = edit; // for farms.js
   const MIND = [[0.25, 'Well fed'], [0.5, 'Getting by'], [0.7, 'Hungry'], [0.9, 'Very hungry'], [9, 'Starving']], mood = (w, p) => (FA.asleep(w, p) ? 'Asleep until spring' : p.raid && !p.raid.done ? 'On its way to ' + ((EV.byId(w, p.raid.s) || {}).name || 'a farm') : MIND.find(([v]) => p.hunger < v)[1]);
-  const PLACES = { sea: 'open sea', coast: 'coastal water', lake: 'lakes', river: 'rivers' }, terrain = (k) => PLACES[k] || (MA.TERRAIN.find((t) => t.key === k) || { name: k }).name.toLowerCase(), homes = (q) => Object.entries(Object.assign({}, q.land, q.water)).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k]) => terrain(k));
+  const PLACES = { sea: 'open sea', coast: 'coastal water', lake: 'lakes', river: 'rivers', swampwater: 'swamp water', marshwater: 'marsh water' }, terrain = (k) => PLACES[k] || (MA.TERRAIN.find((t) => t.key === k) || { name: k }).name.toLowerCase(), homes = (q) => Object.entries(FA.places(q)).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k]) => terrain(k));
   const EATS = { meat: 'Meat', plants: 'Plants', both: 'Meat and plants', fish: 'Fish' }, DANGER = ['Harmless', 'Best left alone', 'Dangerous', 'Deadly'];
 
   // ---------------------------------------------------------------- packs on the world map
