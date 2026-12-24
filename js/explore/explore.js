@@ -6,7 +6,7 @@
   let loading = null;
   const loadScript = (src) => new Promise((res, rej) => { if (document.querySelector(`script[data-x="${src}"]`)) return res(); const s = document.createElement('script'); s.src = src; s.async = false; s.dataset.x = src; s.onload = () => res(); s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s); });
   const loadCss = () => { if (document.querySelector('link[data-x-css]')) return; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'css/explore.css'; l.dataset.xCss = '1'; document.head.appendChild(l); };
-  const webgl2 = () => { try { const c = document.createElement('canvas'); return !!c.getContext('webgl2'); } catch (e) { return false; } };
+  const webgl2 = () => { try { const c = document.createElement('canvas').getContext('webgl2'); if (!c) return false; const lose = c.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); return true; } catch (e) { return false; } };
 
   const Explore = MA.Explore = {
     active: false,

@@ -1,5 +1,6 @@
-/* D&D Map Builder - a painted postcard of every settlement: how it looks from the hill outside, made from its own plan
+/* D&D Map Builder - vistas (the files and the saved data still say postcard): a painting of every settlement, how it looks from the hill outside, made from its own plan
    and the land around it. The painter itself is in js/postcard/ and loads when the first picture is needed.
+   It uses the graphics card if the browser allows that, and paints the same picture without it if not (js/postcard/soft.js).
 
    Nothing has to be redrawn by hand. Every picture is kept under a key made from all that can be seen in it (key() below).
    When any of that changes the key changes, and a picture on screen paints itself again once the change has settled.
@@ -9,12 +10,16 @@
 
    The painting is done by a worker (js/postcard/worker.js), so the app stays smooth meanwhile. If it fails, the card says so.
 
+   Kept pictures of a world are fetched during the loading screen (P.preload). Missing ones are painted one by one while
+   nobody touches the app (tend), so that they are there when somebody looks.
+
    Hidden things are never painted, so the same card is right for the DM and for players. */
 'use strict';
 (function (MA) {
   const { h } = MA.dom, U = MA.util, UI = MA.ui, P = MA.Postcards = {};
+  const N = P.NAME = { one: 'Vista', many: 'Vistas', a: 'vista', all: 'vistas' }; // what the app calls them, everywhere
   const VERSION = 2; // raise it when the painter changes, so that old pictures are painted again
-  const NEAR = 34, KEEP = 160, VIEWS = 8, FILES = ['js/vendor/three.min.js', 'js/postcard/models.js', 'js/postcard/land.js', 'js/postcard/paint.js', 'js/postcard/worker.js'];
+  const NEAR = 34, KEEP = 300, AHEAD = 120, VIEWS = 8, FILES = ['js/vendor/three.min.js', 'js/postcard/models.js', 'js/postcard/land.js', 'js/postcard/paint.js', 'js/postcard/soft.js', 'js/postcard/worker.js'];
   const world = () => MA.app && MA.app.world;
 
   P.can = (s) => !!s && !!MA.SETTLEMENTS[s.type] && !(MA.isCaveSettlement && MA.isCaveSettlement(s));
@@ -41,10 +46,10 @@
 
   // ---------------------------------------------------------------- pictures that are kept
   const mem = new Map(); let dbp = null; // key -> image, the last used at the end
-  const remember = (k, img) => { mem.delete(k); mem.set(k, img); if (mem.size > 24) mem.delete(mem.keys().next().value); return img; };
+  const remember = (k, img) => { mem.delete(k); mem.set(k, img); if (mem.size > KEEP) mem.delete(mem.keys().next().value); return img; };
   const db = () => dbp || (dbp = new Promise((ok, no) => { if (!window.indexedDB) { no(new Error('no store')); return; } const q = indexedDB.open('dnd-map-builder-postcards', 1); q.onupgradeneeded = () => q.result.createObjectStore('cards', { keyPath: 'key' }).createIndex('at', 'at'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); q.onblocked = () => no(new Error('blocked')); }));
   const load = async (k) => { try { const d = await db(); return await new Promise((ok) => { const st = d.transaction('cards', 'readwrite').objectStore('cards'), q = st.get(k); q.onsuccess = () => { const r = q.result; if (r) st.put(Object.assign(r, { at: Date.now() })); ok(r ? r.blob : null); }; q.onerror = () => ok(null); }); } catch (e) { return null; } };
-  const store = async (k, blob) => { try { const d = await db(), st = d.transaction('cards', 'readwrite').objectStore('cards'); st.put({ key: k, blob, at: Date.now() }); const n = st.count(); n.onsuccess = () => { let over = n.result - KEEP; if (over > 0) st.index('at').openCursor().onsuccess = (e) => { const c = e.target.result; if (c && over-- > 0) { c.delete(); c.continue(); } }; }; } catch (e) { /* it is painted again next time */ } };
+  const store = async (k, blob) => { try { kept.add(k); const d = await db(), st = d.transaction('cards', 'readwrite').objectStore('cards'); st.put({ key: k, blob, at: Date.now() }); const n = st.count(); n.onsuccess = () => { let over = n.result - KEEP; if (over > 0) st.index('at').openCursor().onsuccess = (e) => { const c = e.target.result; if (c && over-- > 0) { c.delete(); c.continue(); } }; }; } catch (e) { /* it is painted again next time */ } };
   const picture = (blob) => new Promise((ok, no) => { const u = URL.createObjectURL(blob), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => { URL.revokeObjectURL(u); no(new Error('unreadable picture')); }; im.src = u; });
 
   // ---------------------------------------------------------------- painting, one picture at a time
@@ -63,6 +68,9 @@
     };
   };
   // The painter has a thread of its own. Where a browser does not allow that for a page opened from a folder, it works here, in small steps.
+  // P.soft: why the last picture was painted without the graphics card, '' if it was used. A card that stopped once is left in peace from then on, for 14 days.
+  const GENTLE = 'ma:vista:gentle', gentle = () => { try { const v = JSON.parse(localStorage.getItem(GENTLE) || 'null'); return v && Date.now() - v.at < 12096e5 ? v.why : ''; } catch (e) { return ''; } };
+  const heard = (why) => { P.soft = why || ''; if (/stopped/.test(P.soft) && !gentle()) try { localStorage.setItem(GENTLE, JSON.stringify({ why: P.soft, at: Date.now() })); } catch (e) { /* asked again next time */ } };
   let hand = null, kit = null, slow = false, busy = false, idle = 0, count = 0; const jobs = new Map(), line = [], bad = new Map();
   const script = (src) => new Promise((ok, no) => { const e = h('script', { src }); e.onload = ok; e.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(e); });
   const files = (() => { let all = null; return () => all || (all = (async () => { for (const f of FILES) if (!(f.includes('three') && window.THREE)) await script(f); })().catch((e) => { all = null; throw e; })); })();
@@ -71,14 +79,14 @@
   const thread = async () => { await files(); if (!window.THREE_MAKE || !window.OffscreenCanvas) return null; return new Promise((ok) => {
     let w; try { const u = URL.createObjectURL(new Blob([sourceText()], { type: 'text/javascript' })); w = new Worker(u); setTimeout(() => URL.revokeObjectURL(u), 20000); } catch (e) { console.warn('postcard worker', e); ok(null); return; }
     const no = () => { clearTimeout(t); w.terminate(); ok(null); }, t = setTimeout(no, 15000); w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); no(); };
-    w.onmessage = (e) => { if (!e.data.ready) { no(); return; } clearTimeout(t); const asks = new Map(), fail = (m) => { hand = null; w.terminate(); for (const a of asks.values()) a.no(new Error(m)); asks.clear(); }; w.onerror = (x) => { if (x.preventDefault) x.preventDefault(); fail(x.message || 'The painter stopped'); }; w.onmessage = (m) => { const a = asks.get(m.data.id); if (!a) return; asks.delete(m.data.id); if (m.data.blob) a.ok(m.data.blob); else { const x = new Error(m.data.error); x.stack = m.data.stack; a.no(x); } }; ok({ paint: (brief, opts) => new Promise((yes, not) => { const id = ++count; asks.set(id, { ok: yes, no: not }); w.postMessage({ id, brief, opts }); }), end: () => { w.terminate(); } }); };
+    w.onmessage = (e) => { if (!e.data.ready) { no(); return; } clearTimeout(t); const asks = new Map(), fail = (m) => { hand = null; w.terminate(); for (const a of asks.values()) a.no(new Error(m)); asks.clear(); }; w.onerror = (x) => { if (x.preventDefault) x.preventDefault(); fail(x.message || 'The painter stopped'); }; w.onmessage = (m) => { const a = asks.get(m.data.id); if (!a) return; asks.delete(m.data.id); if (m.data.blob) { heard(m.data.soft); a.ok(m.data.blob); } else { const x = new Error(m.data.error); x.stack = m.data.stack; a.no(x); } }; ok({ paint: (brief, opts) => new Promise((yes, not) => { const id = ++count; asks.set(id, { ok: yes, no: not }); w.postMessage({ id, brief, opts }); }), end: () => { w.terminate(); } }); };
   }); };
-  const here = async () => { await files(); if (!MA.PostcardKit) for (const f of MA.PostcardParts) f(MA); return { paint: async (brief, opts, w, s) => { const cv = await MA.PostcardKit.paint(w, s, planOf(w, s), opts); return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('The picture could not be kept'))), 'image/jpeg', 0.93)); }, end: () => {} }; };
+  const here = async () => { await files(); if (!MA.PostcardKit) for (const f of MA.PostcardParts) f(MA); return { paint: async (brief, opts, w, s) => { const cv = await MA.PostcardKit.paint(w, s, planOf(w, s), opts); heard(MA.PostcardKit.soften); return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('The picture could not be kept'))), 'image/jpeg', 0.93)); }, end: () => {} }; };
   const painter = () => { clearTimeout(idle); if (!hand) hand = thread().then((t) => { P.threaded = !!t; return t || (kit = kit || here()); }); return hand; };
   const rest = () => { clearTimeout(idle); idle = setTimeout(() => { if (!busy && hand) { const q = hand; hand = null; q.then((t) => t.end()); } }, 300000); };
   const paint = async (w, s, k) => {
     const old = await load(k); if (old) { try { return await picture(old); } catch (e) { /* damaged: paint it again */ } }
-    const t0 = performance.now(); let blob = null; for (let go = 0; !blob; go++) { const p = await painter(); try { blob = await p.paint(P.threaded ? P.brief(w, s) : null, { turn: turnOf(s), fine: slow || go ? 1 : 1.5 }, w, s); } catch (e) { if (go) throw e; console.warn('postcard, once more:', e); if (hand) { const q = hand; hand = null; q.then((t) => t.end()); } } } // a graphics card that gave up often manages the second time
+    const t0 = performance.now(); let blob = null; for (let go = 0; !blob; go++) { const p = await painter(); try { blob = await p.paint(P.threaded ? P.brief(w, s) : null, { turn: turnOf(s), fine: slow || go ? 1 : 1.5, soft: gentle() }, w, s); } catch (e) { if (go) throw e; console.warn('postcard, once more:', e); if (hand) { const q = hand; hand = null; q.then((t) => t.end()); } } } // a graphics card that gave up often manages the second time
     if (performance.now() - t0 > 12000) slow = true; if (P.key(w, s) === k) store(k, blob); return picture(blob);
   };
   const next = async () => {
@@ -89,6 +97,25 @@
     }
     busy = false; rest();
   };
+  // ---------------------------------------------------------------- ready before anybody asks
+  const kept = new Set(); let tended = null; // keys that are in the store; the world whose pictures are being looked after
+  const order = (w) => { const l = w.settlements.filter(P.can); return l.filter((s) => P.planned(w, s)).concat(l.filter((s) => !P.planned(w, s))).slice(0, AHEAD); }, breath = () => new Promise((r) => setTimeout(r));
+  // fetch what was painted earlier, for at most ms; what is left comes in afterwards
+  P.preload = (w, ms) => {
+    tended = w; const all = (async () => {
+      const d = await db(), keys = await new Promise((ok, no) => { const q = d.transaction('cards').objectStore('cards').getAllKeys(); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); kept.clear(); for (const k of keys) kept.add(k); if (!kept.size) return;
+      let t = performance.now(); for (const s of w.settlements.filter(P.can)) { const k = P.key(w, s); if (kept.has(k) && !mem.has(k)) { const b = await new Promise((ok) => { const q = d.transaction('cards').objectStore('cards').get(k); q.onsuccess = () => ok(q.result && q.result.blob); q.onerror = () => ok(null); }); if (b) await picture(b).then((im) => remember(k, im), () => {}); } if (performance.now() - t > 12) { await breath(); t = performance.now(); } if (world() !== w) return; }
+    })().catch((e) => console.warn('kept pictures', e)); return Promise.race([all, new Promise((r) => setTimeout(r, ms))]);
+  };
+  let touched = performance.now(), at = 0; for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart']) addEventListener(e, () => { touched = performance.now(); }, { capture: true, passive: true });
+  const elsewhere = () => document.hidden || (MA.Explore && MA.Explore.active) || document.querySelector('#globe, #loading, .rm.open, .modal-back');
+  P.quiet = true; // false: only paint what is looked at
+  const tend = () => {
+    const w = world(); if (!w) return; if (w !== tended) P.preload(w, 0); if (!P.quiet || busy || line.length || performance.now() - touched < 4000 || elsewhere()) return;
+    const l = order(w), t = performance.now(); for (let n = 0; n < l.length && performance.now() - t < 8; n++) { const s = l[at++ % l.length], k = P.key(w, s); if (mem.has(k) || kept.has(k) || bad.has(k)) continue; P.painting(w, s, () => world() === w && performance.now() - touched > 1500); return; }
+  };
+  setInterval(tend, 2500);
+
   // the painting of a settlement, or null when there is none to give (P.why says why). need(): is it still wanted?
   P.why = (w, s) => bad.get(P.key(w, s)) || '';
   P.painting = (w, s, need) => {
@@ -100,51 +127,52 @@
   const SERIF = '"IM Fell English", Georgia, serif', CAPS = 'Cinzel, Georgia, serif', INK = '#3b2a1a';
   const fit = (g, text, font, size, room) => { do { g.font = font.replace('$', size); if (g.measureText(text).width <= room) break; size -= 2; } while (size > 18); };
   const under = (w, s) => { const d = MA.SETTLEMENTS[s.type], owner = String(s.owner || '').trim(), an = /^[aeiou]/i.test(d.name) ? 'An ' : 'A '; if (MA.Leaders && MA.Leaders.isCapital(s)) return 'Capital of ' + owner.replace(/^The /, 'the '); const kind = d.name.toLowerCase(); return (/s$/.test(kind) ? d.name : an + kind) + (owner ? ' of ' + owner.replace(/^The /, 'the ') : ' in ' + String(w.name || 'the wilds').replace(/^The /, 'the ')); };
-  const stamp = (g, x, y, SW, SH, s, w) => {
-    const r = U.rng(U.hashStr(s.id)), col = ['#7f2f2a', '#2f4d73', '#44643c', '#6d4470', '#94651f', '#2f6466'][U.hashStr(s.owner || s.id) % 6]; g.save(); g.translate(x + SW / 2, y + SH / 2); g.rotate(0.025 + r() * 0.03); g.translate(-SW / 2, -SH / 2);
-    g.shadowColor = 'rgba(50,30,10,.4)'; g.shadowBlur = 7; g.shadowOffsetY = 3; g.fillStyle = '#f4ead2'; g.beginPath(); const nx = 11, ny = 14, bite = SW / nx * 0.27; g.moveTo(0, 0); for (let i = 0; i < nx; i++) { const c = (i + 0.5) * SW / nx; g.lineTo(c - bite, 0); g.arc(c, 0, bite, Math.PI, 0, true); } g.lineTo(SW, 0); for (let i = 0; i < ny; i++) { const c = (i + 0.5) * SH / ny; g.lineTo(SW, c - bite); g.arc(SW, c, bite, -Math.PI / 2, Math.PI / 2, true); } g.lineTo(SW, SH); for (let i = nx - 1; i >= 0; i--) { const c = (i + 0.5) * SW / nx; g.lineTo(c + bite, SH); g.arc(c, SH, bite, 0, Math.PI, true); } g.lineTo(0, SH); for (let i = ny - 1; i >= 0; i--) { const c = (i + 0.5) * SH / ny; g.lineTo(0, c + bite); g.arc(0, c, bite, Math.PI / 2, -Math.PI / 2, true); } g.closePath(); g.fill(); g.shadowColor = 'transparent';
-    const m = SW * 0.095; g.fillStyle = col; g.fillRect(m, m, SW - m * 2, SH - m * 2); g.strokeStyle = 'rgba(255,240,210,.75)'; g.lineWidth = 1.5; g.strokeRect(m + 5, m + 5, SW - m * 2 - 10, SH - m * 2 - 10);
-    const ic = (window.GAME_ICONS || {})[s.icon] || window.GAME_ICONS[MA.SETTLEMENTS[s.type].icon]; if (ic) { const k = SW * 0.56 / 512; g.save(); g.translate(SW / 2 - 256 * k, SH * 0.45 - 256 * k); g.scale(k, k); g.fillStyle = '#f7ecd2'; for (const d of [].concat(ic)) g.fill(new Path2D(d)); g.restore(); }
-    g.fillStyle = '#f7ecd2'; g.textAlign = 'center'; const land = String(s.owner || w.name || '').replace(/^(the )?(kingdom|duchy|realm|empire|principality|barony|county) of /i, '').toUpperCase(); fit(g, land, '700 $px ' + CAPS, 17, SW - m * 2 - 16); g.fillText(land, SW / 2, SH - m - 13); g.restore();
-  };
-  const postmark = (g, x, y, r, s, w) => {
-    const year = MA.Chronicle ? MA.Chronicle.label(w, MA.Chronicle.now(w)) : ''; g.save(); g.translate(x, y); g.rotate(-0.22); g.globalAlpha = 0.62; g.strokeStyle = g.fillStyle = '#2b2430'; g.lineWidth = 2.4; for (const q of [r, r * 0.66]) { g.beginPath(); g.arc(0, 0, q, 0, 7); g.stroke(); }
-    const t = (s.name || 'Unnamed').toUpperCase(); let size = r * 0.24; g.font = `700 ${size}px ${CAPS}`; g.textAlign = 'center'; const wide = [...t].reduce((a, c) => a + g.measureText(c).width + 2, 0), arc = Math.min(5.2, wide / (r * 0.75)), k = arc / (wide / (r * 0.75)); if (k < 1) g.font = `700 ${size * k}px ${CAPS}`; let a = -arc / 2; for (const c of t) { const cw = (g.measureText(c).width + 2 * k) / (r * 0.75); g.save(); g.rotate(a + cw / 2); g.fillText(c, 0, -r * 0.745); g.restore(); a += cw; }
-    fit(g, year, '700 $px ' + CAPS, Math.round(r * 0.36), r * 1.12); g.textBaseline = 'middle'; g.fillText(year, 0, 0); g.lineWidth = 2.6; for (let i = 0; i < 4; i++) { g.beginPath(); for (let q = 0; q <= 26; q++) { const X = -r - 8 - q * r * 0.075, Y = (i - 1.5) * r * 0.32 + Math.sin(q * 0.62) * r * 0.07; if (q) g.lineTo(X, Y); else g.moveTo(X, Y); } g.stroke(); } g.restore();
+  // The seal in the corner: the realm's own emblem in wax, the same on every settlement of the realm. A settlement that belongs to nobody is sealed with its own sign.
+  const EMBLEMS = ['griffin-symbol', 'dragon-head', 'stag-head', 'wolf-head', 'bear-head', 'eagle-head', 'boar', 'raven', 'owl', 'unicorn', 'hydra', 'sea-dragon', 'horse-head', 'crown', 'queen-crown', 'crossed-swords', 'sword-in-stone', 'battle-axe', 'white-tower', 'key', 'sun', 'moon', 'pine-tree', 'mountains', 'flowers', 'anchor'];
+  P.emblem = (s) => { const all = window.GAME_ICONS || {}, own = String(s.owner || '').trim().toLowerCase().replace(/^the /, ''); if (!own) return { icon: all[s.icon] || all[MA.SETTLEMENTS[s.type].icon], wax: ['#8a6a3a', '#5a3d1e'] }; const n = U.hashStr(own), list = EMBLEMS.filter((k) => all[k]); return { icon: all[list[n % list.length]], wax: [['#a8231f', '#5e0f10'], ['#8e1f34', '#4d0d1c'], ['#24507c', '#102a47'], ['#2f6a3c', '#14381d'], ['#6b3478', '#371540']][Math.floor(n / 97) % 5] }; };
+  const seal = (g, x, y, R, s) => {
+    const r = U.rng(U.hashStr(s.id) + 3), { icon, wax } = P.emblem(s), a0 = r() * 6, lob = [0, 1, 2, 3].map((i) => [(i + 2) * 1 + (i > 1 ? 1 : 0), r() * 6.28, 0.022 + r() * 0.022]), blob = new Path2D(); for (let i = 0; i <= 120; i++) { const a = i / 120 * Math.PI * 2; let q = 1; for (const [n, p, k] of lob) q += Math.sin(a * n + p) * k; const X = Math.cos(a) * R * q, Y = Math.sin(a) * R * q; if (i) blob.lineTo(X, Y); else blob.moveTo(X, Y); } blob.closePath();
+    g.save(); g.translate(x, y); g.save(); g.shadowColor = 'rgba(40,20,5,.55)'; g.shadowBlur = 12; g.shadowOffsetX = 3; g.shadowOffsetY = 6; g.fillStyle = wax[0]; g.fill(blob); g.restore();
+    g.save(); g.clip(blob); const body = g.createRadialGradient(-R * 0.4, -R * 0.5, R * 0.1, 0, 0, R * 1.15); body.addColorStop(0, 'rgba(255,225,200,.30)'); body.addColorStop(0.45, 'rgba(255,225,200,0)'); body.addColorStop(1, wax[1]); g.fillStyle = body; g.fillRect(-R * 1.3, -R * 1.3, R * 2.6, R * 2.6); g.lineWidth = R * 0.09; g.strokeStyle = 'rgba(255,220,195,.35)'; g.save(); g.translate(2.5, 3.5); g.stroke(blob); g.restore(); g.strokeStyle = 'rgba(30,0,0,.35)'; g.save(); g.translate(-2.5, -3.5); g.lineWidth = R * 0.05; g.stroke(blob); g.restore(); g.restore();
+    // the dent of the stamp: a sunk disc, lit from the upper left like everything else
+    const d = R * 0.74, dent = g.createLinearGradient(-d, -d, d, d); dent.addColorStop(0, 'rgba(25,0,0,.42)'); dent.addColorStop(0.55, 'rgba(25,0,0,.12)'); dent.addColorStop(1, 'rgba(255,215,190,.16)'); g.fillStyle = dent; g.beginPath(); g.arc(0, 0, d, 0, 7); g.fill(); const rim = g.createLinearGradient(-d, -d, d, d); rim.addColorStop(0, 'rgba(25,0,0,.6)'); rim.addColorStop(1, 'rgba(255,222,200,.6)'); g.strokeStyle = rim; g.lineWidth = 3.5; g.stroke(); g.lineWidth = 1.6; g.beginPath(); g.arc(0, 0, d * 0.88, 0, 7); g.stroke();
+    // the emblem stands up out of the wax
+    if (icon) { g.rotate(Math.sin(a0) * 0.16); const k = d * 1.22 / 512, ps = [].concat(icon).map((q) => new Path2D(q)), put = (dx, dy, c) => { g.save(); g.translate(dx - 256 * k, dy - 256 * k); g.scale(k, k); g.fillStyle = c; for (const p of ps) g.fill(p); g.restore(); }; put(2.6, 3.2, 'rgba(25,0,0,.6)'); put(-1.6, -1.9, 'rgba(255,226,205,.75)'); put(0, 0, wax[0]); const sheen = g.createLinearGradient(-d, -d, d, d); sheen.addColorStop(0, 'rgba(255,220,195,.42)'); sheen.addColorStop(1, 'rgba(255,220,195,.10)'); put(0, 0, sheen); }
+    g.restore();
   };
   // the finished card, always with today's name and owner
   P.card = (w, s, img, side) => {
     const W = 1600, H = 1190, M = 46, k = (side || W) / W, cv = document.createElement('canvas'); cv.width = Math.round(W * k); cv.height = Math.round(H * k); const g = cv.getContext('2d'); g.scale(k, k); g.imageSmoothingQuality = 'high';
     const paper = g.createLinearGradient(0, 0, W, H); paper.addColorStop(0, '#fbf4e2'); paper.addColorStop(1, '#f0e4c8'); g.fillStyle = paper; g.fillRect(0, 0, W, H); const r = U.rng(U.hashStr(s.id) + 5); for (let i = 0; i < 1500; i++) { g.fillStyle = r() < 0.5 ? 'rgba(120,85,40,.05)' : 'rgba(255,255,255,.2)'; const q = 1 + r() * 2.4; g.fillRect(r() * W, r() * H, q * (1 + r() * 3), q); }
     const pw = W - M * 2, ph = 990, ih = img.naturalWidth ? img.naturalHeight : img.height, iw = img.naturalWidth || img.width, cut = iw * ph / pw; g.drawImage(img, 0, Math.max(0, (ih - cut) * 0.55), iw, Math.min(ih, cut), M, M, pw, ph); g.strokeStyle = 'rgba(70,45,20,.75)'; g.lineWidth = 2; g.strokeRect(M, M, pw, ph); g.strokeStyle = 'rgba(120,85,40,.5)'; g.lineWidth = 1.5; g.strokeRect(M - 11, M - 11, pw + 22, ph + 22);
-    const base = M + ph, name = s.name || 'Unnamed settlement', room = 1010; g.fillStyle = INK; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; fit(g, name, '700 $px ' + CAPS, 66, room); g.fillText(name, M + 6, base + 77); const sub = under(w, s); g.fillStyle = '#6b5136'; fit(g, sub, 'italic $px ' + SERIF, 33, room); g.fillText(sub, M + 8, base + 120);
-    stamp(g, W - M - 168, base - 72, 148, 188, s, w); postmark(g, W - M - 204, base + 46, 70, s, w); return cv;
+    const base = M + ph, name = s.name || 'Unnamed settlement', room = 1230; g.fillStyle = INK; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; fit(g, name, '700 $px ' + CAPS, 66, room); g.fillText(name, M + 6, base + 77); const sub = under(w, s); g.fillStyle = '#6b5136'; fit(g, sub, 'italic $px ' + SERIF, 33, room); g.fillText(sub, M + 8, base + 120);
+    seal(g, W - M - 118, base + 32, 92, s); return cv;
   };
   P.ready = () => Promise.all([document.fonts.load('700 40px Cinzel'), document.fonts.load('italic 30px "IM Fell English"')]).catch(() => {});
   P.make = async (w, s, need, side) => { const [img] = await Promise.all([P.painting(w, s, need), P.ready()]); return img ? P.card(w, s, img, side) : null; };
   P.url = async (w, s, side) => { const cv = await P.make(w, s, null, side); return cv ? new Promise((ok) => cv.toBlob((b) => ok(b ? URL.createObjectURL(b) : ''), 'image/jpeg', 0.9)) : ''; };
 
   // ---------------------------------------------------------------- a card on screen: it keeps itself up to date for as long as it is shown
-  const live = new Set(), about = (w, s) => [P.key(w, s), s.name, s.owner, s.type, s.icon, s.capital, MA.Chronicle ? MA.Chronicle.now(w) : ''].join('|');
-  const swap = (f, cv) => { cv.className = 'pc-img'; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Postcard of ' + (f.s.name || 'the settlement')); f.box.replaceChildren(cv); f.el.classList.remove('busy'); };
+  const live = new Set(), about = (w, s) => [P.key(w, s), s.name, s.owner, s.type, s.icon, s.capital].join('|');
+  const swap = (f, cv) => { cv.className = 'pc-img'; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', N.one + ' of ' + (f.s.name || 'the settlement')); f.box.replaceChildren(cv); f.el.classList.remove('busy'); };
   // a painting that fails says so, and can be asked for again
-  const sorry = (f, why) => { f.el.classList.remove('busy'); f.box.replaceChildren(h('div', { class: 'pc-wait pc-fail', title: why }, h('span', {}, 'The postcard could not be painted.'), h('small', {}, why), h('span', { class: 'btn pc-again', role: 'button', tabindex: '0', onclick: (e) => { e.stopPropagation(); bad.delete(P.key(world(), f.s)); f.box.replaceChildren(); fill(f); } }, 'Try again'))); };
+  const sorry = (f, why) => { f.el.classList.remove('busy'); f.box.replaceChildren(h('div', { class: 'pc-wait pc-fail', title: why }, h('span', {}, `The ${N.a} could not be painted.`), h('small', {}, why), h('span', { class: 'btn pc-again', role: 'button', tabindex: '0', onclick: (e) => { e.stopPropagation(); bad.delete(P.key(world(), f.s)); f.box.replaceChildren(); fill(f); } }, 'Try again'))); };
   const fill = async (f) => {
-    const w = world(), now = about(w, f.s); f.shown = now; const k = P.key(w, f.s); if (!mem.has(k)) { f.el.classList.add('busy'); if (!f.box.firstChild) f.box.appendChild(h('div', { class: 'pc-wait' }, 'Painting the postcard…')); }
+    const w = world(), now = about(w, f.s); f.shown = now; const k = P.key(w, f.s); if (!mem.has(k)) { f.el.classList.add('busy'); if (!f.box.firstChild) f.box.appendChild(h('div', { class: 'pc-wait' }, `Painting the ${N.a}…`)); }
     const cv = await P.make(w, f.s, () => f.el.isConnected || Date.now() - f.born < 600, f.side); if (f.shown !== now) return; if (cv) { swap(f, cv); return; } const why = P.why(w, f.s); if (why) sorry(f, why); else if (f.el.isConnected) f.shown = ''; /* it changed on the way: look() starts again */
   };
   const look = () => { const w = world(); for (const f of live) { if (!f.el.isConnected) { if (Date.now() - f.born > 1500) live.delete(f); continue; } if (!w || !w.settlements.includes(f.s)) continue; const a = about(w, f.s); if (a === f.shown) { f.seen = ''; continue; } if (a === f.seen) { f.seen = ''; fill(f); } else f.seen = a; } }; // two looks alike: the change has settled
   setInterval(look, 1400);
   const redo = (s) => { for (const f of live) if (f.s === s) fill(f); };
   const turn = (s) => { const a = MA.app; a.ed.checkpoint(); if (a.ed !== a.worldEd) a.worldEd.checkpoint(); const t = (turnOf(s) + 1) % VIEWS; if (t) s.postcard = { turn: t }; else delete s.postcard; a.changed(); redo(s); };
-  const save = async (s) => { const w = world(), cv = await P.make(w, s); if (!cv) { MA.dom.toast('The postcard could not be painted.', 'error', 4000); return; } cv.toBlob((b) => MA.storage.download(b, MA.storage.safeName((s.name || 'settlement') + ' postcard') + '.jpg'), 'image/jpeg', 0.94); };
-  const tools = (s) => h('div', { class: 'pc-tools' }, MA.app.dmMode ? h('button', { type: 'button', class: 'btn', title: 'Paint it from another side', onclick: () => turn(s) }, 'Another view') : null, h('button', { type: 'button', class: 'btn', title: 'Save this postcard as a picture', onclick: () => save(s) }, 'Save picture'));
+  const save = async (s) => { const w = world(), cv = await P.make(w, s); if (!cv) { MA.dom.toast(`The ${N.a} could not be painted.`, 'error', 4000); return; } cv.toBlob((b) => MA.storage.download(b, MA.storage.safeName((s.name || 'settlement') + ' ' + N.a) + '.jpg'), 'image/jpeg', 0.94); };
+  const tools = (s) => h('div', { class: 'pc-tools' }, MA.app.dmMode ? h('button', { type: 'button', class: 'btn', title: 'Paint it from another side', onclick: () => turn(s) }, 'Another view') : null, h('button', { type: 'button', class: 'btn', title: `Save this ${N.a} as a picture`, onclick: () => save(s) }, 'Save picture'));
   P.figure = (s, opt) => {
     opt = opt || {}; const box = h(opt.big ? 'div' : 'button', opt.big ? { class: 'pc-box' } : { type: 'button', class: 'pc-box', title: 'See it large', onclick: () => { if (box.querySelector('.pc-img')) P.open(s); } }), el = h('figure', { class: 'postcard' + (opt.cls ? ' ' + opt.cls : '') }, box, tools(s)), f = { el, box, s, side: opt.side || 760, born: Date.now(), shown: '', seen: '' }; live.add(f); const w = world(), img = mem.get(P.key(w, s)); if (img && document.fonts.check('700 40px Cinzel')) { f.shown = about(w, s); swap(f, P.card(w, s, img, f.side)); } else fill(f); return el;
   };
   P.open = (s) => {
     const was = document.activeElement, shut = () => { back.remove(); document.removeEventListener('keydown', key, true); if (was && was.isConnected) was.focus(); }, key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); shut(); } };
-    const x = h('button', { type: 'button', class: 'btn pc-shut', onclick: shut }, 'Close'), back = h('div', { class: 'pc-view', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Postcard of ' + (s.name || 'the settlement'), onclick: (e) => { if (e.target === back) shut(); } }, P.figure(s, { big: true, side: 1600 })); back.querySelector('.pc-tools').appendChild(x); document.addEventListener('keydown', key, true); document.body.appendChild(back); x.focus();
+    const x = h('button', { type: 'button', class: 'btn pc-shut', onclick: shut }, 'Close'), back = h('div', { class: 'pc-view', role: 'dialog', 'aria-modal': 'true', 'aria-label': N.one + ' of ' + (s.name || 'the settlement'), onclick: (e) => { if (e.target === back) shut(); } }, P.figure(s, { big: true, side: 1600 })); back.querySelector('.pc-tools').appendChild(x); document.addEventListener('keydown', key, true); document.body.appendChild(back); x.focus();
   };
 
   // ---------------------------------------------------------------- where it is shown: the side panel of a settlement, on the map and inside it

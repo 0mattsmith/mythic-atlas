@@ -1,6 +1,6 @@
 /* D&D Map Builder - the painter in a thread of its own, so that the app stays smooth while a postcard is painted.
    A page opened from a folder may not start a worker from a file (Firefox) and a worker may not read one. So the painter's
-   files hold their code as functions, and js/postcards.js hands a new worker the text of those functions and sends { id, brief, opts }. It answers { id, blob } or { id, error }.
+   files hold their code as functions, and js/postcards.js hands a new worker the text of those functions and sends { id, brief, opts }. It answers { id, blob, soft: why the graphics card was not used } or { id, error }.
    The brief is plain data made by P.brief: the parts of the app that the painter asks about the world are stood in for here. */
 'use strict';
 window.MA.PostcardThread = (MA) => {
@@ -11,7 +11,7 @@ window.MA.PostcardThread = (MA) => {
     MA.Water = { riverWidth: (l) => l.wide, holesOf: (p) => p.holes, townItems: () => (s.iced ? [1] : []) };
   };
   self.onmessage = async (e) => {
-    const { id, brief, opts } = e.data; try { stand(brief); const cv = await MA.PostcardKit.paint(brief.world, brief.stl, brief.town, opts); self.postMessage({ id, blob: await cv.convertToBlob({ type: 'image/jpeg', quality: 0.93 }) }); } catch (x) { self.postMessage({ id, error: String((x && x.message) || x), stack: String((x && x.stack) || '') }); }
+    const { id, brief, opts } = e.data; try { stand(brief); const cv = await MA.PostcardKit.paint(brief.world, brief.stl, brief.town, opts); self.postMessage({ id, blob: await cv.convertToBlob({ type: 'image/jpeg', quality: 0.93 }), soft: MA.PostcardKit.soften }); } catch (x) { self.postMessage({ id, error: String((x && x.message) || x), stack: String((x && x.stack) || '') }); }
   };
-  self.postMessage({ ready: typeof self.THREE === 'object' && !!new OffscreenCanvas(4, 4).getContext('webgl2') });
+  self.postMessage({ ready: typeof self.THREE === 'object' && !!new OffscreenCanvas(4, 4).getContext('2d') });
 };

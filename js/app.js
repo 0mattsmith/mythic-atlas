@@ -15,6 +15,7 @@
       if (last && list.some((m) => m.id === last)) { try { await this.openWorld(last); opened = true; } catch (e) { console.error(e); } }
       if (!opened && list.length) { try { await this.openWorld(list[0].id); opened = true; } catch (e) { console.error(e); } }
       if (!opened) { await this.createWorld({ random: true, name: 'The Realm of ' + MA.names.place(U.rng((Math.random() * 1e9) | 0)) }); }
+      if (MA.Postcards) await MA.Postcards.preload(this.world, 2000); // the vistas painted before
       $('#loading').remove(); this.loop();
       if (MA.Safety) MA.Safety.init(); if (MA.Menu) MA.Menu.init(); if (MA.Palette) MA.Palette.init();
       if (!localStorage.getItem('ma:welcomed')) { localStorage.setItem('ma:welcomed', '1'); if (MA.Tour) MA.Tour.welcome(); else this.help(true); }

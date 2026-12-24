@@ -130,7 +130,7 @@
       const app = MA.app; if (this.active || !app || app.transitioning) return; this.active = true; if (MA.Menu) MA.Menu.close(); app.hoverTip(null);
       const root = this.root = h('div', { id: 'globe' }, h('div', { class: 'gl-busy' }, h('div', { class: 'spinner' }), h('p', {}, 'Setting the globe on its stand…'))); document.body.appendChild(root); requestAnimationFrame(() => root.classList.add('on'));
       try {
-        const c = document.createElement('canvas'); if (!c.getContext('webgl2')) throw new Error('Your browser or graphics card does not support WebGL 2, which the globe needs. Try the latest Chrome, Edge or Firefox.');
+        const c = document.createElement('canvas').getContext('webgl2'); if (!c) throw new Error('Your browser or graphics card does not support WebGL 2, which the globe needs. Try the latest Chrome, Edge or Firefox.'); const lose = c.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
         if (app.dirty) await app.saveNow(); if (!window.THREE) await loadScript('js/vendor/three.min.js'); await loadScript('js/globe/surface.js'); await loadScript('js/globe/view.js'); if (!this.active) return;
         this.view = new MA.GlobeView(root); await this.view.start(opt || { map: app.world && app.world.id });
       } catch (e) { console.error(e); if (!this.active) return; if (this.view) { try { this.view.dispose(); } catch (e2) { /* ignore */ } this.view = null; } root.innerHTML = ''; root.appendChild(h('div', { class: 'gl-busy' }, h('p', {}, 'The globe could not be shown: ' + e.message), h('button', { class: 'btn primary', onclick: () => this.close() }, 'Back to the map'))); }
