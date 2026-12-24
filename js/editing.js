@@ -332,6 +332,7 @@
         const kinds = {}; for (const m of ml) { const n = m.type === 'obj' ? (m.o.kind || 'object') : m.type; kinds[n] = (kinds[n] || 0) + 1; }
         wrapEl.appendChild(h('p', { class: 'hint' }, Object.entries(kinds).map(([k, n]) => n + ' ' + k + (n > 1 ? 's' : '')).join(', ') + '.'));
         wrapEl.appendChild(UI.buttons([{ label: 'Group (Ctrl+G)', icon: 'stack', action: () => ed.groupSel() }, { label: 'Ungroup', action: () => ed.ungroupSel() }, { label: 'Delete all', danger: true, icon: 'trash-can', action: () => ed.deleteMulti() }]));
+        const turn = MA.LabelTurn && MA.LabelTurn.panel(ed, ml); if (turn) wrapEl.appendChild(turn);
         wrapEl.appendChild(h('p', { class: 'hint' }, 'Drag any of them, or the red and green arrows, to move them together. Shift+click adds or removes one; Shift+drag on empty ground selects with a box; Ctrl+A selects everything; Esc clears. Click a grouped object to pick up its group; Alt+click picks one member.'));
         return wrapEl; }
       const el = orig(ed);

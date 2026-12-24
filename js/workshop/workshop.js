@@ -133,7 +133,7 @@
       // one badge and one name for the whole building
       const U = MA.util, INK = '#2a1f16', def = MA.BUILDINGS[b.type] || {}; const w = b.w, h = b.h; const lw = Math.max(0.06, 1 / z);
       if (opts.showIcons && Math.min(w, h) * z > 22 && def.icon) { const s = U.clamp(Math.min(w, h) * 0.45, 10 / z, 26 / z); ctx.save(); ctx.globalAlpha *= b.hidden ? 0.5 : 0.92; ctx.beginPath(); ctx.arc(b.x, b.y, s * 0.62, 0, 7); ctx.fillStyle = 'rgba(250,243,225,0.92)'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke(); MA.icon.draw(ctx, def.icon, b.x, b.y, s * 0.9, '#3a2412'); ctx.restore(); }
-      if (opts.showNames && b.name && (Math.max(w, h) * z > 50 || opts.export && z > 1)) { const fs = U.clamp(12 / z, 3, 40); MA.draw.text(ctx, b.name, b.x, b.y + Math.max(w, h) * 0.5 + fs * 0.8, { size: fs, font: 'MedievalSharp', color: (opts.pal && opts.pal.label) || INK, halo: 'rgba(250,243,225,0.9)', haloW: 0.3, alpha: b.hidden ? 0.6 : 1 }); }
+      if (opts.showNames && b.name && (Math.max(w, h) * z > 50 || opts.export && z > 1)) { const fs = U.clamp(12 / z, 3, 40); MA.draw.text(ctx, b.name, b.x, b.y + Math.max(w, h) * 0.5 + fs * 0.8, { turn: b, size: fs, font: 'MedievalSharp', color: (opts.pal && opts.pal.label) || INK, halo: 'rgba(250,243,225,0.9)', haloW: 0.3, alpha: b.hidden ? 0.6 : 1 }); }
     };
     TD.building.__ws = true;
   }

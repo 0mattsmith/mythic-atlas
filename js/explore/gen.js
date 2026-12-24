@@ -265,7 +265,7 @@
       const mapLink = link;
       for (const p of waterPolys) {
         if (matched && p.fromWorld) { T0.water = T0.water || []; T0.water.push({ poly: p, world: true, cells: [], sea: true }); continue; } // already there
-        const curve = (q) => (WA ? MA.draw.smoothClosed(q, 2) : q); const wp = curve(p.points).map((q) => toW(q[0], q[1])); const isles = WA ? WA.holesOf(p).map((r) => curve(r).map((q) => toW(q[0], q[1]))) : [];
+        const curve = (q) => (WA ? MA.draw.smoothClosed(q, 2) : q); const rings = WA && WA.ringsOf ? WA.ringsOf(p) : [p.points].concat(WA ? WA.holesOf(p) : []).map(curve); const wp = rings[0].map((q) => toW(q[0], q[1])); const isles = rings.slice(1).map((r) => r.map((q) => toW(q[0], q[1])));
         let link = matched || p.flood ? null : mapLink; if (matched && !p.flood) for (const q of wp) { const kk = G.sampleIndex(q[0], q[1]); if (wet[kk]) { link = { level: Math.max(0, wl[kk]), a: 0, d: 0 }; break; } }
         const pp = WA && WA.props(p, world); let minx = 1e9, minz = 1e9, maxx = -1e9, maxz = -1e9; for (const [x, z] of wp) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }
         const nearSea = !!link && link.level <= 0.01; const level = link ? link.level : base - 1.2;

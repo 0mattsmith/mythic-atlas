@@ -7,11 +7,17 @@
    those follows by itself: the map, joins, mouths, stones, plans of settlements and 3D. After that g.cum still measures
    along the calm course (g.C), so do not work it out again from P.
    - W.roughen(world, lines): called at the end of W.flows, once every river has its final course
-   - W.ownCourse(line): the same for a river that exists only in the plan of a settlement, in feet */
+   - W.ownCourse(line): the same for a river that exists only in the plan of a settlement, in feet
+   Seas, lakes, ponds and painted rivers have the same setting (body.bank.rough). They have no course, so near their shore the
+   whole map is asked about a point that is shifted a little: W.fray(field, x, y). W.shoreOf does that for everyone, and
+   frayPass does it for the painted map, so all of them show one shoreline. The paint itself is never changed.
+   - W.frayField(world): how rough the shore is in every cell, or null when no water on the map is
+   - W.ringsOf(poly): the outline (and islands) of water in a plan, roughened where it exists only in that plan */
 (function () {
   const MA = window.MA, W = MA.Water, U = MA.util, G = MA.geom, UI = MA.ui; if (!W || !W.geom || !W.flows) return;
   const WE = MA.WorldEditor.prototype, TE = MA.TownEditor.prototype; const wrap = (o, k, f) => { const base = o[k]; o[k] = function (...a) { return f.call(this, (...b) => base.apply(this, b), ...a); }; };
-  const flows = (o) => !!o && !!o.points && /^(river|stream)$/.test(W.typeOf(o)); const amountOf = W.roughness = (o) => (flows(o) && !o.channelOf ? U.clamp(+((W.rec(o).bank || {}).rough) || 0, 0, 1) : 0);
+  const flows = (o) => !!o && !!o.points && /^(river|stream)$/.test(W.typeOf(o)); const set = (o) => U.clamp(+((W.rec(o).bank || {}).rough) || 0, 0, 1); const area = W.isArea = (o) => !!o && (!o.points ? !!W.TYPES[o.type] && o.id != null : o.kind === 'water' && !o.worldRiver); // a body, or its shape in a plan
+  const amountOf = W.roughness = (o) => ((flows(o) && !o.channelOf) || area(o) ? set(o) : 0);
 
   // ---------------------------------------------------------------- the shape
   // one bank at a distance along the river, about -1 .. 1: broad bays, smaller bites and a jagged edge
@@ -41,18 +47,58 @@
     const g = { P }; W.measure(g); const N = g.N.map((_, i) => { let x = 0, y = 0; for (let j = Math.max(0, i - 2); j <= Math.min(P.length - 1, i + 2); j++) { x += g.N[j][0]; y += g.N[j][1]; } const m = Math.hypot(x, y) || 1; return [x / m, y / m]; }); g.N = N; const q = uneven(g, w, () => w / 2, a, U.hashStr(l.id) % 9973, {}); q.key = key; q.half = (i) => w / 2 * q.K[i]; q.points = W.outlineOf(q.P, q.N, q.half, 0, q.P.length - 1); OWN.set(l, q); return q;
   };
 
+  // ---------------------------------------------------------------- seas, lakes, ponds and painted rivers
+  // A: how rough (0..1), T: how wide the water is there in cells (up to 1.5, so narrow water keeps its course). Both fade out within two cells of the shore
+  const FIELD = new WeakMap();
+  W.frayField = (world) => {
+    const wt = world.water; if (!wt || !(wt.mask instanceof Uint16Array)) return null; let key = '', any = null; for (const id in wt.bodies) { const b = wt.bodies[id], a = b.bank && b.bank.rough > 0 ? Math.pow(amountOf(b), 0.75) : 0; if (a) { key += id + ':' + a + ','; (any || (any = {}))[id] = a; } } if (!any) return null; key += wt.ver + ':' + (world.seed | 0); const had = FIELD.get(wt); if (had && had.key === key) return had;
+    const w = world.W, h = world.H, N = w * h, M = wt.mask, A = new Float32Array(N), T = new Float32Array(N); const wetIn = (c) => { if (!M[c]) return 0; const b = W.fineBlock && W.fineBlock(world, c); return b ? b.wet / b.f.length : 1; };
+    const shore = []; for (let c = 0; c < N; c++) { const a = any[M[c]]; if (!a) continue; const x = c % w, y = (c / w) | 0; let edge = !!(W.fineBlock && (W.fineBlock(world, c) || 0).wet < 576); for (let j = -1; j <= 1 && !edge; j++) for (let i = -1; i <= 1; i++) { const X = x + i, Y = y + j; if (X >= 0 && Y >= 0 && X < w && Y < h && M[Y * w + X] !== M[c]) { edge = true; break; } } if (edge) shore.push(c); }
+    for (const c of shore) { const a = any[M[c]], x = c % w, y = (c / w) | 0; let s = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = x + i, Y = y + j; s += X < 0 || Y < 0 || X >= w || Y >= h ? 1 : wetIn(Y * w + X); } const t = Math.min(1.5, Math.max(0.03, s / 3)); for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const k = Y * w + X, m = Math.max(Math.abs(i), Math.abs(j)); if (M[k] && M[k] !== M[c] && !any[M[k]]) continue; /* water beside it that was left smooth stays smooth */ const v = m < 2 ? a : a * 0.5; if (v > A[k]) A[k] = v; if (!T[k] || t < T[k]) T[k] = t; } }
+    const F = { key, A, T, w, h, s: (Math.abs(world.seed | 0) % 9973) + 1 }; FIELD.set(wt, F); return F;
+  };
+  // broad bays, smaller bites and a jagged edge: wavelength, furthest shift (cells), share of the width narrow water may use
+  const WAVES = [[1.9, 0.9, 0.26, true], [0.8, 0.68, 0.38, false], [0.34, 0.33, 0.34, false], [0.14, 0.13, 0.18, false]], SHIFT = [0, 0];
+  const shift = (x, y, a, t, seed) => {
+    let dx = 0, dy = 0; for (let q = 0; q < 4; q++) { const [len, most, share, soft] = WAVES[q], size = a * Math.min(most, share * t) * 2; const u = x / len + 19.3 * q, v = y / len - 7.7 * q, i = Math.floor(u), j = Math.floor(v); let fx = u - i, fy = v - j; if (soft) { fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); }
+      const s = seed + q * 2, w0 = (1 - fx) * (1 - fy), w1 = fx * (1 - fy), w2 = (1 - fx) * fy, w3 = fx * fy; dx += ((U.hash2(i, j, s) * w0 + U.hash2(i + 1, j, s) * w1 + U.hash2(i, j + 1, s) * w2 + U.hash2(i + 1, j + 1, s) * w3) - 0.5) * size; dy += ((U.hash2(i, j, s + 1) * w0 + U.hash2(i + 1, j, s + 1) * w1 + U.hash2(i, j + 1, s + 1) * w2 + U.hash2(i + 1, j + 1, s + 1) * w3) - 0.5) * size; }
+    SHIFT[0] = x + dx; SHIFT[1] = y + dy; return SHIFT; };
+  W.fray = (F, x, y) => { const w = F.w, h = F.h, cu = U.clamp(x - 0.5, 0, w - 1.001), cv = U.clamp(y - 0.5, 0, h - 1.001), i = cu | 0, j = cv | 0, k = j * w + i, A = F.A, T = F.T; const a0 = A[k], a1 = A[k + 1], a2 = A[k + w], a3 = A[k + w + 1]; if (!a0 && !a1 && !a2 && !a3) { SHIFT[0] = x; SHIFT[1] = y; return SHIFT; }
+    const fx = cu - i, fy = cv - j, w0 = (1 - fx) * (1 - fy), w1 = fx * (1 - fy), w2 = (1 - fx) * fy, w3 = fx * fy; const n = (a0 ? w0 : 0) + (a1 ? w1 : 0) + (a2 ? w2 : 0) + (a3 ? w3 : 0) || 1; const r = shift(x, y, a0 * w0 + a1 * w1 + a2 * w2 + a3 * w3, (T[k] * w0 + T[k + 1] * w1 + T[k + w] * w2 + T[k + w + 1] * w3) / n, F.s); r[0] = U.clamp(r[0], 0, w - 0.001); r[1] = U.clamp(r[1], 0, h - 0.001); return r; };
+  // the painted map (js/world-render.js): only the pixels near a rough shore are asked again
+  W.frayPass = (R, px0, py0, rw, rh, V, TT, WAT) => {
+    const world = R.world, F = W.frayField(world); if (!F) return; const SC = R.S, w = F.w, h = F.h, A = F.A, LAKE = MA.T.lake, Tr = world.terrain, S = W.shoreOf(world);
+    for (let j = 0; j < rh; j++) { const y = (py0 + j + 0.5) / SC; if (y < 0 || y >= h) continue; const cv = Math.min(h - 2, Math.max(0, Math.floor(y - 0.5))); for (let i = 0; i < rw; i++) { const x = (px0 + i + 0.5) / SC; if (x < 0 || x >= w) continue; const k = cv * w + Math.min(w - 2, Math.max(0, Math.floor(x - 0.5))); if (!A[k] && !A[k + 1] && !A[k + w] && !A[k + w + 1]) continue;
+      const q = W.fray(F, x, y), X = q[0], Y = q[1], at = j * rw + i, o = W.fineAt && W.fineAt(world, X, Y); let wet, sea; if (o) { wet = o.f <= 0; sea = o.sea; } else { sea = S.rawHeight(X, Y) <= 0; wet = sea || Tr[S.cell(X, Y)] === LAKE; }
+      if (wet) { WAT[at] = 1; if (sea) V[at] = Math.min(V[at], -0.01); else { V[at] = Math.max(V[at], 0.01); TT[at] = LAKE; } } else { WAT[at] = 0; V[at] = Math.max(V[at], 0.01); if (TT[at] === LAKE) { const t = o ? o.t : Tr[S.cell(X, Y)]; TT[at] = t === LAKE ? MA.T.grass : t; } } } }
+  }; // called from js/water-mouths.js, after the fine paint and before the mouths of rivers
+  // no tree or hill is left standing in a bay
+  wrap(MA.WorldRenderer.prototype, 'fineOk', function (base, g) { if (!base(g)) return false; const F = W.frayField(this.world); if (!F) return true; const k = U.clamp(Math.floor(g.y), 0, F.h - 1) * F.w + U.clamp(Math.floor(g.x), 0, F.w - 1); return !F.A[k] || !W.shoreOf(this.world).wet0(g.x, g.y); });
+  // water that exists only in a plan, in feet. The world's own water comes with its rough shore already
+  const RING = new WeakMap();
+  W.ringsOf = (o) => {
+    const rings = [o.points].concat(W.holesOf(o)), a = o.fromWorld || o.worldBody ? 0 : Math.pow(amountOf(o), 0.75); if (!a) return rings.map((r) => MA.draw.smoothClosed(r, 2)); const key = JSON.stringify([rings, a]), had = RING.get(o); if (had && had.key === key) return had.out; let ar = 0, len = 0; const P = o.points; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; ar += p[0] * q[1] - q[0] * p[1]; len += Math.hypot(q[0] - p[0], q[1] - p[1]); }
+    const wide = Math.abs(ar) / (len || 1), unit = U.clamp(wide * 0.9, 12, 90), t = U.clamp(wide / unit, 0.1, 1.5), step = unit * 0.07, seed = U.hashStr(o.id) % 9973; const out = rings.map((r) => { const C = MA.draw.smoothClosed(r, 2), l = []; C.forEach((p, i) => { const q = C[(i + 1) % C.length], n = Math.min(60, Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step))); for (let k = 0; k < n; k++) { const s = shift((p[0] + (q[0] - p[0]) * k / n) / unit, (p[1] + (q[1] - p[1]) * k / n) / unit, a, t, seed); l.push([s[0] * unit, s[1] * unit]); } }); return l; }); RING.set(o, { key, out }); return out;
+  };
+
   // ---------------------------------------------------------------- settings: while drawing, and on a river that is already there
   const S = W.tool; if (S.rough == null) S.rough = 0.5; const words = (v) => (v < 0.02 ? 'smooth' : v < 0.25 ? 'slightly uneven' : v < 0.55 ? 'natural' : v < 0.75 ? 'rough' : v < 0.95 ? 'very rough' : 'jagged');
   const slider = (get, set, extra) => Object.assign({ label: 'Rough edges', type: 'range', min: 0, max: 1, step: 0.05, get, set, fmt: words }, extra); const drawing = (ed) => ed && ((ed.tool === 'water:draw' && /^(river|stream)$/.test(S.type) && S.how !== 'brush') || ed.tool === 'water:source');
+  if (S.shoreRough == null) S.shoreRough = 0; const painting = (ed) => ed && ed.kind === 'world' && ((ed.tool === 'water:draw' && !drawing(ed)) || ed.tool === 'water:fill');
+  // settings that new painted or filled water starts with. Water that is made bigger keeps its own
+  W.newBank = () => { if (!MA.app || !painting(MA.app.ed)) return null; const b = {}; if (S.shoreRough > 0) b.rough = S.shoreRough; if (S.shoreRocks > 0) b.rocks = S.shoreRocks; return Object.keys(b).length ? { bank: b } : null; };
   const give = (ln) => { if (S.rough > 0 && flows(ln) && !ln.channelOf) { const r = W.rec(ln, true); r.bank = Object.assign({}, r.bank, { rough: S.rough }); return true; } return false; };
   wrap(WE, 'finishLine', function (base) { const on = this.lineDraft && this.lineDraft.water, n = this.world.lines.length; const r = base(); const ln = this.world.lines[n]; if (on && ln && ln.kind === 'river' && give(ln)) { this.app.changed(); this.app.ui.refreshPanel(); this.app.requestRender(); } return r; });
   if (WE.placeSource) wrap(WE, 'placeSource', function (base, ...a) { const had = new Set(this.world.lines); const r = base(...a); let any = false; for (const ln of this.world.lines) if (!had.has(ln) && ln.kind === 'river' && give(ln)) any = true; if (any) { this.app.changed(); this.app.ui.refreshPanel(); this.app.requestRender(); } return r; });
   wrap(TE, 'commitDraft', function (base) { const on = this.draft && /^(river|stream)$/.test(this.draft.kind), n = this.town ? this.town.lines.length : 0; const r = base(); const ln = this.town && this.town.lines[n]; if (on && ln && this.town.lines.length === n + 1 && give(ln)) { this.app.changed(); this.app.requestRender(); } return r; });
   // in a plan, a river of the world map takes its outline from the map: show the new one while the slider moves
-  let wait = 0; const show = (ed) => { ed.app.requestRender(); if (ed.kind !== 'town' || !W.previewTown) return; clearTimeout(wait); wait = setTimeout(() => { const o = ed.getSel(), id = o && (o.fromWorldRiver || o.worldRiver); if (!id || MA.app.ed !== ed) return; W.previewTown(ed.world, ed.stl, ed.town, id, o); if (!ed.getSel()) { const l = ed.town.lines.find((q) => q.fromWorldRiver === id); if (l) ed.sel = { type: 'line', id: l.id }; } ed.app.changed(); ed.app.requestRender(); }, 90); };
+  // a body on the world map: its shore is painted again, a moment after the slider last moved
+  let soon = 0; const reshore = W.reshore = (ed, b) => { clearTimeout(soon); soon = setTimeout(() => { W.touch(ed.world); const q = W.area(ed.world, b.id); if (q.n) ed.renderer.markDirty(q.x0 - 2, q.y0 - 2, q.x1 + 3, q.y1 + 3); ed.app.requestRender(); }, 120); };
+  let wait = 0; const show = (ed) => { ed.app.requestRender(); if (ed.kind !== 'town' || !W.previewTown) return; clearTimeout(wait); wait = setTimeout(() => { const o = ed.getSel(), id = o && (o.fromWorldRiver || o.worldRiver || (o.fromWorld && o.worldBody)); if (!id || MA.app.ed !== ed) return; W.previewTown(ed.world, ed.stl, ed.town, id, o); if (!ed.getSel()) { const l = ed.town.lines.find((q) => q.fromWorldRiver === id), p = !l && ed.town.polys.filter((q) => q.worldBody === id).sort((a, b) => b.points.length - a.points.length)[0]; if (l) ed.sel = { type: 'line', id: l.id }; else if (p) ed.sel = { type: 'poly', id: p.id }; } ed.app.changed(); ed.app.requestRender(); }, 90); };
   wrap(UI, 'propsPanel', function (base, ed, ...a) {
     const el = base(ed, ...a); try { if (!ed || (ed.kind !== 'world' && ed.kind !== 'town') || (ed.multiList && ed.multiList())) return el; const o = ed.getSel && ed.getSel();
-      if (flows(o) && !o.channelOf && (ed.sel.type === 'line' || o.worldRiver)) { const at = [...el.querySelectorAll('.water-form .form-h')].find((q) => q.textContent === 'Banks'); if (at) { const now = () => ed.getSel() || o; const f = UI.form(o, [slider(() => amountOf(now()), (_, v) => { const r = W.rec(now(), true), b = r.bank || (r.bank = {}); if (v > 0) b.rough = +v; else { delete b.rough; if (!Object.keys(b).length) delete r.bank; } })], () => show(ed)); if (ed.kind === 'town' && (o.fromWorldRiver || o.worldRiver)) f.addEventListener('change', () => setTimeout(() => { if (MA.app.ed === ed) UI.refreshPanel(); }, 260)); at.after(...(ed.kind === 'town' ? [f] : f.childNodes)); } }
-      else if (!o && drawing(ed)) { const t = el.querySelector('.water-tool'); if (t) t.appendChild(UI.form({}, [slider(() => S.rough, (_, v) => { S.rough = +v; }, { noHistory: true })])); } } catch (e) { console.error(e); } return el;
+      if ((flows(o) && !o.channelOf && (ed.sel.type === 'line' || o.worldRiver)) || (area(o) && (ed.sel.type === 'water' || ed.kind === 'town'))) { const at = [...el.querySelectorAll('.water-form .form-h')].find((q) => q.textContent === 'Banks'); if (at) { const now = () => ed.getSel() || o; const f = UI.form(o, [slider(() => amountOf(now()), (_, v) => { const r = W.rec(now(), true), b = r.bank || (r.bank = {}); if (v > 0) b.rough = +v; else { delete b.rough; if (!Object.keys(b).length) delete r.bank; } })], () => (area(o) && ed.kind === 'world' ? reshore(ed, now()) : show(ed))); if (ed.kind === 'town' && (o.fromWorldRiver || o.worldRiver || o.worldBody)) f.addEventListener('change', () => setTimeout(() => { if (MA.app.ed === ed) UI.refreshPanel(); }, 260)); at.after(...(ed.kind === 'town' ? [f] : f.childNodes)); } }
+      else if (!o && drawing(ed)) { const t = el.querySelector('.water-tool'); if (t) t.appendChild(UI.form({}, [slider(() => S.rough, (_, v) => { S.rough = +v; }, { noHistory: true })])); }
+      else if (!o && painting(ed)) { const t = el.querySelector('.water-tool'); if (t) t.appendChild(UI.form({}, [slider(() => S.shoreRough, (_, v) => { S.shoreRough = +v; }, { noHistory: true })])); } } catch (e) { console.error(e); } return el;
   });
 })();

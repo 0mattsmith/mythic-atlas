@@ -81,11 +81,12 @@
   LR.tie = (a, b, stl) => (a === b ? 'even' : tie(rulesFor(stl), a, b));
   // the settlement a building stands in
   LR.settlementOf = (b) => { const w = world(); if (!w || !b) return null; return w.settlements.find((s) => { const t = s.townId && w.towns[s.townId]; return t && t.objects.some((o) => o === b || o.id === b.id); }) || null; };
-  // a people for someone new in this settlement. present: peoples already in the room, whose enemies stay away
-  LR.pickPeople = (r, stl, present) => {
-    const rules = rulesFor(stl), zone = zoneOf(stl); const pool = LR.peoples().map((p) => [p.key, LR.hasPeople(p.key, rules) && !(present || []).some((q) => q !== p.key && tie(rules, p.key, q) === 'feud') ? WEIGHT[ownLevel(p.key, stl) || level(rules, zone, p.key, stl)] : 0]);
+  // a people for someone new in this settlement. present: peoples already in the room, whose enemies stay away.
+  // b: the building, when it keeps peoples out (npc-rules.js); null when nobody is left
+  LR.pickPeople = (r, stl, present, b) => {
+    const out = (b && b.folkBlock) || [], rules = rulesFor(stl), zone = zoneOf(stl); const pool = LR.peoples().map((p) => [p.key, LR.hasPeople(p.key, rules) && !out.includes(p.key) && !(present || []).some((q) => q !== p.key && tie(rules, p.key, q) === 'feud') ? WEIGHT[ownLevel(p.key, stl) || level(rules, zone, p.key, stl)] : 0]);
     let t = r() * pool.reduce((a, p) => a + p[1], 0); for (const [key, w] of pool) { t -= w; if (w && t <= 0) return key; }
-    const left = LR.peoples().filter((p) => LR.hasPeople(p.key, rules) && !LR.barred(p.key, stl)), own = left.filter((p) => ['some', 'most'].includes(ownLevel(p.key, stl))); return (own[0] || left.find((p) => level(rules, zone, p.key, stl) !== 'none') || left[0] || { key: 'human' }).key;
+    const left = LR.peoples().filter((p) => LR.hasPeople(p.key, rules) && !LR.barred(p.key, stl) && (!out.length || (!out.includes(p.key) && (ownLevel(p.key, stl) || level(rules, zone, p.key, stl)) !== 'none'))), own = left.filter((p) => ['some', 'most'].includes(ownLevel(p.key, stl))); return (own[0] || left.find((p) => level(rules, zone, p.key, stl) !== 'none') || left[0] || (out.length ? { key: null } : { key: 'human' })).key;
   };
 
   // ---------------------------------------------------------------- the Lore dialog

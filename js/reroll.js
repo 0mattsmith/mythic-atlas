@@ -16,7 +16,7 @@
 
   // ---------------------------------------------------------------- who made what
   const r2 = (v) => Math.round(v * 100) / 100;
-  const print = (o) => U.hashStr(JSON.stringify(o.points
+  const print = (o) => U.hashStr((o.nm || o.stack ? JSON.stringify([o.nm, o.stack]) : '') + JSON.stringify(o.points
     ? [o.points.map((p) => [r2(p[0]), r2(p[1])]), o.kind, o.style, o.name, o.color, r2(o.width || 1), o.lore, o.secrets, o.notes]
     : [r2(o.x), r2(o.y), o.type, o.name, o.text, o.size, o.style, r2(o.angle || 0), o.curve, o.notes, o.lore, o.secrets, !!o.hidden, o.icon, o.color, o.labelColor, o.scale, o.owner, !!o.capital])).toString(36);
   RR.stampOne = (o) => { o.gen = print(o); };

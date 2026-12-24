@@ -222,9 +222,9 @@
       const W = w.W, H = w.H;
       this.lines = (w.lines || []).filter((l) => l.points && l.points.length > 1).map((l) => ({ kind: l.kind, name: l.name || '', style: l.style, stream: !!(l.water && l.water.type === 'stream'), width: l.kind === 'river' ? l.width : undefined, pts: l.points.map(([x, y]) => [x / W, y / H]) }));
       this.places = [];
-      for (const s of w.settlements || []) { const p = { id: U.uid('wp'), kind: 'settlement', type: s.type, x: s.x, y: s.y, name: s.name, scale: s.scale || 1, notes: s.notes || '', hidden: !!s.hidden }; if (s.icon) p.icon = s.icon; if (s.color) p.color = s.color; if (s.labelColor) p.labelColor = s.labelColor; this.places.push(p); }
-      for (const m of w.markers || []) { const p = { id: U.uid('wp'), kind: 'marker', type: m.type, x: m.x, y: m.y, name: m.name, scale: m.scale || 1, notes: m.notes || '', hidden: !!m.hidden }; if (m.icon) p.icon = m.icon; if (m.color) p.color = m.color; this.places.push(p); }
-      for (const l of w.labels || []) this.places.push({ id: U.uid('wp'), kind: 'label', style: l.style || 'place', x: l.x, y: l.y, name: l.text, size: l.size, angle: l.angle || 0, color: l.color || '', scale: 1 });
+      for (const s of w.settlements || []) { const p = { id: U.uid('wp'), kind: 'settlement', type: s.type, x: s.x, y: s.y, name: s.name, scale: s.scale || 1, notes: s.notes || '', hidden: !!s.hidden }; if (s.nm) p.nm = s.nm; if (s.icon) p.icon = s.icon; if (s.color) p.color = s.color; if (s.labelColor) p.labelColor = s.labelColor; this.places.push(p); }
+      for (const m of w.markers || []) { const p = { id: U.uid('wp'), kind: 'marker', type: m.type, x: m.x, y: m.y, name: m.name, scale: m.scale || 1, notes: m.notes || '', hidden: !!m.hidden }; if (m.nm) p.nm = m.nm; if (m.icon) p.icon = m.icon; if (m.color) p.color = m.color; this.places.push(p); }
+      for (const l of w.labels || []) this.places.push({ id: U.uid('wp'), kind: 'label', style: l.style || 'place', x: l.x, y: l.y, name: l.text, size: l.size, angle: l.angle || 0, curve: l.curve || 0, stack: !!l.stack, color: l.color || '', scale: 1 });
       this.hist = []; this.redoSt = []; this.pLast = JSON.stringify(this.places); this.changedSketch(); this.maxStep = STEPS.length - 1; this.go(1);
       MA.dom.toast('Loaded “' + w.name + '”. Redraw the land, move places, then forge your own version.');
     }
@@ -317,7 +317,7 @@
         if (p.kind !== 'label') { const def = this.defIcon(p); const ib = h('button', { class: 'btn icon-pick-btn', type: 'button', html: MA.icon.svg(this.iconOf(p)) + ' <span>Change icon…</span>' }); ib.onclick = () => MA.iconPicker(this.iconOf(p), def).then((n) => { if (n == null) return; p.icon = n === def ? '' : n; this.placesPanel(); this.redraw(); }); box.appendChild(this.fld('Icon', ib)); }
         const sizeRow = p.kind === 'label' ? this.range('Text size', 1, 60, 0.5, p.size, (v) => v.toFixed(1), (v) => { p.size = v; this.redraw(); }) : this.range('Size', 0.4, 4, 0.05, p.scale || 1, (v) => Math.round(v * 100) + '%', (v) => { p.scale = v; this.redraw(); });
         box.appendChild(sizeRow);
-        if (p.kind === 'label') box.appendChild(this.range('Angle', -1.57, 1.57, 0.01, p.angle || 0, (v) => Math.round(v * 57.3) + '°', (v) => { p.angle = v; this.redraw(); }));
+        if (p.kind === 'label') box.append(this.range('Angle', -180, 180, 1, Math.round((p.angle || 0) * 180 / Math.PI), (v) => Math.round(v) + '°', (v) => { p.angle = v * Math.PI / 180; this.redraw(); }), this.check('Stack the letters, one under another', p.stack, (v) => { p.stack = v; this.redraw(); }));
         const th = this.prev ? this.prev.theme : MA.THEMES.parchment;
         const col = (label, k, def) => { const inp = h('input', { type: 'color', value: p[k] || def }); inp.addEventListener('input', () => { p[k] = inp.value; this.redraw(); }); return this.fld(label, inp); };
         if (p.kind === 'settlement') box.appendChild(h('div', { class: 'row2' }, col('Icon colour', 'color', '#7a1f1f'), col('Name colour', 'labelColor', th.ink)));
@@ -445,7 +445,7 @@
         D.badge(ctx, p.icon || def.icon, p.x, p.y, size, p.type === 'ruins' ? '#ddd5c4' : '#f6ecd2', p.color || ink, p.color || (['castle', 'fortified', 'city'].includes(p.type) ? '#7a1f1f' : ink));
         const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * (p.scale || 1) / z; D.text(ctx, p.name, p.x, p.y + size * 0.55 + fs * 0.7, { size: fs, font: 'MedievalSharp', color: p.labelColor || th.ink, halo: th.labelHalo, haloW: 0.3 }); }
       else if (p.kind === 'marker') { const s = 24 * (p.scale || 1) / z; const col = p.color || '#8b1a1a'; D.badge(ctx, p.icon || MA.MARKERS[p.type].icon, p.x, p.y, s, '#f6ecd2', col, col, 'pin'); D.text(ctx, p.name, p.x, p.y + 9 * (p.scale || 1) / z, { size: 12 * (p.scale || 1) / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo }); }
-      else { const reg = p.style === 'region', wat = p.style === 'water'; D.text(ctx, p.name, p.x, p.y, { size: p.size, font: reg ? 'Cinzel' : wat ? 'IM Fell English' : 'MedievalSharp', weight: reg ? 700 : '', italic: wat, spacing: reg ? 0.25 : 0.05, color: p.color || (wat ? th.water : th.label), halo: reg ? null : th.labelHalo, angle: p.angle || 0, alpha: reg ? 0.8 : 1 }); }
+      else { const reg = p.style === 'region', wat = p.style === 'water'; D.text(ctx, p.name, p.x, p.y, { size: p.size, font: reg ? 'Cinzel' : wat ? 'IM Fell English' : 'MedievalSharp', weight: reg ? 700 : '', italic: wat, spacing: reg ? 0.25 : 0.05, color: p.color || (wat ? th.water : th.label), halo: reg ? null : th.labelHalo, angle: p.angle || 0, curve: p.curve, stack: p.stack, alpha: reg ? 0.8 : 1 }); }
       ctx.restore();
     }
     textW(font, txt, spacing = 0, size = 1) { const m = this._mctx || (this._mctx = mk(4, 4).getContext('2d')); m.font = font; return m.measureText(txt || ' ').width + spacing * size * (txt || ' ').length; }

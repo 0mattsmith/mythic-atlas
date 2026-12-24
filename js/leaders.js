@@ -239,7 +239,7 @@
   L.homesIn = (w, s) => { const t = s && s.townId && w.towns[s.townId]; return t ? t.objects.filter((o) => o.kind === 'building' && !(MA.NO_INTERIOR || []).includes(o.type)) : []; };
   // moves a leader into the most fitting building of their town. false when there is none, or no town plan yet
   L.findHome = (w, l) => {
-    if (l.home || l.home === '' || away(l)) return false; const s = settlement(w, l); const all = L.homesIn(w, s).filter((b) => !b.hidden && b.style !== 'ruined' && (!MA.NPCRules || MA.NPCRules.leaderFits(b, l.type)));
+    if (l.home || l.home === '' || away(l)) return false; const s = settlement(w, l); const all = L.homesIn(w, s).filter((b) => !b.hidden && b.style !== 'ruined' && (!MA.NPCRules || MA.NPCRules.leaderFits(b, l.type, l)));
     for (const type of rankOf(l).homes) { const b = all.filter((o) => o.type === type).sort((a, c) => c.w * c.h - a.w * a.h)[0]; if (b) { L.setHome(w, l, b.id); return true; } } return false;
   };
   // the character for a leader inside an interior, and the floor it stands on

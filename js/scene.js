@@ -31,13 +31,14 @@
     hitTest(wx, wy, mode) {
       const s = this.scene, z = this.view.cam.z; const objs = s.objects;
       const order = ['label', 'poi', 'npc', 'item', 'decor', 'building', 'furniture'];
-      for (const k of order) { if (!this.layerOn(this.layerKeyForObj(k))) continue; for (let i = objs.length - 1; i >= 0; i--) { const o = objs[i]; if (o.kind !== k || this.isHidden(o) || !this.hitOk('obj', o, mode)) continue; const pad = Math.max(0, 5 / z - Math.min(o.w, o.h) / 2); if (o.kind === 'label') { const w = this.labelWidth(o); if (G.pointInRect(wx, wy, { x: o.x, y: o.y, w, h: o.size * 1.2, rot: o.rot })) return { type: 'obj', id: o.id }; continue; } if (G.pointInRect(wx, wy, o, pad)) return { type: 'obj', id: o.id }; } }
+      for (const k of order) { if (!this.layerOn(this.layerKeyForObj(k))) continue; for (let i = objs.length - 1; i >= 0; i--) { const o = objs[i]; if (o.kind !== k || this.isHidden(o) || !this.hitOk('obj', o, mode)) continue; const pad = Math.max(0, 5 / z - Math.min(o.w, o.h) / 2); if (o.kind === 'label') { const w = this.labelWidth(o); if (G.pointInRect(wx, wy, { x: o.x, y: o.y, w, h: this.labelHeight(o), rot: o.rot })) return { type: 'obj', id: o.id }; continue; } if (G.pointInRect(wx, wy, o, pad)) return { type: 'obj', id: o.id }; } }
       for (let i = s.lines.length - 1; i >= 0; i--) { const l = s.lines[i]; if (!this.layerOn(this.layerKeyForLine(l)) || !this.hitOk('line', l, mode)) continue; const tol = Math.max(5 / z, (l.width || this.lineDef(l.kind).width) / 2); if (G.distToPolyline(wx, wy, l.points, l.closed) < tol) return { type: 'line', id: l.id }; }
       for (let i = s.polys.length - 1; i >= 0; i--) { const p = s.polys[i]; if (!this.layerOn(this.layerKeyForPoly(p)) || !this.hitOk('poly', p, mode)) continue; if (this.byName('poly', p)) { if (G.pointInRect(wx, wy, this.nameBox(p))) return { type: 'poly', id: p.id }; continue; } if (G.pointInPoly(wx, wy, p.points) && !(p.holes && MA.Water.holesOf(p).some((r) => G.pointInPoly(wx, wy, r)))) return { type: 'poly', id: p.id }; }
       return null;
     }
     layerKeyForObj(k) { return k; } layerKeyForLine(l) { return 'lines'; } layerKeyForPoly(p) { return 'polys'; }
-    labelWidth(o) { const ctx = this.app.ctx; ctx.save(); ctx.font = `${o.size}px "MedievalSharp", serif`; const w = ctx.measureText(o.text || '').width; ctx.restore(); return Math.max(w, o.size); }
+    labelWidth(o) { return Math.max(MA.LabelTurn.box(o.text, o).w, o.size); }
+    labelHeight(o) { return MA.LabelTurn.box(o.text, o).h; }
     handles(o) { // in world coords
       const z = this.view.cam.z; const cs = G.rectCorners(o); const c = Math.cos(o.rot || 0), s = Math.sin(o.rot || 0); const off = o.h / 2 + 22 / z;
       return { corners: cs, rot: [o.x + s * off, o.y - c * off] };
@@ -122,7 +123,7 @@
     keyDown(e) {
       const k = e.key;
       if (k === 'Enter' && this.draft) { this.commitDraft(); return true; }
-      if (k === 'Escape') { if (this.draft) { this.draft = null; this.app.requestRender(); return true; } if (this.measurePts) { this.measurePts = null; this.app.requestRender(); return true; } if (this.sel) { this.select(null); if (this.kind === 'town' && this.tool !== 'select') this.app.setTool('select'); return true; } return false; }
+      if (k === 'Escape') { if (this.draft) { this.draft = null; this.app.requestRender(); return true; } if (this.measurePts) { this.measurePts = null; this.app.requestRender(); return true; } if (this.sel) { this.select(null); if (this.tool !== 'select') this.app.setTool('select'); return true; } return false; }
       if ((k === 'Delete' || k === 'Backspace') && this.sel) { this.deleteSel(); return true; }
       if ((k === 'r' || k === 'R') && this.sel && !e.ctrlKey && !e.metaKey) { this.rotateSel(e.shiftKey ? -15 : 15); return true; }
       if ((k === 'd' || k === 'D') && (e.ctrlKey || e.metaKey) && this.sel) { e.preventDefault(); this.duplicateSel(); return true; }
@@ -140,21 +141,21 @@
       const lineOrder = this.lineOrder || ((l) => 0); const ls = s.lines.slice().sort((a, b) => lineOrder(a) - lineOrder(b));
       for (const l of ls) if (this.layerOn(this.layerKeyForLine(l)) && this.layerShown('line', l)) this.withAlpha(ctx, 'line', l, () => this.drawLineFeature(ctx, l, z, opts));
       const passes = this.objectPasses || [['building', 'furniture'], ['decor'], ['npc', 'item', 'poi'], ['label']];
-      const cb = exporting ? null : v.cullBox(70 / z); for (const pass of passes) { this.beforePass(ctx, pass, z, opts); for (const o of s.objects) { if (!pass.includes(o.kind) || !this.layerOn(this.layerKeyForObj(o.kind))) continue; if (cb) { const r = o.kind === 'label' ? (o.size || 10) * String(o.text || '').length * 0.4 : Math.hypot(o.w || 0, o.h || 0) / 2; if (o.x + r < cb.x0 || o.x - r > cb.x1 || o.y + r < cb.y0 || o.y - r > cb.y1) continue; } if (o.hidden && (!this.app.dmMode || exporting && !this.app.dmMode)) continue; if (o.hidden && exporting && !opts.includeHidden) continue; if (!this.layerShown('obj', o)) continue; this.withAlpha(ctx, 'obj', o, () => this.drawObject(ctx, o, z, opts)); } }
+      const cb = exporting ? null : v.cullBox(70 / z); for (const pass of passes) { this.beforePass(ctx, pass, z, opts); for (const o of s.objects) { if (!pass.includes(o.kind) || !this.layerOn(this.layerKeyForObj(o.kind))) continue; if (cb) { const r = o.kind === 'label' ? (o.size || 10) * String(o.text || '').length * 0.4 : Math.hypot(o.w || 0, o.h || 0) / 2 + (o.nm ? 200 / z : 0); if (o.x + r < cb.x0 || o.x - r > cb.x1 || o.y + r < cb.y0 || o.y - r > cb.y1) continue; } if (o.hidden && (!this.app.dmMode || exporting && !this.app.dmMode)) continue; if (o.hidden && exporting && !opts.includeHidden) continue; if (!this.layerShown('obj', o)) continue; this.withAlpha(ctx, 'obj', o, () => this.drawObject(ctx, o, z, opts)); } }
       this.drawOverlay(ctx, z, opts);
       ctx.restore();
       if (this.settings.grid && this.layerOn('grid')) D.grid(ctx, v, this.settings.grid, 0, 0, s.W, s.H);
       if (!this.ownFrame) { ctx.strokeStyle = '#3a2817'; ctx.lineWidth = 2 / z; ctx.strokeRect(0, 0, s.W, s.H); }
     }
     // generous world box an object can paint into (roof overhang, badge, name label)
-    objBox(o) { const z = this.view.cam.z; const r = Math.hypot(o.w || 0, o.h || 0) / 2 + 70 / z; return [o.x - r, o.y - r, o.x + r, o.y + r]; }
+    objBox(o) { const z = this.view.cam.z; const r = Math.hypot(o.w || 0, o.h || 0) / 2 + (o.nm ? 270 : 70) / z; return [o.x - r, o.y - r, o.x + r, o.y + r]; }
     renderOverlay(ctx) { this.view.apply(ctx); this.drawSelection(ctx, this.view.cam.z); this.drawLockHover(ctx); this.view.apply(ctx); }
     drawOverlay() {}
     beforePass() {} // called before each group of objects is drawn
     drawSelection(ctx, z) {
       const o = this.getSel(); if (o) {
         ctx.save(); ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2 / z; ctx.setLineDash([6 / z, 4 / z]);
-        if (this.sel.type === 'obj') { const w = o.kind === 'label' ? this.labelWidth(o) : o.w, h = o.kind === 'label' ? o.size * 1.2 : o.h; const cs = G.rectCorners({ ...o, w: w + 4 / z, h: h + 4 / z }); ctx.beginPath(); cs.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+        if (this.sel.type === 'obj') { const w = o.kind === 'label' ? this.labelWidth(o) : o.w, h = o.kind === 'label' ? this.labelHeight(o) : o.h; const cs = G.rectCorners({ ...o, w: w + 4 / z, h: h + 4 / z }); ctx.beginPath(); cs.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
           if (o.kind !== 'label' && !this.posLocked(this.sel.type, o)) { const hd = this.handles(o); ctx.beginPath(); const top = [(hd.corners[0][0] + hd.corners[1][0]) / 2, (hd.corners[0][1] + hd.corners[1][1]) / 2]; ctx.moveTo(top[0], top[1]); ctx.lineTo(hd.rot[0], hd.rot[1]); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(hd.rot[0], hd.rot[1], 6 / z, 0, 7); ctx.fill(); ctx.stroke(); MA.icon.draw(ctx, 'sunrise', hd.rot[0], hd.rot[1], 0.01, '#000');
             if (this.resizable(o)) for (const p of hd.corners) { ctx.fillStyle = '#fff'; ctx.fillRect(p[0] - 4.5 / z, p[1] - 4.5 / z, 9 / z, 9 / z); ctx.strokeRect(p[0] - 4.5 / z, p[1] - 4.5 / z, 9 / z, 9 / z); } } }
         else { ctx.setLineDash([]); ctx.strokeStyle = 'rgba(212,160,23,0.8)'; ctx.lineWidth = 3 / z; ctx.beginPath(); o.points.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); if (this.sel.type === 'poly' || o.closed) ctx.closePath(); ctx.stroke(); for (const p of o.points) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p[0], p[1], 5 / z, 0, 7); ctx.fill(); ctx.strokeStyle = '#a07000'; ctx.lineWidth = 1.5 / z; ctx.stroke(); } }

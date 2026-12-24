@@ -3,7 +3,7 @@
 'use strict';
 (function (MA) {
   const U = MA.util, { h } = MA.dom; const UI = MA.ui;
-  const NO_ALPHA = new Set(['terrain', 'symbols', 'grid', 'ground', 'rock']);
+  const NO_ALPHA = new Set(['terrain', 'symbols', 'grid', 'ground', 'rock', 'sections']);
   const open = {}; // expanded groups, per level
   let showAll = {};
 
@@ -14,7 +14,7 @@
   };
   const pretty = (k) => String(k || '').replace(/[_:-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   const nameOf = (ed, type, o) => {
-    if (o.name) return o.name; if (o.text) return o.text;
+    if (o.name) return o.name; if (o.text) return o.text; if (o.type === 'ore' && MA.Ores) return MA.Ores.nameOf(o);
     if (ed.kind === 'world') { if (type === 'settlement') return (MA.SETTLEMENTS[o.type] || {}).name || 'Settlement'; if (type === 'marker') return (MA.MARKERS[o.type] || {}).name || 'Marker'; if (type === 'line') return (MA.WORLD_LINES[o.kind] || {}).name || 'Line'; }
     if (type === 'obj') { const d = (o.kind === 'building' && MA.BUILDINGS[o.type]) || (o.kind === 'decor' && MA.DECOR && MA.DECOR[o.type]) || (o.kind === 'furniture' && MA.FURNITURE && MA.FURNITURE[o.type]) || (o.kind === 'poi' && MA.POIS && MA.POIS[o.type]); return (d && d.name) || pretty(o.type || o.kind); }
     if (type === 'line') { const d = ed.lineDef ? ed.lineDef(o.kind) : null; return (d && d.name) || pretty(o.kind) || 'Line'; }

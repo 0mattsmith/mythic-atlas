@@ -15,7 +15,7 @@
   const blur = (a, n, r) => { const o = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let s = 0, c = 0; for (let j = Math.max(0, y - r); j <= Math.min(n - 1, y + r); j++) for (let i = Math.max(0, x - r); i <= Math.min(n - 1, x + r); i++) { s += a[j * n + i]; c++; } o[y * n + x] = s / c; } return o; };
 
   // the shore and the river near one meeting, as a short text: if it is the same, so is the mouth
-  const signature = (world, g, ln, i, R) => { const [cx, cy] = g.P[i]; let h = 7; const mix = (v) => { h = (Math.imul(h, 31) + v) | 0; }; const w = world.W; for (let y = Math.max(0, Math.floor(cy - R - 2)); y <= Math.min(world.H - 1, cy + R + 2); y++) for (let x = Math.max(0, Math.floor(cx - R - 2)); x <= Math.min(w - 1, cx + R + 2); x++) { const c = y * w + x; mix(world.elev[c] * 257 + world.terrain[c]); const b = W.fineBlock && W.fineBlock(world, c); if (b) for (let q = 0; q < b.f.length; q++) mix(b.f[q]); }
+  const signature = (world, g, ln, i, R) => { const [cx, cy] = g.P[i]; let h = 7; const mix = (v) => { h = (Math.imul(h, 31) + v) | 0; }; const w = world.W, fr = W.frayField ? W.frayField(world) : null; for (let y = Math.max(0, Math.floor(cy - R - 2)); y <= Math.min(world.H - 1, cy + R + 2); y++) for (let x = Math.max(0, Math.floor(cx - R - 2)); x <= Math.min(w - 1, cx + R + 2); x++) { const c = y * w + x; mix(world.elev[c] * 257 + world.terrain[c]); if (fr) mix(Math.round(fr.A[c] * 500)); const b = W.fineBlock && W.fineBlock(world, c); if (b) for (let q = 0; q < b.f.length; q++) mix(b.f[q]); }
     for (let q = 0; q < g.P.length; q++) if (Math.abs(g.cum[q] - g.cum[i]) < R + 1) { mix(Math.round(g.P[q][0] * 200)); mix(Math.round(g.P[q][1] * 200)); mix(Math.round(W.riverWidth(ln) * W.riverWide(ln, g.cum[q] / g.L) * 200)); } return ln.id + ':' + i + ':' + h; };
 
   const build = (world, ln, g, i, dir, R, h) => {
@@ -40,7 +40,7 @@
   const NONE = { key: '', list: [], cells: new Map(), by: new Map() };
   W.mouths = (world) => {
     if (!W.flows) return NONE; // links-ui.js draws the last stretch to a harbour this way, without joins or mouths
-    const had = CACHE.get(world); if (had && (had.busy || (MA.app && MA.app._pointerDown && !LIVE))) return had; W.flows(world); const key = W.flowKey() + ':' + (world.water && world.water.ver); if (had && had.key === key) return had;
+    const had = CACHE.get(world); if (had && (had.busy || (MA.app && MA.app._pointerDown && !LIVE))) return had; W.flows(world); const key = W.flowKey() + ':' + (world.water && world.water.ver) + (W.frayField ? (W.frayField(world) || { key: '' }).key : ''); if (had && had.key === key) return had;
     const M = { key, busy: true, list: had ? had.list : [], cells: had ? had.cells : new Map(), by: had ? had.by : new Map() }; CACHE.set(world, M); const old = new Map(M.list.map((z) => [z.sig, z])); const list = [];
     try { for (const ln of world.lines || []) { if (ln.kind !== 'river' || !ln.points || ln.points.length < 2 || ln.channelOf) continue; const g = W.geom(ln), wd = W.riverWidth(ln);
       for (const s of W.runs(world, g, ln, wd)) for (const dir of [1, -1]) { if (!(dir > 0 ? s.mouth : s.inlet)) continue; const i = dir > 0 ? s.b : s.a, h = wd * W.riverShare(ln, g.cum[i] / g.L) / 2, land = (g.cum[s.b] - g.cum[s.a]) || 0.1; const R = U.clamp(Math.max(1.3 + h * 5, dir > 0 ? h * W.mouthSize(ln) * 1.5 + 1.4 : 0), 1.4, 12); if (land < 0.25) continue; const sig = signature(world, g, ln, i, R) + dir; let z = old.get(sig); if (z) { z.ln = ln; z.at = g.cum[i]; } else { z = build(world, ln, g, i, dir, R, h); if (z) z.sig = sig; } if (z) list.push(z); } } } catch (e) { console.error(e); }
@@ -58,7 +58,7 @@
   // ---------------------------------------------------------------- painting
   const RP = MA.WorldRenderer.prototype, fine = RP.finePass;
   RP.finePass = function (px0, py0, rw, rh, V, TT, WAT) {
-    fine.call(this, px0, py0, rw, rh, V, TT, WAT); const M = W.mouths(this.world); if (!M.cells.size) return; const SC = this.S, w = this.W, hh = this.H;
+    fine.call(this, px0, py0, rw, rh, V, TT, WAT); if (W.frayPass) W.frayPass(this, px0, py0, rw, rh, V, TT, WAT); const M = W.mouths(this.world); if (!M.cells.size) return; const SC = this.S, w = this.W, hh = this.H;
     for (let cy = Math.max(0, Math.floor(py0 / SC)); cy <= Math.min(hh - 1, (py0 + rh) / SC); cy++) for (let cx = Math.max(0, Math.floor(px0 / SC)); cx <= Math.min(w - 1, (px0 + rw) / SC); cx++) { const l = M.cells.get(cy * w + cx); if (!l) continue; const j1 = Math.min(rh, (cy + 1) * SC - py0), i1 = Math.min(rw, (cx + 1) * SC - px0); for (let j = Math.max(0, cy * SC - py0); j < j1; j++) for (let i = Math.max(0, cx * SC - px0); i < i1; i++) { const k = j * rw + i; if (WAT[k]) continue; const o = pick(l, (px0 + i + 0.5) / SC, (py0 + j + 0.5) / SC); if (!o || o.f >= 0) continue; WAT[k] = 1; if (o.z.sea) V[k] = -0.01; else { V[k] = Math.max(V[k], 0.01); TT[k] = LAKE; } } }
   };
   const ok = RP.fineOk; RP.fineOk = function (g) { if (!ok.call(this, g)) return false; const r = g.r || (g.s ? g.s * 0.4 : 0.3), x = g.x, y = g.y - r * 0.6; for (const z of W.mouths(this.world).list) if (x > z.box[0] && y > z.box[1] && x < z.box[2] && y < z.box[3] && W.riverNear(z, x, y, r * 0.8)) return false; return true; };

@@ -254,7 +254,7 @@
         if (k === 'v') this.setTool('select'); else if (k === 'h') this.setTool('pan'); else if (k === 'm') this.setTool('measure'); else if (k === 'l') this.setTool('label'); else if (k === 'e') this.setTool('eraser');
         else if (k === 'g') this.cycleGrid(); else if (k === 'n') this.toggleNight(); else if (k === '0') this.ed.fit(true);
         else if (k === '+' || k === '=') this.zoomBy(1.25); else if (k === '-' || k === '_') this.zoomBy(0.8);
-        else if (k === 'escape' && this.mode !== 'world') { if (this.mode === 'town') this.setTool('select'); else if (this.mode === 'interior') this.exitToTown(); else this.exitToWorld(); } // a town is only left with its Back button
+        else if (k === 'escape') { if (this.ed.tool !== 'select') this.setTool('select'); } // Esc never leaves a view: that is the Back button's job
         else if (k === '?' || k === 'f1') { e.preventDefault(); this.help(); }
       });
       document.addEventListener('keyup', (e) => { if (e.key === ' ') { this.spaceDown = false; this.canvas.style.cursor = ''; } });
@@ -371,7 +371,7 @@
           <div><h3>Navigation</h3><ul>
             <li>Mouse wheel: zoom · drag empty space, middle mouse, right-drag or ${k('Space')}+drag: pan</li><li><b>Right-click</b> anything for its menu (open, rename, lock, layers, delete…), or empty ground to add things there</li><li>${k('Ctrl')}+${k('K')}: search every place, building, character and tool</li>
             <li>Click the minimap to jump · ${k('0')} fit to screen · ${k('+')} ${k('-')} zoom</li>
-            <li>${k('Esc')} cancel / deselect. In a settlement: back to the Select tool. In a building or cave: go back up a level</li></ul>
+            <li>${k('Esc')} cancel / deselect, then back to the Select tool. To go up a level, use the Back button at the top</li></ul>
           <h3>Shortcuts</h3><ul>
             <li>${k('Ctrl')}+${k('Z')} undo · ${k('Ctrl')}+${k('Y')} redo · ${k('Ctrl')}+${k('S')} save</li>
             <li>${k('V')} select · ${k('H')} pan · ${k('M')} measure · ${k('L')} label · ${k('E')} erase</li>

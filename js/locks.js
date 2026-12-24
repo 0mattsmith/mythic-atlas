@@ -38,7 +38,7 @@
     posLocked(type, o) { const l = this.lockOf(type, o); return l === 'pos' || l === 'sel'; },
     // a selection-locked district is only reached by its name
     byName(type, o) { return isDistrict(type, o) && this.lockOf(type, o) === 'sel'; },
-    nameBox(p) { const z = this.view.cam.z, n = MA.townDraw.polyName(p, z), t = (p.name || '').toUpperCase(), ctx = this.app.ctx; ctx.save(); ctx.font = `700 ${n.size}px Cinzel, serif`; const w = ctx.measureText(t).width + t.length * n.size * 0.2; ctx.restore(); return { x: n.x, y: n.y, w: Math.max(w, 24 / z), h: Math.max(n.size * 1.2, 16 / z), rot: 0 }; },
+    nameBox(p) { if (p.nm) { const z = this.view.cam.z, n = MA.townDraw.polyName(p, z), b = MA.LabelTurn.box((p.name || '').toUpperCase(), Object.assign({ size: n.size, font: 'Cinzel', weight: 700, spacing: 0.2 }, p.nm)); return { x: n.x, y: n.y, w: Math.max(b.w, 16 / z), h: Math.max(b.h, 16 / z), rot: p.nm.a || 0 }; } const z = this.view.cam.z, n = MA.townDraw.polyName(p, z), t = (p.name || '').toUpperCase(), ctx = this.app.ctx; ctx.save(); ctx.font = `700 ${n.size}px Cinzel, serif`; const w = ctx.measureText(t).width + t.length * n.size * 0.2; ctx.restore(); return { x: n.x, y: n.y, w: Math.max(w, 24 / z), h: Math.max(n.size * 1.2, 16 / z), rot: 0 }; },
     // draw o with its layer opacity
     withAlpha(ctx, type, o, fn) { const a = this.layerAlpha(type, o); if (a >= 0.999) return fn(); ctx.save(); ctx.globalAlpha *= a; try { fn(); } finally { ctx.restore(); } },
     // outline of an object in world coordinates (a closed polygon)
@@ -49,11 +49,11 @@
       if (this.kind === 'world') {
         if (type === 'settlement') { const r = this.stlSize(o) / z * 0.62; return box(o.x - r, o.y - r, o.x + r, o.y + r); }
         if (type === 'marker') { const s = 24 * (o.scale || 1) / z; return box(o.x - s * 0.6, o.y - s * 1.55, o.x + s * 0.6, o.y + s * 0.1); }
-        if (type === 'label') { const ctx = this.app.ctx; ctx.save(); ctx.font = this.labelFont(o, o.size); const tw = ctx.measureText(o.text || '').width * (o.style === 'region' ? 1.25 : 1.05); ctx.restore(); return G.rectCorners({ x: o.x, y: o.y, w: tw + 8 / z, h: o.size * 1.3, rot: o.angle || 0 }); }
+        if (type === 'label') { const lb = this.labelBox(o); return G.rectCorners({ x: o.x, y: o.y, w: lb.w + 8 / z, h: lb.h + 4 / z, rot: o.angle || 0 }); }
         if (type === 'line') return ptsBox(o.points, 4 / z);
         return box(o.x - 1, o.y - 1, o.x + 1, o.y + 1);
       }
-      if (type === 'obj') { const w = o.kind === 'label' ? this.labelWidth(o) : o.w, hh = o.kind === 'label' ? o.size * 1.2 : o.h; return G.rectCorners({ x: o.x, y: o.y, w: w + 4 / z, h: hh + 4 / z, rot: o.rot || 0 }); }
+      if (type === 'obj') { const w = o.kind === 'label' ? this.labelWidth(o) : o.w, hh = o.kind === 'label' ? this.labelHeight(o) : o.h; return G.rectCorners({ x: o.x, y: o.y, w: w + 4 / z, h: hh + 4 / z, rot: o.rot || 0 }); }
       if (this.byName(type, o)) return G.rectCorners(this.nameBox(o));
       return ptsBox(o.points, 4 / z);
     },

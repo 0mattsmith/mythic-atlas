@@ -8,33 +8,61 @@
   const toolPrefs = JSON.parse(localStorage.getItem('ma:toolPrefs') || '{}'); // per editor: { favSecs, hidden: [section titles], favTools: [tool ids] }
   UI.tab = 'props';
 
-  // ---------- the bar at the bottom of the map ----------
-  // One place for what acts on the living world: the season, War, Events and so on. Files add their own buttons (class wbtn, with
-  // an icon and a span) to it. It sits beside the zoom bar and clear of the small map while there is room, otherwise just above
-  // the zoom bar, and drops its words (class short) only when even that is too narrow. The grip on its side drags it anywhere on the
-  // map (class free). Its place is kept as a share of the free room, so it stays on screen at every window size. Class down means
-  // there is little room above it, so menus open below. It sends a 'moved' event whenever its place changes.
+  // ---------- the bars over the map ----------
+  // The grip on a bar's side drags it anywhere on the map (class free). The place is kept as a share of the free room, so the bar
+  // stays on screen at every window size. place() puts the bar where it belongs; o.width and o.left say how wide it is and where it
+  // starts when that differs from what is drawn. A bar sends a 'moved' event whenever its place changes.
+  const EDGE = 4, MINIMAP = 244; // the room the small map takes at the bottom right
+  const movable = (bar, KEY, place, o = {}) => {
+    const stage = $('#stage'), m = { at: null }, width = o.width || (() => bar.offsetWidth), left = o.left || (() => bar.offsetLeft);
+    try { const q = JSON.parse(localStorage.getItem(KEY)); if (q && q.every(Number.isFinite)) m.at = q; } catch (e) { /* its usual place */ }
+    const free = () => [Math.max(1, stage.clientWidth - width() - EDGE * 2), Math.max(1, stage.clientHeight - bar.offsetHeight - EDGE * 2)];
+    const keep = (q) => { m.at = q; if (q) localStorage.setItem(KEY, JSON.stringify(q)); else localStorage.removeItem(KEY); place(); };
+    const moveTo = (x, y) => { const [w, t] = free(); m.at = [U.clamp((x - EDGE) / w, 0, 1), U.clamp((y - EDGE) / t, 0, 1)]; place(); };
+    m.spot = () => { const [w, t] = free(); return [Math.round(EDGE + m.at[0] * w), Math.round(EDGE + m.at[1] * t)]; };
+    const grip = h('button', { type: 'button', class: 'wb-grip', title: 'Drag to move this bar. Double-click to put it back.', 'aria-label': 'Move this bar with the arrow keys. Home puts it back.' }); bar.prepend(grip);
+    let drag = null;
+    grip.addEventListener('pointerdown', (e) => { if (e.button) return; drag = { x: e.clientX, y: e.clientY, l: left(), t: bar.offsetTop, on: false }; grip.setPointerCapture(e.pointerId); });
+    grip.addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.on && Math.hypot(dx, dy) < 4) return; drag.on = true; bar.classList.add('dragging'); moveTo(drag.l + dx, drag.t + dy); });
+    const drop = () => { if (drag && drag.on) keep(m.at); drag = null; bar.classList.remove('dragging'); }; grip.addEventListener('pointerup', drop); grip.addEventListener('pointercancel', drop);
+    grip.addEventListener('dblclick', () => keep(null));
+    grip.addEventListener('keydown', (e) => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], n = e.shiftKey ? 64 : 16; if (d) { moveTo(left() + d[0] * n, bar.offsetTop + d[1] * n); keep(m.at); } else if (e.key === 'Home') keep(null); else return; e.preventDefault(); e.stopPropagation(); });
+    bar.putBack = () => keep(null); return m;
+  };
+
+  // The zoom bar: a magnifying glass that rolls the slider out and back up. The glass stays where it is: near the right edge of the
+  // map the slider rolls out to the left instead (class left).
+  const zoomBar = () => {
+    const bar = $('#zoombar'), stage = $('#stage'); if (!bar || !stage) return; const KEY = 'ma:zoomOpen'; let open = localStorage.getItem(KEY) === '1', x = 12;
+    const inner = h('div', { class: 'zb-in' }), roll = h('div', { class: 'zb-roll', id: 'zb-roll' }, inner); inner.append(...bar.childNodes); bar.removeAttribute('title');
+    const glass = h('button', { id: 'zb-glass', type: 'button', 'aria-controls': 'zb-roll', html: MA.icon.svg('magnifying-glass'), onclick: () => { open = !open; localStorage.setItem(KEY, open ? '1' : '0'); place(); } }); bar.append(glass, roll);
+    const base = () => bar.offsetWidth - roll.offsetWidth;
+    const place = () => {
+      const text = open ? 'Hide the zoom slider' : 'Show the zoom slider'; glass.title = text; glass.setAttribute('aria-label', text); glass.setAttribute('aria-expanded', String(open)); bar.classList.toggle('open', open);
+      if (!bar.offsetWidth) return; const range = $('#zb-range'); range.style.width = ''; const over = m.at ? 0 : 12 + base() + inner.offsetWidth + MINIMAP - stage.clientWidth; if (over > 0) range.style.width = Math.max(50, range.offsetWidth - over) + 'px'; const full = inner.offsetWidth; roll.style.width = (open ? full : 0) + 'px'; bar.classList.toggle('free', !!m.at);
+      if (m.at) { const room = stage.clientWidth - EDGE, [l, t] = m.spot(), w = base(), toLeft = l + w + full > room && l - full >= EDGE; x = l; bar.classList.toggle('left', toLeft); bar.style.left = (toLeft ? l + w - bar.offsetWidth : Math.max(EDGE, Math.min(l, room - bar.offsetWidth))) + 'px'; bar.style.top = t + 'px'; }
+      else { bar.classList.remove('left'); bar.style.left = bar.style.top = ''; x = bar.offsetLeft; }
+      bar.dispatchEvent(new Event('moved'));
+    };
+    const m = movable(bar, 'ma:zoomBarAt', () => place(), { width: base, left: () => x });
+    const seen = new ResizeObserver(place); seen.observe(stage); seen.observe(bar); seen.observe(inner); place();
+  };
+  zoomBar();
+
+  // The world bar: one place for what acts on the living world: the season, War, Events and so on. Files add their own buttons (class
+  // wbtn, with an icon and a span) to it. It sits beside the zoom bar and clear of the small map while there is room, otherwise just
+  // above the zoom bar, and drops its words (class short) only when even that is too narrow. Class down means there is little room
+  // above it, so menus open below.
   UI.worldBar = () => {
     let bar = $('#worldbar'); if (bar) return bar; const stage = $('#stage'), zoom = $('#zoombar'); if (!stage || !zoom) return null;
-    bar = h('div', { id: 'worldbar', role: 'toolbar', 'aria-label': 'World' }); zoom.after(bar); const MINIMAP = 244, EDGE = 4, KEY = 'ma:worldBarAt';
-    let at = null; try { const q = JSON.parse(localStorage.getItem(KEY)); if (q && q.every(Number.isFinite)) at = q; } catch (e) { /* its usual place */ }
-    const free = () => [Math.max(1, stage.clientWidth - bar.offsetWidth - EDGE * 2), Math.max(1, stage.clientHeight - bar.offsetHeight - EDGE * 2)];
-    const keep = (q) => { at = q; if (q) localStorage.setItem(KEY, JSON.stringify(q)); else localStorage.removeItem(KEY); place(); };
-    const moveTo = (x, y) => { const [w, t] = free(); at = [U.clamp((x - EDGE) / w, 0, 1), U.clamp((y - EDGE) / t, 0, 1)]; place(); };
-    const grip = h('button', { type: 'button', class: 'wb-grip', title: 'Drag to move this bar. Double-click to put it back.', 'aria-label': 'Move this bar with the arrow keys. Home puts it back.' }); bar.append(grip);
-    let drag = null;
-    grip.addEventListener('pointerdown', (e) => { if (e.button) return; drag = { x: e.clientX, y: e.clientY, l: bar.offsetLeft, t: bar.offsetTop, on: false }; grip.setPointerCapture(e.pointerId); });
-    grip.addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.on && Math.hypot(dx, dy) < 4) return; drag.on = true; bar.classList.add('dragging'); moveTo(drag.l + dx, drag.t + dy); });
-    const drop = () => { if (drag && drag.on) keep(at); drag = null; bar.classList.remove('dragging'); }; grip.addEventListener('pointerup', drop); grip.addEventListener('pointercancel', drop);
-    grip.addEventListener('dblclick', () => keep(null));
-    grip.addEventListener('keydown', (e) => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], n = e.shiftKey ? 64 : 16; if (d) { moveTo(bar.offsetLeft + d[0] * n, bar.offsetTop + d[1] * n); keep(at); } else if (e.key === 'Home') keep(null); else return; e.preventDefault(); e.stopPropagation(); });
-    UI.resetWorldBar = () => keep(null);
+    bar = h('div', { id: 'worldbar', role: 'toolbar', 'aria-label': 'World' }); zoom.after(bar); const HOME = 12;
+    const m = movable(bar, 'ma:worldBarAt', () => place());
     const place = () => {
-      if (!bar.offsetWidth) return; const room = stage.clientWidth, left = zoom.offsetLeft + zoom.offsetWidth + 10; bar.classList.remove('short', 'above', 'down'); bar.classList.toggle('free', !!at); bar.style.top = '';
-      if (at) { if (bar.offsetWidth > room - EDGE * 2) bar.classList.add('short'); const [w, t] = free(), y = Math.round(EDGE + at[1] * t); bar.style.left = Math.round(EDGE + at[0] * w) + 'px'; bar.style.top = y + 'px'; bar.classList.toggle('down', y < 150); bar.dispatchEvent(new Event('moved')); return; }
-      const above = bar.offsetWidth > room - left - MINIMAP; bar.classList.toggle('above', above); if (above && bar.offsetWidth > room - zoom.offsetLeft - MINIMAP) bar.classList.add('short'); bar.style.left = (above ? zoom.offsetLeft : left) + 'px'; bar.dispatchEvent(new Event('moved'));
+      if (!bar.offsetWidth) return; const room = stage.clientWidth, left = zoom.classList.contains('free') ? HOME : zoom.offsetLeft + zoom.offsetWidth + 10; bar.classList.remove('short', 'above', 'down'); bar.classList.toggle('free', !!m.at); bar.style.top = '';
+      if (m.at) { if (bar.offsetWidth > room - EDGE * 2) bar.classList.add('short'); const [x, y] = m.spot(); bar.style.left = x + 'px'; bar.style.top = y + 'px'; bar.classList.toggle('down', y < 150); bar.dispatchEvent(new Event('moved')); return; }
+      const above = left > HOME && bar.offsetWidth > room - left - MINIMAP; bar.classList.toggle('above', above); if (bar.offsetWidth > room - (above ? HOME : left) - MINIMAP) bar.classList.add('short'); bar.style.left = (above ? HOME : left) + 'px'; bar.dispatchEvent(new Event('moved'));
     };
-    const seen = new ResizeObserver(place); seen.observe(stage); seen.observe(zoom); seen.observe(bar); new MutationObserver(place).observe(bar, { childList: true, subtree: true, characterData: true }); return bar;
+    const seen = new ResizeObserver(place); seen.observe(stage); seen.observe(bar); zoom.addEventListener('moved', place); new MutationObserver(place).observe(bar, { childList: true, subtree: true, characterData: true }); return bar;
   };
 
   // ---------- left toolbar ----------
@@ -190,7 +218,7 @@
         wrap.appendChild(UI.buttons([{ label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
       } else if (o && ed.sel.type === 'label') {
         wrap.appendChild(head('quill', o.text, 'Map label'));
-        wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'style', label: 'Style', type: 'select', opts: [['region', 'Kingdom / region (large capitals)'], ['water', 'Sea / water (italic)'], ['place', 'Place name']] }, { k: 'size', label: 'Size', type: 'range', min: 0.5, max: 30, step: 0.1 }, { k: 'angle', label: 'Angle', type: 'range', min: -1.57, max: 1.57, step: 0.01, fmt: (v) => Math.round(v * 57.3) + '°' }, { k: 'color', label: 'Colour (blank = theme)', type: 'color', def: '#3a2817' }], refreshR));
+        wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'style', label: 'Style', type: 'select', opts: [['region', 'Kingdom / region (large capitals)'], ['water', 'Sea / water (italic)'], ['place', 'Place name']] }, { k: 'size', label: 'Size', type: 'range', min: 0.5, max: 30, step: 0.1 }, { k: 'color', label: 'Colour (blank = theme)', type: 'color', def: '#3a2817' }], refreshR));
         wrap.appendChild(UI.buttons([{ label: 'Reset colour', action: () => { ed.checkpoint(); o.color = ''; app.changed(); UI.refreshPanel(); } }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
       } else if (o && ed.sel.type === 'line') {
         const def = MA.WORLD_LINES[o.kind]; wrap.appendChild(head(def.icon, o.name || def.name, def.name));
@@ -243,7 +271,7 @@
       if (o && ed.sel.type === 'obj') {
         if (o.kind === 'decor') { const d = MA.DECOR[o.type]; wrap.appendChild(head(d.icon, d.name, 'Decoration')); wrap.appendChild(UI.form(o, [{ k: 'type', label: 'Type', type: 'select', opts: Object.entries(MA.DECOR).map(([k, v]) => [k, v.name]) }, { k: 'color', label: 'Colour', type: 'color', def: '#6f9a45' }, { k: 'w', label: 'Width (ft)', type: 'number', min: 1, max: 300 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 1, max: 300 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }], rr)); }
         else if (o.kind === 'poi') { const d = MA.POIS[o.type]; wrap.appendChild(head(d.icon, o.name, d.name)); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Type', type: 'select', opts: Object.entries(MA.POIS).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'notes', label: 'Notes / secrets', type: 'textarea', rows: 6 }, { k: 'hidden', label: 'Hidden location (visible in DM view only)', type: 'checkbox' }, { k: 'color', label: 'Colour', type: 'color', def: d.color }], rr)); }
-        else if (o.kind === 'label') { wrap.appendChild(head('quill', o.text, 'Label')); wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'size', label: 'Size (ft)', type: 'range', min: 2, max: 120, step: 1 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }, { k: 'color', label: 'Colour', type: 'color', def: '#2a1d10' }], rr)); }
+        else if (o.kind === 'label') { wrap.appendChild(head('quill', o.text, 'Label')); wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'size', label: 'Size (ft)', type: 'range', min: 2, max: 120, step: 1 }, { k: 'color', label: 'Colour', type: 'color', def: '#2a1d10' }], rr)); }
         wrap.appendChild(UI.buttons([{ label: 'Duplicate', action: () => ed.duplicateSel() }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }])); return wrap;
       }
       if (o && ed.sel.type === 'line') { const def = MA.TOWN_LINES[o.kind] || {}; wrap.appendChild(head(def.icon, o.name || def.name, def.name)); wrap.appendChild(UI.form(o, [{ k: 'kind', label: 'Type', type: 'select', opts: Object.entries(MA.TOWN_LINES).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'name', label: 'Name (street / river name)' }, { k: 'width', label: 'Width (ft)', type: 'range', min: 1, max: 80, step: 0.5 }, { k: 'closed', label: 'Closed loop (ring around an area)', type: 'checkbox' }, o.kind === 'castle_wall' ? { k: 'towers', label: 'Towers at corners', type: 'checkbox', get: (x) => x.towers !== false } : null, { k: 'color', label: 'Colour', type: 'color', def: '#c8a978' }].filter(Boolean), rr)); wrap.appendChild(h('p', { class: 'hint' }, 'Drag white points to reshape. Double-click the selected line to insert a point.')); wrap.appendChild(UI.buttons([{ label: 'Reset colour', action: () => { ed.checkpoint(); o.color = ''; app.changed(); } }, { label: 'Duplicate', action: () => ed.duplicateSel() }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }])); return wrap; }
@@ -263,7 +291,7 @@
       if (o.kind === 'npc') { wrap.appendChild(head(o.type, o.name, o.role || 'Character')); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'role', label: 'Role / occupation' }, { k: 'type', label: 'Portrait', type: 'select', opts: MA.NPCS ? MA.NPCS.selectOpts() : Object.entries(MA.NPC_ICONS).map(([k, v]) => [k, v]), refresh: true }, { k: 'description', label: 'Description & personality', type: 'textarea', rows: 4 }, { k: 'notes', label: 'Stats, motives & secrets', type: 'textarea', rows: 4 }, { k: 'hidden', label: 'Hidden (DM view only)', type: 'checkbox' }, { k: 'color', label: 'Token colour', type: 'color', def: '#2f5f8a' }], rr)); if (MA.NPCS) wrap.appendChild(UI.buttons([{ label: 'Re-roll name & personality', icon: 'perspective-dice-six-faces-random', action: () => MA.NPCS.reroll(ed, o) }])); }
       else if (o.kind === 'item') { wrap.appendChild(head(o.type, o.name, 'Important object')); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Icon', type: 'select', opts: Object.entries(MA.ITEM_ICONS).map(([k, v]) => [k, v]), refresh: true }, { k: 'description', label: 'Description', type: 'textarea', rows: 4 }, { k: 'value', label: 'Value' }, { k: 'notes', label: 'Notes / secrets', type: 'textarea', rows: 3 }, { k: 'hidden', label: 'Hidden (DM view only)', type: 'checkbox' }], rr)); }
       else if (o.kind === 'furniture') { const d = MA.FURNITURE[o.type]; wrap.appendChild(head('table', o.name || d.name, 'Furniture')); wrap.appendChild(UI.form(o, [{ k: 'type', label: 'Type', type: 'select', opts: Object.entries(MA.FURNITURE).map(([k, v]) => [k, v.name]) }, { k: 'name', label: 'Name / label' }, { k: 'color', label: 'Colour', type: 'color', def: d.color }, { k: 'notes', label: 'Notes', type: 'textarea', rows: 3 }, { k: 'w', label: 'Width (ft)', type: 'number', min: 0.5, max: 100, step: 0.5 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 0.5, max: 100, step: 0.5 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }], rr)); }
-      else if (o.kind === 'label') { wrap.appendChild(head('quill', o.text, 'Label')); wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'size', label: 'Size (ft)', type: 'range', min: 0.5, max: 10, step: 0.1 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436 }, { k: 'color', label: 'Colour', type: 'color', def: '#fff6e0' }], rr)); }
+      else if (o.kind === 'label') { wrap.appendChild(head('quill', o.text, 'Label')); wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'size', label: 'Size (ft)', type: 'range', min: 0.5, max: 10, step: 0.1 }, { k: 'color', label: 'Colour', type: 'color', def: '#fff6e0' }], rr)); }
       wrap.appendChild(UI.buttons([{ label: 'Duplicate', action: () => ed.duplicateSel() }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }])); return wrap;
     }
     if (o && ed.sel.type === 'line') { wrap.appendChild(head('stone-wall', 'Interior wall', '')); wrap.appendChild(UI.form(o, [{ k: 'width', label: 'Thickness (ft)', type: 'range', min: 0.3, max: 4, step: 0.1 }, { k: 'closed', label: 'Closed loop', type: 'checkbox' }], rr)); wrap.appendChild(UI.buttons([{ label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }])); return wrap; }
@@ -319,7 +347,7 @@
   UI.updateBreadcrumb = () => {
     const app = MA.app; const bc = $('#crumbs'); if (!bc || !app.world) return; bc.innerHTML = '';
     const crumb = (icon, label, onclick, cur) => h('button', { class: 'crumb' + (cur ? ' current' : ''), onclick, title: cur && app.mode === 'world' ? 'Click to rename this world' : label, html: MA.icon.svg(icon) + '<span>' + U.esc(label) + '</span>' });
-    if (app.mode !== 'world') bc.appendChild(h('button', { class: 'crumb-back', title: 'Go up a level (Esc)', onclick: () => (app.mode === 'interior' ? app.exitToTown() : app.exitToWorld()) }, '◂ Back'));
+    if (app.mode !== 'world') bc.appendChild(h('button', { class: 'crumb-back', title: 'Go up a level', onclick: () => (app.mode === 'interior' ? app.exitToTown() : app.exitToWorld()) }, '◂ Back'));
     bc.appendChild(crumb('treasure-map', app.world.name, app.mode === 'world' ? () => UI.renameWorld() : () => app.exitToWorld(), app.mode === 'world'));
     if (app.mode === 'cave') { const m = app.caveEd.marker; bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb((MA.MARKERS[m.type] || {}).icon || 'cave-entrance', m.name || 'Cave', null, true)); }
     else if (app.mode !== 'world' && app.townEd.stl) { bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.SETTLEMENTS[app.townEd.stl.type].icon, app.townEd.stl.name, app.mode === 'interior' ? () => app.exitToTown() : null, app.mode === 'town')); }

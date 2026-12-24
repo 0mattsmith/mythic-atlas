@@ -52,7 +52,7 @@
     if (list[0] === ln) { try { drawWorldRoads(ctx, this, list, ln, th, z); } catch (e) { console.error(e); } }
     const pts = D.smoothPts(ln.points), w = styled(ln) ? paint(ln, z).w : Links.widthOf(ln); ctx.save();
     if (this.sel && this.sel.id === ln.id) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#a07000'; ctx.lineWidth = 1.5 / z; for (const p of ln.points) { ctx.beginPath(); ctx.arc(p[0], p[1], 4 / z, 0, 7); ctx.fill(); ctx.stroke(); } }
-    if (ln.name && z > 3 && D.textPath) D.textPath(ctx, ln.name, pts, { size: 12 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo, offset: w * 0.5 + 7 / z, spacing: 0.04 });
+    if (ln.name && z > 3 && D.textPath) D.textPath(ctx, ln.name, pts, { size: 12 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo, offset: w * 0.5 + 7 / z, spacing: 0.04, of: ln, turn: ln });
     ctx.restore();
     // bridges go on once the last road is down, so they sit on top of every road
     if (list[list.length - 1] === ln) { try { drawOverpasses(ctx, this, z); } catch (e) { console.error(e); } }

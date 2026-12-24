@@ -143,7 +143,7 @@
         for (const t of plan.tracks) cave.lines.push({ id: U.uid('ln'), kind: 'mine_track', points: t, width: 3, closed: false, name: '' });
         for (const p of plan.posts) { const o = feat('timber', p.at, p.rot); if (o) o.w = p.w; }
         if (opts.mine) {
-          for (const st of plan.stopes) { for (let i = 0; i < 2 + Math.round(r() * 2); i++) { const o = feat('ore', spot(st, st.rad * 0.9, 5)); if (o) o.color = r.pick(['#b87333', '#c9a227', '#8c99a6', '#7d4e9e', '#a33']); } if (r() < 0.6) feat('mine_cart', spot(st, st.rad * 0.5, 5)); if (r() < 0.5) feat('rubble', spot(st, st.rad, 6)); }
+          for (const st of plan.stopes) { if (r() < 0.6) feat('mine_cart', spot(st, st.rad * 0.5, 5)); if (r() < 0.5) feat('rubble', spot(st, st.rad, 6)); } // the ore itself comes from MA.Ores.lay below
           for (const t of plan.tracks) { const a = t[0], b = t[t.length - 1]; if (r() < 0.7) feat('mine_cart', [a[0] + (b[0] - a[0]) * r.range(0.3, 0.7), a[1] + (b[1] - a[1]) * r.range(0.3, 0.7)], Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2); }
           plan.posts.forEach((p, i) => { if (i % 3 === 1) feat('lantern', [p.at[0] + CS * 0.8, p.at[1] + CS * 0.8], 0); });
           if (plan.shaft) { const o = feat('minehead', [(plan.shaft.x + 0.5) * CS, (plan.shaft.y + 0.5) * CS], 0); if (o) o.name = 'Main Shaft'; feat('stairs_down', spot(plan.shaft, plan.shaft.rad * 0.7, 6), 0); }
@@ -162,9 +162,11 @@
           if (lair) { const c = pickCh(usedCh); usedCh.push(c); npc('dragon-head', spot(c, c.rad * 0.6, 6) || spot(null, 0, 6), { w: 8, h: 8, name: r.pick(['Vermithrax', 'Ashmaw', 'Sythraxa', 'Korgrath', 'Ystrelle']) + ' the ' + r.pick(['Red', 'Black', 'Green', 'Ancient', 'Dread']), notes: 'Lair actions, hoard and weaknesses.' }); feat('hoard', spot(c, c.rad * 0.5, 12)); feat('nest', spot(c, c.rad * 0.6, 9)); feat('bones', spot(c, c.rad * 0.8, 5)); feat('bones', spot(c, c.rad * 0.8, 5)); } }
         if (opts.treasure) { const c = pickCh([]) && sorted[sorted.length - 1]; const ch = feat('chest', spot(c, c.rad * 0.6, 4), 0); if (ch) ch.name = 'Old Chest'; item('Lost Treasure', 'open-treasure-chest', spot(c, c.rad * 0.6, 3), 'A rotting purse of 2d6 × 10 gp and a silver ring.'); item('Hidden Cache', 'gems', spot(null, 0, 3), 'Gems wedged into a crack in the rock.', true); feat('bones', spot(c, c.rad * 0.8, 5)); }
       }
-      cave.grid = enc(g); return cave;
+      cave.grid = enc(g); if (mine && opts.fill && opts.mine) MA.Ores.lay(cave, marker); return cave;
     },
   };
+
+  Object.assign(MA.Cave, { enc, dec, contours, toPath }); // used by ores.js
 
   // ---------- drawing helpers for cave features ----------
   function drawFeature(ctx, o, z, pal) {
@@ -197,11 +199,12 @@
       case 'ladder': { ctx.strokeStyle = col || '#8a6038'; ctx.lineWidth = Math.max(0.3, w * 0.14); ctx.beginPath(); ctx.moveTo(-w * 0.35, -h / 2); ctx.lineTo(-w * 0.35, h / 2); ctx.moveTo(w * 0.35, -h / 2); ctx.lineTo(w * 0.35, h / 2); for (let y = -h / 2 + 0.8; y < h / 2; y += 1.2) { ctx.moveTo(-w * 0.35, y); ctx.lineTo(w * 0.35, y); } ctx.stroke(); break; }
       case 'door': { ctx.fillStyle = col || '#6b4423'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeRect(-w / 2, -h / 2, w, h); ctx.fillStyle = '#c9a227'; ctx.beginPath(); ctx.arc(w * 0.3, 0, h * 0.2, 0, 7); ctx.fill(); break; }
       case 'bridge': { ctx.fillStyle = col || '#8c6a46'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeStyle = 'rgba(40,25,10,0.5)'; ctx.lineWidth = lw(z, 0.6); ctx.beginPath(); for (let y = -h / 2; y < h / 2; y += 1.4) { ctx.moveTo(-w / 2, y); ctx.lineTo(w / 2, y); } ctx.stroke(); ctx.strokeStyle = INK; ctx.lineWidth = lw(z, 0.9); ctx.strokeRect(-w / 2, -h / 2, w, h); break; }
+      case 'ore': MA.Ores.draw(ctx, o, lw(z, 0.9), INK); break;
       case 'timber': { ctx.fillStyle = col || '#7a5534'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.strokeRect(-w / 2, -h / 2, w, h); for (const s of [-1, 1]) { ctx.fillRect(s * w / 2 - h * 0.6 * (s > 0 ? 1 : 0), -h * 0.9, h * 0.6, h * 1.8); ctx.strokeRect(s * w / 2 - h * 0.6 * (s > 0 ? 1 : 0), -h * 0.9, h * 0.6, h * 1.8); } break; }
       default: { const d = MA.CAVE_FEATURES[o.type] || {}; circ(0, 0, Math.min(w, h) / 2, '#d8ccb0'); MA.icon.draw(ctx, d.icon || 'pin', 0, 0, Math.min(w, h) * 0.7, col || INK); }
     }
     ctx.restore();
-    if (o.name && z > 2.5) D.text(ctx, o.name, o.x, o.y + o.h / 2 + 1.2, { size: Math.max(1, 10 / z), font: 'IM Fell English', italic: true, color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 });
+    const label = o.name || (o.type === 'ore' && z > 5 ? MA.Ores.nameOf(o) : ''); if (label && z > 2.5) D.text(ctx, label, o.x, o.y + o.h / 2 + 1.2, { turn: o, size: Math.max(1, 10 / z), font: 'IM Fell English', italic: true, color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 });
   }
   function drawLine(ctx, l, z, pal) {
     const pts = l.points; if (pts.length < 2) return; const w = l.width || (MA.CAVE_LINES[l.kind] || {}).width || 3; ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
@@ -219,8 +222,8 @@
     get scene() { return this.cave; }
     get settings() { return this.cave.settings; }
     get pal() { return PAL[(this.world && this.world.settings.theme) === 'colour' ? 'colour' : 'parchment']; }
-    snap() { return JSON.stringify({ o: this.cave.objects, l: this.cave.lines, g: enc(this.g) }); }
-    restore(s) { const v = JSON.parse(s); this.cave.objects = v.o; this.cave.lines = v.l; this.g = dec(v.g, this.cave.cols * this.cave.rows); this.cave.grid = v.g; this.geom = null; if (this.sel && !this.getSel()) this.sel = null; this.app.changed(); this.app.ui.refreshPanel(); }
+    snap() { const c = this.cave; return JSON.stringify({ o: c.objects, l: c.lines, g: enc(this.g), d: [c.cols, c.rows, c.W, c.H, c.seed], z: c.zones, s: c.sections, a: c.laidFor, f: this.marker.finds }); }
+    restore(s) { const v = JSON.parse(s); this.cave.objects = v.o; this.cave.lines = v.l; if (v.d) [this.cave.cols, this.cave.rows, this.cave.W, this.cave.H, this.cave.seed] = v.d; this.cave.zones = v.z; this.cave.sections = v.s; this.cave.laidFor = v.a; this.marker.finds = v.f; this.g = dec(v.g, this.cave.cols * this.cave.rows); this.cave.grid = v.g; this.geom = null; if (this.sel && !this.getSel()) this.sel = null; this.app.changed(); this.app.ui.refreshPanel(); }
     lineDef(kind) { return MA.CAVE_LINES[kind] || { width: 3 }; }
     layerKeyForObj(k) { return { decor: 'features', npc: 'creatures', item: 'treasure', poi: 'pois', label: 'labels' }[k] || k; }
     layerKeyForLine() { return 'features'; } layerKeyForPoly() { return 'features'; }
@@ -247,7 +250,7 @@
       sec.push({ title: 'Dig & Paint', items: Object.entries(PAINT).map(([k, p]) => ({ id: 'paint:' + k, label: p.name, icon: p.icon, hint: p.hint })) });
       sec.push({ title: 'Bridges, Tracks & Walls', items: Object.entries(MA.CAVE_LINES).map(([k, l]) => ({ id: 'line:' + k, label: l.name, icon: l.icon, hint: 'Click to add points; double-click or press Enter to finish. Or press and drag to draw freehand.' })) });
       const cats = []; for (const f of Object.values(MA.CAVE_FEATURES)) if (!cats.includes(f.cat)) cats.push(f.cat);
-      for (const c of cats) sec.push({ title: c === 'Rock' ? 'Rock Formations' : c === 'Nature' ? 'Crystals, Fungi & Lairs' : c === 'Camp' ? 'Camp & Mining' : c === 'Dungeon' ? 'Treasure & Shrines' : 'Passages', items: Object.entries(MA.CAVE_FEATURES).filter(([, f]) => f.cat === c).map(([k, f]) => ({ id: 'place:decor:' + k, label: f.name, icon: f.icon, draggable: true, hint: 'Click to place. Hold Shift while dragging to place many.' })) });
+      for (const c of cats) sec.push({ title: c === 'Rock' ? 'Rock Formations' : c === 'Nature' ? 'Crystals, Fungi & Lairs' : c === 'Camp' ? 'Camp & Mining' : c === 'Mine' ? 'Mine Works' : c === 'Dungeon' ? 'Treasure & Shrines' : 'Passages', items: Object.entries(MA.CAVE_FEATURES).filter(([, f]) => f.cat === c).map(([k, f]) => ({ id: 'place:decor:' + k, label: f.name, icon: f.icon, draggable: true, hint: 'Click to place. Hold Shift while dragging to place many.' })) });
       sec.push(...MA.NPCS.toolSections());
       sec.push({ title: 'Important Objects', items: Object.entries(MA.ITEM_ICONS).map(([k, n]) => ({ id: 'place:item:' + k, label: n, icon: k, draggable: true, hint: 'Place an important object, treasure or clue.' })) });
       sec.push({ title: 'Points of Interest', items: Object.entries(MA.POIS).map(([k, d]) => ({ id: 'place:poi:' + k, label: d.name, icon: d.icon, draggable: true, hint: d.hidden ? 'Hidden locations are only visible in DM view.' : 'Click to place a point of interest.' })) });
@@ -306,9 +309,9 @@
     drawObject(ctx, o, z, opts) {
       if (o.kind === 'decor') drawFeature(ctx, o, z, this.pal);
       else if (o.kind === 'npc') MA.NPCS.drawToken(ctx, o, z, { nameZ: 3 });
-      else if (o.kind === 'item') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.55; ctx.translate(o.x, o.y); ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath(); ctx.fillStyle = '#fff3c4'; ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.12; ctx.strokeStyle = o.color || '#b8860b'; ctx.stroke(); MA.icon.draw(ctx, o.type, 0, 0, r * 1.2, '#5a3a0a'); ctx.restore(); if (z > 3) D.text(ctx, o.name, o.x, o.y + r + 0.9, { size: Math.max(0.8, 10 / z), font: 'IM Fell English', italic: true, color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); }
+      else if (o.kind === 'item') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.55; ctx.translate(o.x, o.y); ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath(); ctx.fillStyle = '#fff3c4'; ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.12; ctx.strokeStyle = o.color || '#b8860b'; ctx.stroke(); MA.icon.draw(ctx, o.type, 0, 0, r * 1.2, '#5a3a0a'); ctx.restore(); if (z > 3) D.text(ctx, o.name, o.x, o.y + r + 0.9, { turn: o, size: Math.max(0.8, 10 / z), font: 'IM Fell English', italic: true, color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); }
       else if (o.kind === 'poi') MA.townDraw.poi(ctx, o, z);
-      else if (o.kind === 'label') D.text(ctx, o.text, o.x, o.y, { size: o.size, font: 'MedievalSharp', color: o.color || '#2a1d10', halo: 'rgba(250,243,225,0.85)', angle: o.rot || 0 });
+      else if (o.kind === 'label') D.text(ctx, o.text, o.x, o.y, { size: o.size, font: 'MedievalSharp', color: o.color || '#2a1d10', halo: 'rgba(250,243,225,0.85)', angle: o.rot || 0, curve: o.curve, stack: o.stack });
     }
     drawOverlay(ctx, z, opts) {
       const c = this.cave; const m = Math.min(c.W, c.H);
@@ -332,11 +335,11 @@
       for (const o of c.objects) { if (o.kind !== 'npc' || (o.hidden && !this.app.dmMode)) continue; ctx.fillStyle = MA.NPCS.isMonster(o.type) ? '#a82828' : '#2f5f8a'; ctx.beginPath(); ctx.arc(o.x, o.y, 3 / sc, 0, 7); ctx.fill(); }
       ctx.restore(); return { sc, ox, oy };
     }
-    statusText(wx, wy) { const c = this.cave; if (wx < 0 || wy < 0 || wx > c.W || wy > c.H) return ''; const v = this.g[Math.floor(wy / CS) * c.cols + Math.floor(wx / CS)]; const h = this.hover ? this.getSel(this.hover) : null; return `${Math.round(wx)} ft, ${Math.round(wy)} ft · ${['Solid rock', 'Cave floor', 'Water', 'Lava', 'Chasm'][v] || ''}` + (h ? ' · ' + (h.name || h.text || (MA.CAVE_FEATURES[h.type] || MA.CAVE_LINES[h.kind] || { name: '' }).name) : ''); }
+    statusText(wx, wy) { const c = this.cave; if (wx < 0 || wy < 0 || wx > c.W || wy > c.H) return ''; const v = this.g[Math.floor(wy / CS) * c.cols + Math.floor(wx / CS)]; const h = this.hover ? this.getSel(this.hover) : null; return `${Math.round(wx)} ft, ${Math.round(wy)} ft · ${['Solid rock', 'Cave floor', 'Water', 'Lava', 'Chasm'][v] || ''}` + (h ? ' · ' + (h.name || h.text || (h.type === 'ore' && MA.Ores.nameOf(h)) || (MA.CAVE_FEATURES[h.type] || MA.CAVE_LINES[h.kind] || { name: '' }).name) : ''); }
     search(q) {
       q = q.toLowerCase(); const out = [];
-      for (const o of this.cave.objects) { if (this.isHidden(o)) continue; const def = o.kind === 'decor' ? MA.CAVE_FEATURES[o.type] : o.kind === 'poi' ? MA.POIS[o.type] : null; const hay = [o.name, o.text, o.role, o.description, o.notes, def && def.name].join(' ').toLowerCase(); if (!hay.includes(q)) continue;
-        out.push({ label: o.name || o.text || (def && def.name) || 'Object', sub: o.role || (def && def.name) || o.kind, icon: o.kind === 'npc' || o.kind === 'item' ? o.type : (def && def.icon) || 'quill', go: () => { this.app.animateCam(this.view, { x: o.x, y: o.y, z: Math.max(this.view.cam.z, 6) }, 600); this.select({ type: 'obj', id: o.id }); } }); }
+      for (const o of this.cave.objects) { if (this.isHidden(o)) continue; const def = o.kind === 'decor' ? MA.CAVE_FEATURES[o.type] : o.kind === 'poi' ? MA.POIS[o.type] : null; const hay = [o.name, o.text, o.role, o.description, o.notes, def && def.name, o.type === 'ore' && MA.Ores.nameOf(o)].join(' ').toLowerCase(); if (!hay.includes(q)) continue;
+        out.push({ label: o.name || o.text || (o.type === 'ore' && MA.Ores.nameOf(o)) || (def && def.name) || 'Object', sub: o.role || (def && def.name) || o.kind, icon: o.kind === 'npc' || o.kind === 'item' ? o.type : (def && def.icon) || 'quill', go: () => { this.app.animateCam(this.view, { x: o.x, y: o.y, z: Math.max(this.view.cam.z, 6) }, 600); this.select({ type: 'obj', id: o.id }); } }); }
       return out.slice(0, 40);
     }
     exportCanvas(maxSide = 4096) {
@@ -348,17 +351,17 @@
     popup() { return null; }
     async rebuild() {
       const opt = await MA.CaveSetup.open(this.marker, true); if (!opt) return; this.checkpoint();
-      const nc = MA.Cave.create(this.marker, (Math.random() * 1e9) | 0, opt); Object.assign(this.cave, { cols: nc.cols, rows: nc.rows, W: nc.W, H: nc.H, grid: nc.grid, objects: nc.objects, lines: nc.lines, seed: nc.seed, entrance: nc.entrance }); this.g = dec(nc.grid, nc.cols * nc.rows); this.geom = null; this.sel = null; this.fit(true); this.app.changed(); this.app.ui.refreshPanel();
+      const nc = MA.Cave.create(this.marker, (Math.random() * 1e9) | 0, opt); Object.assign(this.cave, { cols: nc.cols, rows: nc.rows, W: nc.W, H: nc.H, grid: nc.grid, objects: nc.objects, lines: nc.lines, seed: nc.seed, entrance: nc.entrance, zones: '', sections: [], laidFor: nc.laidFor }); this.g = dec(nc.grid, nc.cols * nc.rows); this.geom = null; this.sel = null; this.fit(true); this.app.changed(); this.app.ui.refreshPanel();
     }
     // ----- right panel -----
     propsPanel(wrap, head, toolInfo) {
       const UI = MA.ui, app = this.app, h = MA.dom.h, rr = () => app.requestRender(); const o = this.getSel(); const c = this.cave;
       if (o && this.sel.type === 'obj') {
-        if (o.kind === 'decor') { const d = MA.CAVE_FEATURES[o.type] || { name: o.type, icon: 'pin' }; wrap.appendChild(head(d.icon, o.name || d.name, 'Cave feature')); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name / label' }, { k: 'type', label: 'Type', type: 'select', opts: Object.entries(MA.CAVE_FEATURES).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'notes', label: 'Notes, traps & secrets', type: 'textarea', rows: 4 }, { k: 'hidden', label: 'Hidden (DM view only)', type: 'checkbox' }, { k: 'color', label: 'Colour', type: 'color', def: '#9c9184' }, { k: 'w', label: 'Width (ft)', type: 'number', min: 1, max: 200 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 1, max: 200 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }], rr)); }
+        if (o.kind === 'decor') { const d = MA.CAVE_FEATURES[o.type] || { name: o.type, icon: 'pin' }; wrap.appendChild(head(d.icon, o.name || (o.type === 'ore' ? MA.Ores.nameOf(o) : d.name), 'Cave feature')); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name / label' }, ...(o.type === 'ore' ? [{ k: 'ore', label: 'What it holds', type: 'select', opts: (MA.Ores.of(o) ? [] : [['', 'Not chosen']]).concat(Object.entries(MA.Ores.KINDS).filter(([, q]) => q.g !== 'loot').map(([k, q]) => [k, q.name])), get: (x) => MA.Ores.of(x) || '', set: (x, v) => { x.ore = v; if (v) x.color = MA.Ores.KINDS[v].color; }, refresh: true }] : []), { k: 'type', label: 'Type', type: 'select', opts: Object.entries(MA.CAVE_FEATURES).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'notes', label: 'Notes, traps & secrets', type: 'textarea', rows: 4 }, { k: 'hidden', label: 'Hidden (DM view only)', type: 'checkbox' }, { k: 'color', label: 'Colour', type: 'color', def: '#9c9184' }, { k: 'w', label: 'Width (ft)', type: 'number', min: 1, max: 200 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 1, max: 200 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }], rr)); }
         else if (o.kind === 'npc') { wrap.appendChild(head(o.type, o.name, o.role || 'Character')); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'role', label: 'Role / creature type' }, { k: 'type', label: 'Portrait', type: 'select', opts: MA.NPCS.selectOpts(), refresh: true }, { k: 'description', label: 'Description & behaviour', type: 'textarea', rows: 4 }, { k: 'notes', label: 'Stats, tactics & secrets', type: 'textarea', rows: 4 }, { k: 'hidden', label: 'Hidden (DM view only)', type: 'checkbox' }, { k: 'color', label: 'Token colour', type: 'color', def: MA.NPCS.color(o.type) }, { k: 'w', label: 'Token size (ft)', type: 'number', min: 1, max: 40, set: (x, v) => { x.w = x.h = v; } }], rr)); wrap.appendChild(UI.buttons([{ label: 'Re-roll name & personality', icon: 'perspective-dice-six-faces-random', action: () => MA.NPCS.reroll(this, o) }])); }
         else if (o.kind === 'item') { wrap.appendChild(head(o.type, o.name, 'Important object')); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Icon', type: 'select', opts: Object.entries(MA.ITEM_ICONS).map(([k, v]) => [k, v]), refresh: true }, { k: 'description', label: 'Description', type: 'textarea', rows: 4 }, { k: 'value', label: 'Value' }, { k: 'notes', label: 'Notes / secrets', type: 'textarea', rows: 3 }, { k: 'hidden', label: 'Hidden (DM view only)', type: 'checkbox' }], rr)); }
         else if (o.kind === 'poi') { const d = MA.POIS[o.type] || MA.POIS.poi; wrap.appendChild(head(d.icon, o.name, d.name)); wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Type', type: 'select', opts: Object.entries(MA.POIS).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'notes', label: 'Notes / secrets', type: 'textarea', rows: 6 }, { k: 'hidden', label: 'Hidden location (DM view only)', type: 'checkbox' }], rr)); }
-        else if (o.kind === 'label') { wrap.appendChild(head('quill', o.text, 'Label')); wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'size', label: 'Size (ft)', type: 'range', min: 1, max: 60, step: 0.5 }, { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }, { k: 'color', label: 'Colour', type: 'color', def: '#2a1d10' }], rr)); }
+        else if (o.kind === 'label') { wrap.appendChild(head('quill', o.text, 'Label')); wrap.appendChild(UI.form(o, [{ k: 'text', label: 'Text' }, { k: 'size', label: 'Size (ft)', type: 'range', min: 1, max: 60, step: 0.5 }, { k: 'color', label: 'Colour', type: 'color', def: '#2a1d10' }], rr)); }
         wrap.appendChild(UI.buttons([{ label: 'Duplicate', action: () => this.duplicateSel() }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => this.deleteSel() }])); return wrap;
       }
       if (o && this.sel.type === 'line') { const d = MA.CAVE_LINES[o.kind] || {}; wrap.appendChild(head(d.icon || 'stone-path', o.name || d.name, d.name)); wrap.appendChild(UI.form(o, [{ k: 'kind', label: 'Type', type: 'select', opts: Object.entries(MA.CAVE_LINES).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'name', label: 'Name' }, { k: 'width', label: 'Width (ft)', type: 'range', min: 0.5, max: 20, step: 0.5 }, { k: 'closed', label: 'Closed loop', type: 'checkbox' }], rr)); wrap.appendChild(h('p', { class: 'hint' }, 'Drag the white points to reshape. Double-click the selected line to add a point.')); wrap.appendChild(UI.buttons([{ label: 'Delete', danger: true, icon: 'trash-can', action: () => this.deleteSel() }])); return wrap; }
@@ -366,6 +369,7 @@
       if (this.isBrush()) wrap.appendChild(UI.form({}, [{ label: 'Brush size', type: 'range', min: 0, max: 12, step: 1, get: () => this.brush, set: (_, v) => { this.brush = v; }, noHistory: true, fmt: (v) => (v * 2 + 1) * CS + ' ft' }], () => app.requestOverlay()));
       wrap.appendChild(h('div', { class: 'form-h' }, 'This Cave'));
       const m = this.marker; wrap.appendChild(UI.form(m, [{ k: 'name', label: 'Name', noHistory: true }, { k: 'notes', label: 'Notes & lore', type: 'textarea', rows: 4, noHistory: true }], () => { UI.updateBreadcrumb(); rr(); }));
+      const ores = MA.Ores.panel(this); if (ores) wrap.appendChild(ores);
       let fl = 0; for (let i = 0; i < this.g.length; i++) if (this.g[i]) fl++;
       wrap.appendChild(h('div', { class: 'stats' }, h('div', {}, h('b', {}, c.W + ' × ' + c.H), ' ft'), h('div', {}, h('b', {}, String(Math.round(fl * CS * CS / 100) * 100)), ' sq ft open'), h('div', {}, h('b', {}, String(c.objects.filter((x) => x.kind === 'npc').length)), ' creatures')));
       wrap.appendChild(UI.buttons([{ label: 'Rebuild / generate cave…', icon: 'perspective-dice-six-faces-random', action: () => this.rebuild() }]));

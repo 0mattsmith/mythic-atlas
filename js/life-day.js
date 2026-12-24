@@ -30,10 +30,10 @@
   // may this person walk in there, as far as the NPC manager, the building's own list and the lore go?
   const welcome = (x, n, b) => {
     if (b.id === homeOf(n) || b.id === workOf(n)) return true; const place = R.placeOf(b.type); if (Y.isChild(n) && GROWN.includes(b.type)) return false;
-    if (!n.leader && place && place !== 'home' && !R.allowed(place, n.rec.type, n.rec.role, b)) return false; return !place || x.crowd(b).has(peopleOf(n));
+    if (!n.leader && place && place !== 'home' && !R.allowed(place, n.rec.type, n.rec.role, b)) return false; if (R.peopleOut(peopleOf(n), b)) return false; return !place || x.crowd(b).has(peopleOf(n));
   };
   // a building of one of these types that suits them: one of the three nearest to home, a different one from day to day
-  const find = (x, n, types, r) => { const from = x.at.get(homeOf(n)) || x.at.get(workOf(n)); for (const type of types) { if (type === 'home') return homeOf(n); const ls = (x.by[type] || []).filter((b) => (HOUSES.includes(type) ? b.id !== homeOf(n) : welcome(x, n, b))); if (!ls.length) continue; if (from && ls.length > 1) ls.sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y)); return ls[Math.floor(r() * Math.min(3, ls.length))].id; } return null; };
+  const find = (x, n, types, r) => { const from = x.at.get(homeOf(n)) || x.at.get(workOf(n)); for (const type of types) { if (type === 'home') return homeOf(n); const ls = (x.by[type] || []).filter((b) => (HOUSES.includes(type) ? b.id !== homeOf(n) && !R.turnsAway(peopleOf(n), n.rec.type, n.rec.role, b) : welcome(x, n, b))); if (!ls.length) continue; if (from && ls.length > 1) ls.sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y)); return ls[Math.floor(r() * Math.min(3, ls.length))].id; } return null; };
 
   // ---------------------------------------------------------------- the shape of a day
   // up, first thing at work, midday meal, end of work, bed. NIGHT: hours past midnight count on from 24

@@ -69,7 +69,7 @@
       MA.Globe ? c('Globe: planets and their maps', 'world', () => MA.Globe.open(), '', 'planet earth spin sphere') : null,
       MA.Explore ? c('Explore in 3D', 'mountain-road', () => $('#btn-explore').click()) : null,
       MA.WarUI && a.mode === 'world' ? c('Run / pause time (armies march and fight)', 'crossed-swords', () => MA.WarUI.toggle(), 'P', 'war simulation play') : null, MA.WarUI && a.mode === 'world' ? c('War log and realms', 'scroll-unfurled', () => MA.WarUI.open('log'), '', 'battle history relations') : null,
-      a.mode === 'interior' ? c('Back to the town', 'medieval-village-01', () => a.exitToTown(), 'Esc') : null, a.mode !== 'world' ? c('Back to the world map', 'treasure-map', () => toWorld(), '') : null,
+      a.mode === 'interior' ? c('Back to the town', 'medieval-village-01', () => a.exitToTown(), '') : null, a.mode !== 'world' ? c('Back to the world map', 'treasure-map', () => toWorld(), '') : null,
     ];
     return list.filter(Boolean);
   };

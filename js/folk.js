@@ -172,12 +172,14 @@
   };
   const clearSpot = (it, fl) => { let best = [it.W / 2, it.H / 2], top = -1; for (let y = 3; y <= it.H - 3.5; y++) for (let x = 3; x <= it.W - 3; x++) { let d = 9; for (const o of fl.objects) if (o.type !== 'rug') d = Math.min(d, Math.hypot(Math.max(0, Math.abs(o.x - x) - o.w / 2), Math.max(0, Math.abs(o.y - y) - o.h / 2))); const v = Math.min(d, 2.4) * 10 - Math.hypot(x - it.W / 2, y - it.H * 0.6) * 0.3; if (v > top) { top = v; best = [x, y]; } } return best; };
   const putIn = (it, fl, p) => { const [x, y] = clearSpot(it, fl), o = F.token(p, x, y); fl.objects.push(o); return o; };
+  // someone who is out goes back to where they live
+  F.goHome = (t, p) => { const home = t.objects.find((b) => b.id === p.home); if (!home || p.at === p.home) return false; p.at = p.home; if (home.interior && !whereIs(t, p)) putIn(home.interior, home.interior.floors[0], p); return true; };
   F.putIn = putIn; F.whereIs = whereIs; F.kinOf = kinOf; F.newName = newName; F.peopleOf = peopleOf; F.tokens = tokens; F.HOMES = HOMES;
   // For Interior.create: the people of a building. { here: who can be met there, sleep: how many live there }
   F.forRoom = (b, owner, s) => {
     const at = townOf(b); let folk; if (at) { F.settle(at.t, at.s); folk = at.t.folk; if (!folk.done[b.id]) { const real = at.t.objects.find((q) => q.id === b.id), was = real.owner; real.owner = owner; F.settle(at.t, at.s); real.owner = was; folk = at.t.folk; } }
     else { folk = fresh.get(b.id); if (!folk) { const t = { objects: [Object.assign({}, b, { owner })] }; F.settle(t, s); folk = t.folk; } }
-    const place = R.placeOf(b.type), ls = all(folk).filter((p) => p.at === b.id); const ok = (p) => p.runs || p.work === b.id || p.home === b.id || R.allowed(place, p.type, p.role, b);
+    const place = R.placeOf(b.type), ls = all(folk).filter((p) => p.at === b.id); const ok = (p) => p.runs || p.work === b.id || p.home === b.id || (R.allowed(place, p.type, p.role, b) && !R.peopleOut(peopleOf(p), b));
     return { here: ls.filter(ok), crew: ls.filter((p) => !p.runs && p.work === b.id && HELPER[b.type] && p.role === HELPER[b.type][1] && !DRESSED.includes(p.role)), staff: (role) => ls.find((p) => p.role === role && p.work === b.id), out: ls.filter((p) => ok(p) && p.home !== b.id && !p.runs && !(HELPER[b.type] && p.role === HELPER[b.type][1])), family: ls.filter((p) => p.home === b.id && !(p.work === b.id && (p.role === 'Servant' || (p.runs && b.type !== 'windmill')))), sleep: all(folk).filter((p) => p.home === b.id).length };
   };
   F.dress = (o, p) => { Object.assign(o, { name: p.name, type: p.type, species: p.species, subrace: p.subrace, color: N.color(p.type), person: p.id }); return o; };

@@ -85,7 +85,7 @@
   function waterAngle(w, x, y) { let best = null; for (let r = 1; r <= 8 && !best; r++) for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2; const xi = Math.round(x + Math.cos(a) * r), yi = Math.round(y + Math.sin(a) * r); if (xi < 0 || yi < 0 || xi >= w.W || yi >= w.H) continue; if (w.elev[yi * w.W + xi] <= 0) { best = a; break; } } return best == null ? 0 : best; }
 
   const WX = MA.WorldExtras = {
-    UNITS, PRESETS, allCrossings, riverW, isSpecial: (m) => !!(m && (MA.MARKERS[m.type] || {}).special), total, sizeName,
+    UNITS, UNIT_GROUPS, PRESETS, allCrossings, riverW, isSpecial: (m) => !!(m && (MA.MARKERS[m.type] || {}).special), total, sizeName,
     toolSections(ed) {
       return [
         { title: 'Armies', items: Object.entries(PRESETS).map(([k, p]) => ({ id: 'army:' + k, label: p.label, icon: ic(p.icon, 'crossed-swords'), draggable: true, hint: 'Click the map to muster ' + (k === 'custom' ? 'an empty army you build yourself' : 'a ' + p.label.toLowerCase()) + '. Then set its name, banner, troops and commanders on the right.' })) },
@@ -104,7 +104,14 @@
       if (m.type === 'dock') { m.angle = waterAngle(w, m.x, m.y); m.size = 'pier'; m.length = 2; m.width = 0.35; m.style = 'wood'; m.ships = 1; m.name = 'Dock'; m.notes = ''; }
       return m;
     },
-    placeArmy(ed, preset, wx, wy) { const w = ed.world; if (wx < 0 || wy < 0 || wx > w.W || wy > w.H) return; ed.checkpoint(); const m = newArmy(preset, wx, wy); w.markers.push(m); ed.app.changed(); ed.select({ type: 'marker', id: m.id }); },
+    // troops: how many soldiers, or nothing for the usual number
+    placeArmy(ed, preset, wx, wy, troops) {
+      const w = ed.world, W = MA.War; if (wx < 0 || wy < 0 || wx > w.W || wy > w.H) return null; ed.checkpoint(); const m = newArmy(preset, wx, wy), n = total(m); if (troops && n) m.units.forEach((u) => { u.count = Math.max(1, Math.round(u.count * troops / n)); });
+      // hordes and the undead always fight for their own; others have no realm until they are given one, unless theirs is on this map
+      if (!W.looksEvil(m) && !W.realms(w)[W.keyOf(m.faction)]) m.faction = '';
+      w.markers.push(m); const s = !W.looksEvil(m) && w.settlements.find((q) => Math.hypot(q.x - wx, q.y - wy) < 1.2 && !(MA.isCaveSettlement && MA.isCaveSettlement(q))); if (s) { W.setHome(w, m, s); m.x = s.x; m.y = s.y; m.status = 'garrison'; } // dropped on a settlement: it belongs there
+      ed.app.changed(); ed.select({ type: 'marker', id: m.id }); return m;
+    },
     addCrossing(ed, c, type) { ed.checkpoint(); const m = { id: U.uid('mk'), type, name: type === 'ford' ? 'Ford' : 'Bridge', x: c.x, y: c.y, notes: '', color: '#8b1a1a', hidden: false }; WX.init(m, ed); ed.world.markers.push(m); ed.app.changed(); ed.select({ type: 'marker', id: m.id }); MA.dom.toast((type === 'ford' ? 'Ford' : 'Bridge') + ' added. Adjust its size and style on the right.'); },
     // select tool clicked: offer a bridge or ford when the click is on an open road/river crossing
     crossingClick(ed, wx, wy, sx, sy) {
@@ -131,7 +138,7 @@
         MA.icon.draw(ctx, m.icon || 'crossed-swords', x, top + fh * 0.45, fh * 0.62, '#f8efd8');
         const n = total(m); const lbl = n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n); ctx.font = `700 ${s * 0.36}px Cinzel, serif`; const tw = ctx.measureText(lbl).width + s * 0.2; ctx.fillStyle = '#f6ecd2'; ctx.fillRect(x - tw / 2, y - s * 0.42, tw, s * 0.44); ctx.strokeRect(x - tw / 2, y - s * 0.42, tw, s * 0.44); ctx.fillStyle = '#2a1d10'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x, y - s * 0.2);
         if (sel) { ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2.5 / z; ctx.strokeRect(x - fw / 2 - 4 / z, top - 4 / z, fw + 8 / z, s * 1.5 + 6 / z); }
-        if (z > 4 || sel) D.text(ctx, m.name, x, y + 9 / z, { size: 12 / z, font: 'MedievalSharp', color: th.ink, halo: th.labelHalo });
+        if (z > 4 || sel) D.text(ctx, m.name, x, y + 9 / z, { turn: m, up: s * 1.65, aside: s * 0.6, mid: y - s * 0.8, size: 12 / z, font: 'MedievalSharp', color: th.ink, halo: th.labelHalo });
         ctx.restore(); return true;
       }
       const L = Math.max(m.length || 1, 14 / z), W = Math.max(m.width || 0.3, 5 / z); ctx.translate(m.x, m.y); ctx.rotate(m.angle || 0); const lw = Math.max(0.6 / z, W * 0.08);
@@ -152,7 +159,7 @@
       }
       ctx.restore();
       if (sel) { ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.angle || 0); ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2 / z; ctx.setLineDash([5 / z, 3 / z]); if (m.type === 'dock') ctx.strokeRect(-W, -Math.max(W * 2, m.size === 'harbour' ? L * 0.5 : W * 2), L + 2 * W, Math.max(W * 4, m.size === 'harbour' ? L : W * 4)); else ctx.strokeRect(-L / 2 - 3 / z, -W / 2 - 3 / z, L + 6 / z, W + 6 / z); ctx.restore(); }
-      if ((z > 6 || sel) && m.name && !['Bridge', 'Ford', 'Dock'].includes(m.name)) D.text(ctx, m.name, m.x, m.y + Math.max(W, 4 / z) + 8 / z, { size: 11 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo });
+      if ((z > 6 || sel) && m.name && !['Bridge', 'Ford', 'Dock'].includes(m.name)) D.text(ctx, m.name, m.x, m.y + Math.max(W, 4 / z) + 8 / z, { turn: m, size: 11 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo });
       return true;
     },
     // ---------- right panel ----------
@@ -160,7 +167,7 @@
       const UI = MA.ui, app = ed.app, rr = () => app.requestRender(); const ref = () => UI.refreshPanel(); const edit = (fn) => { ed.checkpoint(); fn(); app.changed(); };
       if (o.type === 'army') {
         const n = total(o); wrap.appendChild(head(o.icon || 'crossed-swords', o.name, sizeName(n) + ' · ' + n.toLocaleString() + ' troops'));
-        wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Army name' }, { k: 'faction', label: 'Allegiance / faction', ph: 'e.g. The Crown of Valdren' }, { k: 'status', label: 'Status', type: 'select', opts: STATUS }, { k: 'color', label: 'Banner colour', type: 'color', def: '#8b1a1a' }, { k: 'icon', label: 'Banner emblem', type: 'icon', def: 'crossed-swords' }, { k: 'scale', label: 'Banner size on map', type: 'range', min: 0.5, max: 3, step: 0.05, get: (x) => x.scale || 1, fmt: (v) => Math.round(v * 100) + '%' }], rr));
+        wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Army name' }, { k: 'status', label: 'Status', type: 'select', opts: STATUS }, { k: 'color', label: 'Banner colour', type: 'color', def: '#8b1a1a' }, { k: 'icon', label: 'Banner emblem', type: 'icon', def: 'crossed-swords' }, { k: 'scale', label: 'Banner size on map', type: 'range', min: 0.5, max: 3, step: 0.05, get: (x) => x.scale || 1, fmt: (v) => Math.round(v * 100) + '%' }], rr));
         // troops
         wrap.appendChild(h('div', { class: 'form-h' }, 'Troops')); const troops = (fn) => edit(() => { fn(); delete o.muster; }); // troops set by hand become the army's full strength
         const unitOpts = (cur) => { const s = h('select', {}); for (const [g, ks] of UNIT_GROUPS) { const og = h('optgroup', { label: g }); for (const k of ks) og.appendChild(h('option', { value: k, selected: k === cur }, UNITS[k][0])); s.appendChild(og); } return s; };

@@ -24,11 +24,18 @@ body:not([data-mode="world"]) #stage #crumbs { max-width: calc(100% - 24px); }
 #worldbar { position: absolute; bottom: 14px; z-index: 4; display: none; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 22px; background: linear-gradient(#3a2a1c, #251a11); border: 1px solid #6b4a2a; outline: 1px solid rgba(201,162,39,.35); box-shadow: 0 4px 14px rgba(0,0,0,.55); user-select: none; }
 body[data-mode="world"] #worldbar, body[data-mode="town"] #worldbar { display: flex; }
 #worldbar.above { bottom: 62px; }
-#worldbar.free { bottom: auto; z-index: 6; }
-#worldbar.dragging { opacity: .9; box-shadow: 0 10px 26px rgba(0,0,0,.65); }
-#worldbar .wb-grip { flex: none; align-self: stretch; width: 16px; min-height: 26px; padding: 0; border: 0; border-radius: 6px; cursor: grab; touch-action: none; background: radial-gradient(circle, var(--gold2) 1.4px, transparent 1.9px) center / 6px 6px; background-clip: content-box; padding: 4px 2px; opacity: .65; }
-#worldbar .wb-grip:hover, #worldbar .wb-grip:focus-visible { opacity: 1; outline: none; } #worldbar .wb-grip:focus-visible { box-shadow: 0 0 0 2px rgba(212,160,23,.6); }
-#worldbar.dragging .wb-grip { cursor: grabbing; }
+#worldbar.free, #zoombar.free { bottom: auto; z-index: 6; }
+#worldbar.dragging, #zoombar.dragging { opacity: .9; box-shadow: 0 10px 26px rgba(0,0,0,.65); }
+#worldbar .wb-grip, #zoombar .wb-grip { flex: none; align-self: stretch; width: 16px; height: auto; min-height: 26px; padding: 4px 2px; border: 0; border-radius: 6px; cursor: grab; touch-action: none; background: radial-gradient(circle, var(--gold2) 1.4px, transparent 1.9px) center / 6px 6px; background-clip: content-box; opacity: .65; }
+#worldbar .wb-grip:hover, #zoombar .wb-grip:hover, #worldbar .wb-grip:focus-visible, #zoombar .wb-grip:focus-visible { opacity: 1; outline: none; box-shadow: none; }
+#worldbar .wb-grip:focus-visible, #zoombar .wb-grip:focus-visible { box-shadow: 0 0 0 2px rgba(212,160,23,.6); }
+#worldbar.dragging .wb-grip, #zoombar.dragging .wb-grip { cursor: grabbing; }
+/* the zoom bar: a magnifying glass that rolls the slider out */
+#zoombar { gap: 0; } #zoombar > .wb-grip { order: -1; } #zoombar > .wb-grip, #zoombar > #zb-gizmo, #zoombar > .zb-sep { margin-right: 8px; }
+#zb-glass svg { width: 15px; height: 15px; fill: currentColor; } #zoombar.open #zb-glass { box-shadow: 0 0 0 2px rgba(212,160,23,.75); }
+.zb-roll { width: 0; margin: -3px 0; overflow: hidden; visibility: hidden; transition: width .22s ease, visibility .22s; } #zoombar.open .zb-roll { visibility: visible; }
+.zb-in { display: flex; align-items: center; gap: 8px; width: max-content; padding: 3px 3px 3px 10px; } #zoombar.left .zb-in { padding: 3px 10px 3px 3px; } #zoombar.left .zb-roll { order: -2; display: flex; justify-content: flex-end; } #zoombar.left .zb-in { flex: none; }
+@media (prefers-reduced-motion: reduce) { .zb-roll { transition: none; } }
 #worldbar .wbtn { display: flex; align-items: center; justify-content: center; gap: 6px; height: 26px; padding: 0 11px 0 8px; border-radius: 13px; border: 1px solid #8a6a3a; background: linear-gradient(#fbf1d6, #e2cc97); color: #4b2a14; font: 14px/1 var(--hand); cursor: pointer; white-space: nowrap; }
 #worldbar .wbtn i { display: grid; }
 #worldbar .wbtn svg { width: 17px; height: 17px; fill: currentColor; }

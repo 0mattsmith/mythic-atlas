@@ -149,7 +149,7 @@
     setPeople(o, who.people, r); o.color = N.color(o.type); if (!o.description) { const role = o.role; persona(o, who.people, r); o.role = role; } return o;
   };
   // the owner of a new building. The usual human name stays unless someone else lives there
-  C.owner = (name, b) => { const r = U.rng(U.hashStr(name + Math.round(b.x || 0) + ',' + Math.round(b.y || 0))); const people = LR.pickPeople(r, current()); return people === 'human' && read(name).people === 'human' && !mixed() ? name : C.name(r, people, r() < 0.5 ? 0 : 1); };
+  C.owner = (name, b) => { const r = U.rng(U.hashStr(name + Math.round(b.x || 0) + ',' + Math.round(b.y || 0))); const people = LR.pickPeople(r, current(), null, b) || 'human'; return people === 'human' && read(name).people === 'human' && !mixed() ? name : C.name(r, people, r() < 0.5 ? 0 : 1); };
 
   const gen0 = MA.TownGen.generate; MA.TownGen.generate = function (stl) { const was = C.here; C.here = stl; try { return gen0.apply(this, arguments); } finally { C.here = was; } };
 

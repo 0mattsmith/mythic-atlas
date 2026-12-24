@@ -84,7 +84,7 @@
     ctx.restore();
     // icon badge + name
     const scr = Math.min(w, h) * z; if (opts.showIcons && scr > 22 && def.icon) { const s = U.clamp(Math.min(w, h) * 0.45, 10 / z, 26 / z); ctx.save(); ctx.globalAlpha *= b.hidden ? 0.5 : 0.92; ctx.beginPath(); ctx.arc(b.x, b.y, s * 0.62, 0, 7); ctx.fillStyle = 'rgba(250,243,225,0.92)'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw(z, 1); ctx.stroke(); MA.icon.draw(ctx, def.icon, b.x, b.y, s * 0.9, '#3a2412'); ctx.restore(); }
-    if (opts.showNames && b.name && (Math.max(w, h) * z > 50 || opts.export && z > 1)) { const fs = U.clamp(12 / z, 3, 40); D.text(ctx, b.name, b.x, b.y + Math.max(w, h) * 0.5 + fs * 0.8, { size: fs, font: 'MedievalSharp', color: pal.label, halo: 'rgba(250,243,225,0.9)', haloW: 0.3, alpha: b.hidden ? 0.6 : 1 }); }
+    if (opts.showNames && b.name && (Math.max(w, h) * z > 50 || opts.export && z > 1)) { const fs = U.clamp(12 / z, 3, 40); D.text(ctx, b.name, b.x, b.y + Math.max(w, h) * 0.5 + fs * 0.8, { turn: b, size: fs, font: 'MedievalSharp', color: pal.label, halo: 'rgba(250,243,225,0.9)', haloW: 0.3, alpha: b.hidden ? 0.6 : 1 }); }
     if (b.hidden) { ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot || 0); ctx.strokeStyle = '#5b3d8a'; ctx.setLineDash([4 / z, 3 / z]); ctx.lineWidth = 2 / z; ctx.strokeRect(-w / 2 - 2 / z, -h / 2 - 2 / z, w + 4 / z, h + 4 / z); ctx.restore(); }
   };
 
@@ -146,13 +146,13 @@
       case 'iwall': tracePath(); ctx.strokeStyle = l.color || '#3a332c'; ctx.lineWidth = w; ctx.lineCap = 'square'; ctx.stroke(); break;
       default: tracePath(); ctx.strokeStyle = l.color || '#777'; ctx.lineWidth = w; ctx.stroke();
     }
-    if (l.name && z > 0.4) { const m = pts[Math.floor((pts.length - 1) / 2)], m2 = pts[Math.floor((pts.length - 1) / 2) + 1] || m; let a = Math.atan2(m2[1] - m[1], m2[0] - m[0]); if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI; D.text(ctx, l.name, (m[0] + m2[0]) / 2, (m[1] + m2[1]) / 2, { size: Math.max(w * 0.55, 9 / z), font: 'IM Fell English', italic: true, color: l.kind === 'river' || l.kind === 'stream' ? '#1d3f5a' : '#3a2817', halo: 'rgba(250,243,225,0.7)', angle: a }); }
+    if (l.name && z > 0.4) { const m = pts[Math.floor((pts.length - 1) / 2)], m2 = pts[Math.floor((pts.length - 1) / 2) + 1] || m; let a = Math.atan2(m2[1] - m[1], m2[0] - m[0]); if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI; const q = l.nm ? MA.LabelTurn.on(pts, l.nm.at) : { x: (m[0] + m2[0]) / 2, y: (m[1] + m2[1]) / 2, a }; D.text(ctx, l.name, q.x, q.y, { turn: l, free: true, follow: true, size: Math.max(w * 0.55, 9 / z), font: 'IM Fell English', italic: true, color: l.kind === 'river' || l.kind === 'stream' ? '#1d3f5a' : '#3a2817', halo: 'rgba(250,243,225,0.7)', angle: q.a }); }
     ctx.restore();
   };
 
   // ---------------- polygons ----------------
   // where an area's name is written, and how big
-  TD.polyName = (p, z) => { const pts = p.points; const c = pts.reduce((a, q) => [a[0] + q[0] / pts.length, a[1] + q[1] / pts.length], [0, 0]); const b = pts.reduce((a, q) => [Math.min(a[0], q[0]), Math.max(a[1], q[0])], [1e9, -1e9]); const size = U.clamp((b[1] - b[0]) / Math.max(6, (p.name || '').length) * 0.9, 8 / z, 60); return { x: c[0], y: c[1], size }; };
+  TD.polyName = (p, z) => { const pts = p.points; const c = pts.reduce((a, q) => [a[0] + q[0] / pts.length, a[1] + q[1] / pts.length], [0, 0]); const b = pts.reduce((a, q) => [Math.min(a[0], q[0]), Math.max(a[1], q[0])], [1e9, -1e9]); const size = U.clamp((p.nm ? MA.LabelTurn.span(pts, p.nm) : b[1] - b[0]) / Math.max(6, (p.name || '').length) * 0.9, 8 / z, 60); return { x: c[0], y: c[1], size }; };
   TD.poly = (ctx, p, z, opts) => {
     const pal = opts.pal; const pts = p.points; if (pts.length < 3) return; ctx.save(); ctx.lineJoin = 'round';
     const sp = D.smoothClosed(pts, 2);
@@ -164,9 +164,9 @@
     else { // district
       trace(sp); ctx.fillStyle = U.rgba(p.color || '#4f81bd', 0.13); ctx.fill(); ctx.strokeStyle = U.rgba(p.color || '#4f81bd', 0.85); ctx.lineWidth = Math.max(1.2, 2 / z); ctx.setLineDash([10 / z + 4, 6 / z + 2]); ctx.stroke(); ctx.setLineDash([]);
     }
-    if (p.name && p.kind !== 'water' || (p.kind === 'water' && p.name)) { const n = TD.polyName(p, z); D.text(ctx, p.kind === 'district' ? p.name.toUpperCase() : p.name, n.x, n.y, { size: n.size, font: p.kind === 'district' ? 'Cinzel' : 'IM Fell English', italic: p.kind === 'water', weight: p.kind === 'district' ? 700 : '', spacing: p.kind === 'district' ? 0.2 : 0.04, color: p.kind === 'district' ? U.shade(p.color || '#4f81bd', -0.35) : '#1d3f5a', halo: 'rgba(250,243,225,0.55)', alpha: 0.8 }); }
+    if (p.name && p.kind !== 'water' || (p.kind === 'water' && p.name)) { const n = TD.polyName(p, z); D.text(ctx, p.kind === 'district' ? p.name.toUpperCase() : p.name, n.x, n.y, { turn: p, free: true, size: n.size, font: p.kind === 'district' ? 'Cinzel' : 'IM Fell English', italic: p.kind === 'water', weight: p.kind === 'district' ? 700 : '', spacing: p.kind === 'district' ? 0.2 : 0.04, color: p.kind === 'district' ? U.shade(p.color || '#4f81bd', -0.35) : '#1d3f5a', halo: 'rgba(250,243,225,0.55)', alpha: 0.8 }); }
     ctx.restore();
   };
 
-  TD.poi = (ctx, o, z) => { const def = MA.POIS[o.type] || MA.POIS.poi; const s = U.clamp(22 / z, 6, 200); ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.6; D.badge(ctx, def.icon, o.x, o.y, s, o.hidden ? '#e6dcf2' : '#f6ecd2', o.color || def.color, o.color || def.color, 'pin'); if (o.name && z > 0.35) D.text(ctx, o.name, o.x, o.y + 9 / z, { size: 11 / z, font: 'IM Fell English', italic: true, color: '#2a1d10', halo: 'rgba(250,243,225,0.9)' }); ctx.restore(); };
+  TD.poi = (ctx, o, z) => { const def = MA.POIS[o.type] || MA.POIS.poi; const s = U.clamp(22 / z, 6, 200); ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.6; D.badge(ctx, def.icon, o.x, o.y, s, o.hidden ? '#e6dcf2' : '#f6ecd2', o.color || def.color, o.color || def.color, 'pin'); if (o.name && z > 0.35) D.text(ctx, o.name, o.x, o.y + 9 / z, { turn: o, up: s * 1.5, aside: s * 0.6, mid: o.y - s * 0.95, size: 11 / z, font: 'IM Fell English', italic: true, color: '#2a1d10', halo: 'rgba(250,243,225,0.9)' }); ctx.restore(); };
 })(window.MA);

@@ -226,7 +226,7 @@
     box.appendChild(h('p', { class: 'hint' }, own.length ? `${own.length} differ${own.length === 1 ? 's' : ''} from the realms' own relations.` : 'All follow their realms. Change one to set these two armies apart.'));
     for (const { m, st } of open ? all : all.slice(0, LIMIT)) {
       const sel = h('select', { class: st.value, 'aria-label': `How ${o.name} stands with ${m.name}` }, [['', 'As realms: ' + name(st.realm)]].concat(Object.entries(W.STANDINGS)).map(([k, t]) => h('option', { value: k, selected: k === (st.own ? st.value : '') }, t))); sel.addEventListener('change', () => edit(() => W.setPact(w, o, m, sel.value)));
-      box.appendChild(h('div', { class: 'wr' + (st.own ? ' own' : '') }, h('i', { style: { background: m.color || '#8b1a1a' } }), h('button', { type: 'button', class: 'wr-name', title: 'Show on the map', onclick: () => go(m.x, m.y) }, h('b', {}, m.name), h('span', {}, m.faction || 'No realm')), sel,
+      box.appendChild(h('div', { class: 'wr' + (st.own ? ' own' : '') }, h('i', { style: { background: m.color || '#8b1a1a' } }), h('button', { type: 'button', class: 'wr-name', title: 'Show on the map', onclick: () => go(m.x, m.y) }, h('b', {}, m.name), h('span', {}, m.faction || (W.homeOf(w, m) || {}).name || 'No realm')), sel,
         st.own ? h('button', { type: 'button', class: 'wr-back', title: 'Back to the realms: ' + name(st.realm), 'aria-label': `Back to the realms' relation with ${m.name}`, onclick: () => edit(() => W.setPact(w, o, m, '')) }, '↺') : null));
     }
     if (all.length > LIMIT) box.appendChild(h('button', { type: 'button', class: 'btn wr-more', onclick: () => { S.relsOpen = open ? null : o.id; UI.refreshPanel(); } }, open ? 'Show fewer' : `Show all ${all.length} armies`));
@@ -235,7 +235,7 @@
   };
   wrap(WX, 'panel', function (base, wrapEl, o, E, head) {
     base.call(this, wrapEl, o, E, head); if (o.type !== 'army') return wrapEl; const w = E.world; const box = h('div', { class: 'war-orders' }); const edit = (f) => { E.checkpoint(); f(); app().changed(); UI.refreshPanel(); };
-    box.appendChild(h('div', { class: 'form-h' }, 'Orders')); const O = o.orders || []; const b = w.war && W.battleOf(w, o), g = w.war && W.siegeOf(w, o);
+    box.append(h('div', { class: 'form-h' }, 'Allegiance'), S.allegianceBox(o), h('div', { class: 'form-h' }, 'Orders')); const O = o.orders || []; const b = w.war && W.battleOf(w, o), g = w.war && W.siegeOf(w, o);
     const now = b ? 'Fighting the ' + b.name : g && o.status === 'besieging' ? 'Besieging ' + ((w.settlements.find((s) => s.id === g.town) || {}).name || 'a town') : null; if (now) box.appendChild(h('p', { class: 'wo-now' }, now));
     if (O.length) { const eta = !b && !(g && o.status === 'besieging') ? W.eta(w, o) : undefined; box.appendChild(h('ol', { class: 'wo-list' }, O.map((q, i) => h('li', {}, h('span', {}, W.orderText(w, q) + (i === 0 && eta !== undefined ? ' · ' + days(eta) : '')), h('button', { type: 'button', title: 'Cancel this order', 'aria-label': 'Cancel this order', onclick: () => edit(() => W.cancel(w, o, i)) }, '✕'))))); }
     else if (!now) box.appendChild(h('p', { class: 'hint' }, 'No orders. Give it somewhere to go, then press Run on the time bar.'));
@@ -254,8 +254,8 @@
     const own = h('input', { type: 'text', value: o.owner || '', placeholder: 'Independent', list: 'war-realms' }); own.addEventListener('change', () => { E.checkpoint(); const v = own.value.trim(); const L = MA.Leaders, l = L && o.owner && L.rulerOf(w, o.owner); if (v) { if (l && l.seat === o.id) L.nameRealm(w, l, v); o.owner = v; W.realm(w, v); } else delete o.owner; app().changed(); UI.refreshPanel(); S.refresh(true); });
     box.appendChild(h('label', { class: 'fld' }, h('span', {}, 'Belongs to'), own)); box.appendChild(h('datalist', { id: 'war-realms' }, names.map((n) => h('option', { value: n }))));
     if (o.owner) box.appendChild(UI.buttons([{ label: 'Customise this realm…', icon: 'flying-flag', action: () => MA.Leaders.openRealm(o.owner) }]));
-    box.appendChild(UI.form(o, [{ k: 'garrison', label: 'Garrison (soldiers)', type: 'number', min: 0, max: 1000000, get: (x) => W.garrisonOf(x), set: (x, v) => { x.garrison = Math.max(0, Math.round(v) || 0); } }]));
     box.appendChild(h('p', { class: 'hint' }, (['No walls: an army can storm it at once.', 'Light walls or a palisade.', 'City walls.', 'Strong walls.', 'Mighty walls: bring siege engines, or starve it out.'][T.walls]) + ' A settlement with no realm stays out of wars until someone attacks it.'));
+    box.appendChild(S.garrisonBox(o));
     const heads = el.querySelectorAll('.form'); if (heads.length) heads[0].after(box); else el.appendChild(box); return el;
   });
 

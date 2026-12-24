@@ -133,7 +133,7 @@
       const w = this.world, z = this.view.cam.z; const L = this.layers; const dm = this.app.dmMode;
       const st = L.settlements ? this.stlAt(wx, wy, mode) : null; if (st) return { type: 'settlement', id: st.id };
       if (L.markers) for (let i = w.markers.length - 1; i >= 0; i--) { const m = w.markers[i]; if (m.hidden && !dm) continue; if (!this.hitOk('marker', m, mode)) continue; if (MA.WorldExtras && MA.WorldExtras.isSpecial(m)) { if (MA.WorldExtras.hit(m, wx, wy, z)) return { type: 'marker', id: m.id }; continue; } const s = 24 * (m.scale || 1) / z; if (Math.abs(wx - m.x) < s * 0.55 && wy < m.y + 2 / z && wy > m.y - s * 1.5) return { type: 'marker', id: m.id }; }
-      if (L.labels) for (let i = w.labels.length - 1; i >= 0; i--) { const l = w.labels[i]; if (!this.hitOk('label', l, mode)) continue; const ctx = this.app.ctx; ctx.save(); ctx.font = this.labelFont(l, l.size); const tw = ctx.measureText(l.text).width * (1 + (l.style === 'region' ? 0.25 : 0.05)); ctx.restore(); const [lx, ly] = G.toLocal(wx, wy, { x: l.x, y: l.y, rot: l.angle || 0 }); if (Math.abs(lx) < tw / 2 && Math.abs(ly) < l.size * 0.6) return { type: 'label', id: l.id }; }
+      if (L.labels) for (let i = w.labels.length - 1; i >= 0; i--) { const l = w.labels[i]; if (!this.hitOk('label', l, mode)) continue; const lb = this.labelBox(l); const [lx, ly] = G.toLocal(wx, wy, { x: l.x, y: l.y, rot: l.angle || 0 }); if (Math.abs(lx) < lb.w / 2 && Math.abs(ly) < lb.h / 2) return { type: 'label', id: l.id }; }
       for (let i = w.lines.length - 1; i >= 0; i--) { const ln = w.lines[i]; if (!this.lineVisible(ln) || !this.hitOk('line', ln, mode)) continue; const tol = Math.max(6 / z, (MA.WORLD_LINES[ln.kind].width * (ln.width || 1)) / 2 + 2 / z); if (G.distToPolyline(wx, wy, ln.kind === 'river' && MA.Water && MA.Water.riverPath ? MA.Water.riverPath(ln) : ln.points) < tol) return { type: 'line', id: ln.id }; }
       return null;
     }
@@ -211,7 +211,7 @@
     }
     keyDown(e) {
       if (e.key === 'Enter' && this.lineDraft) { this.finishLine(); return true; }
-      if (e.key === 'Escape') { if (this.lineDraft) { this.lineDraft = null; this.app.requestRender(); return true; } if (this.measurePts) { this.measurePts = null; this.app.requestRender(); return true; } if (this.sel) { this.select(null); return true; } }
+      if (e.key === 'Escape') { if (this.lineDraft) { this.lineDraft = null; this.app.requestRender(); return true; } if (this.measurePts) { this.measurePts = null; this.app.requestRender(); return true; } if (this.sel) { this.select(null); if (this.tool !== 'select') this.app.setTool('select'); return true; } }
       if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel) { this.deleteSel(); return true; }
       if (e.key === 'Enter' && this.sel && this.sel.type === 'settlement') { this.app.enterTown(this.getSel()); return true; }
       if (e.key === '[') { this.brush = Math.max((MA.Water && MA.Water.MIN_BRUSH) || 0.5, this.brush <= 1 ? this.brush / 1.3 : this.brush <= 3 ? this.brush - 0.5 : this.brush - 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
@@ -229,6 +229,7 @@
     dropItem(id, wx, wy) { if (id.startsWith('army:') && MA.WorldExtras) MA.WorldExtras.placeArmy(this, id.slice(5), wx, wy); else if (id.startsWith('settle:')) this.placeSettlement(id.slice(7), wx, wy); else if (id.startsWith('marker:')) this.placeMarker(id.slice(7), wx, wy); }
     // ---------- rendering ----------
     labelFont(l, size) { return l.style === 'region' ? `700 ${size}px "Cinzel", serif` : l.style === 'water' ? `italic ${size}px "IM Fell English", serif` : `${size}px "MedievalSharp", serif`; }
+    labelBox(l) { return MA.LabelTurn.box(l.text, { size: l.size, font: l.style === 'region' ? 'Cinzel' : l.style === 'water' ? 'IM Fell English' : 'MedievalSharp', weight: l.style === 'region' ? 700 : '', italic: l.style === 'water', spacing: l.style === 'region' ? 0.25 : 0.05, stack: l.stack, curve: l.curve }); }
     render(ctx, opts = {}) {
       const w = this.world, v = this.view, z = v.cam.z, th = this.renderer.theme, L = this.layers; const exporting = !!opts.export; const dm = this.app.dmMode && !exporting;
       if (!exporting) { this.renderer.flush(); v.screen(ctx); ctx.fillStyle = '#2a1f17'; ctx.fillRect(0, 0, v.vw, v.vh); }
@@ -248,8 +249,8 @@
       for (const ln of w.lines) if (this.lineVisible(ln) && this.layerShown('line', ln)) this.withAlpha(ctx, 'line', ln, () => this.drawLine(ctx, ln, th, z));
       // labels
       if (L.labels) for (const l of w.labels) { if (!this.layerShown('label', l)) continue; const isSel = this.sel && this.sel.id === l.id; const col = l.color || (l.style === 'water' ? th.water : th.label); const la = this.layerAlpha('label', l); ctx.save(); ctx.globalAlpha *= la;
-        D.text(ctx, l.text, l.x, l.y, { size: l.size, font: l.style === 'region' ? 'Cinzel' : l.style === 'water' ? 'IM Fell English' : 'MedievalSharp', weight: l.style === 'region' ? 700 : '', italic: l.style === 'water', spacing: l.style === 'region' ? 0.25 : 0.05, color: col, halo: l.style === 'region' ? null : th.labelHalo, angle: l.angle || 0, curve: l.curve || 0, alpha: l.style === 'region' ? 0.72 * U.clamp((220 - l.size * z) / 110, 0.12, 1) : 1 });
-        if (isSel && !exporting) { ctx.save(); ctx.font = this.labelFont(l, l.size); const tw = ctx.measureText(l.text).width * (l.style === 'region' ? 1.25 : 1.05); ctx.translate(l.x, l.y); ctx.rotate(l.angle || 0); ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2 / z; ctx.setLineDash([5 / z, 4 / z]); ctx.strokeRect(-tw / 2 - 4 / z, -l.size * 0.65, tw + 8 / z, l.size * 1.3); ctx.restore(); } ctx.restore(); }
+        D.text(ctx, l.text, l.x, l.y, { size: l.size, font: l.style === 'region' ? 'Cinzel' : l.style === 'water' ? 'IM Fell English' : 'MedievalSharp', weight: l.style === 'region' ? 700 : '', italic: l.style === 'water', spacing: l.style === 'region' ? 0.25 : 0.05, color: col, halo: l.style === 'region' ? null : th.labelHalo, angle: l.angle || 0, curve: l.curve || 0, stack: l.stack, alpha: l.style === 'region' ? 0.72 * U.clamp((220 - l.size * z) / 110, 0.12, 1) : 1 });
+        if (isSel && !exporting) { ctx.save(); const lb = this.labelBox(l); ctx.translate(l.x, l.y); ctx.rotate(l.angle || 0); ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2 / z; ctx.setLineDash([5 / z, 4 / z]); ctx.strokeRect(-lb.w / 2 - 4 / z, -lb.h / 2 - 2 / z, lb.w + 8 / z, lb.h + 4 / z); ctx.restore(); } ctx.restore(); }
       // compass + frame
       if (w.settings.compass) D.compass(ctx, w.W * 0.075 + w.H * 0.03, w.H * 0.83, Math.min(w.W, w.H) * 0.075, th.ink, th.border);
       // vignette
@@ -271,7 +272,7 @@
     }
     _drawMarker(ctx, m, th, z, exporting) { { if (MA.WorldExtras && MA.WorldExtras.drawMarker(ctx, m, th, z, this, exporting)) return; const s = 24 * (m.scale || 1) / z; const ga0 = ctx.globalAlpha; ctx.globalAlpha = ga0 * (m.hidden ? 0.55 : 1); D.badge(ctx, m.icon || (MA.MARKERS[m.type] || MA.MARKERS.pin).icon, m.x, m.y, s, '#f6ecd2', m.color || '#8b1a1a', m.color || '#8b1a1a', 'pin'); ctx.globalAlpha = ga0;
         if (this.sel && this.sel.id === m.id && !exporting) { ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.arc(m.x, m.y - s * 0.95, s * 0.75, 0, 7); ctx.stroke(); }
-        if (z > 5 || (this.sel && this.sel.id === m.id)) D.text(ctx, m.name, m.x, m.y + 9 / z, { size: 12 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo }); }
+        if (z > 5 || (this.sel && this.sel.id === m.id)) D.text(ctx, m.name, m.x, m.y + 9 / z, { turn: m, up: s * 1.5, aside: s * 0.6, mid: m.y - s * 0.95, size: 12 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo }); }
     }
     renderOverlay(ctx) { this.view.apply(ctx); const z = this.view.cam.z;
       const hs = this.hover && this.hover.type === 'settlement' && !(this.sel && this.sel.id === this.hover.id) && this.getSel(this.hover);
@@ -290,7 +291,7 @@
       else { const trail = ln.kind === 'trail'; ctx.strokeStyle = U.rgba(th.paper, 0.6); ctx.lineWidth = Math.max(wd * 1.8, 2.5 / z); ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const p of pts) ctx.lineTo(p[0], p[1]); ctx.stroke(); ctx.strokeStyle = ln.color || th.road; ctx.lineWidth = Math.max(wd * 0.7, 1.1 / z); ctx.setLineDash(trail ? [wd * 0.3, wd * 1.4] : [wd * 2.2, wd * 1.1]); ctx.stroke(); }
       ctx.setLineDash([]);
       if (sel) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#a07000'; ctx.lineWidth = 1.5 / z; for (const p of ln.points) { ctx.beginPath(); ctx.arc(p[0], p[1], 4.5 / z, 0, 7); ctx.fill(); ctx.stroke(); } }
-      if (ln.name && this.view.cam.z > 3 && D.textPath && D.textPath(ctx, ln.name, namePts, { size: 12 / z, font: 'IM Fell English', italic: true, color: ln.kind === 'river' ? th.water : th.ink, halo: th.labelHalo, offset: wd * 0.5 + 7 / z, gap: 7 / z, half: ln.kind === 'river' && MA.Water && MA.Water.riverWide ? (t) => MA.Water.riverWidth(ln) * MA.Water.riverWide(ln, t) / 2 : null, always: ln.kind === 'river', of: ln, spacing: 0.04 })) {}
+      if (ln.name && this.view.cam.z > 3 && D.textPath && D.textPath(ctx, ln.name, namePts, { size: 12 / z, font: 'IM Fell English', italic: true, color: ln.kind === 'river' ? th.water : th.ink, halo: th.labelHalo, offset: wd * 0.5 + 7 / z, gap: 7 / z, half: ln.kind === 'river' && MA.Water && MA.Water.riverWide ? (t) => MA.Water.riverWidth(ln) * MA.Water.riverWide(ln, t) / 2 : null, always: ln.kind === 'river', of: ln, turn: ln, spacing: 0.04 })) {}
       else if (ln.name && this.view.cam.z > 3) { const m = pts[Math.floor(pts.length / 2)], m2 = pts[Math.min(pts.length - 1, Math.floor(pts.length / 2) + 2)]; let a = Math.atan2(m2[1] - m[1], m2[0] - m[0]); if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI; D.text(ctx, ln.name, m[0], m[1] - wd - 6 / z, { size: 12 / z, font: 'IM Fell English', italic: true, color: ln.kind === 'river' ? th.water : th.ink, halo: th.labelHalo, angle: a }); }
       ctx.restore();
     }
@@ -302,7 +303,7 @@
       D.badge(ctx, s.icon || def.icon, s.x, s.y, size, fill, s.color || ink, s.color || (s.type === 'castle' || s.type === 'fortified' || s.type === 'city' ? '#7a1f1f' : ink));
       const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * (s.scale || 1) / z;
       const lp = this._lblPos && this._lblPos.has(s.id) ? this._lblPos.get(s.id) : undefined;
-      if (lp !== null) D.text(ctx, s.name, s.x + (lp ? lp.dx : 0), s.y + (lp ? lp.dy : size * 0.55 + fs * 0.7), { align: lp ? lp.al : 'center', size: fs, font: 'MedievalSharp', color: night ? '#fff1cf' : (s.labelColor || th.ink), halo: night ? 'rgba(20,20,40,0.8)' : th.labelHalo, haloW: 0.3 });
+      if (lp !== null) D.text(ctx, s.name, s.x + (lp ? lp.dx : 0), s.y + (lp ? lp.dy : size * 0.55 + fs * 0.7), { turn: s, free: !!lp, align: lp ? lp.al : 'center', size: fs, font: 'MedievalSharp', color: night ? '#fff1cf' : (s.labelColor || th.ink), halo: night ? 'rgba(20,20,40,0.8)' : th.labelHalo, haloW: 0.3 });
       ctx.restore();
     }
     drawTransient(ctx, th, z) {

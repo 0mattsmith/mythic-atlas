@@ -110,7 +110,7 @@
         const head = t.closest('.form-fold'); if (head) items.push({ title: head.textContent.trim() }, { label: head.classList.contains('shut') ? 'Open this section' : 'Close this section', action: () => press(head) }, 'sep');
         for (const [k, label] of [['props', 'Properties'], ['layers', 'Layers'], ['map', 'Settings']]) items.push({ label, check: (MA.ui.tab || 'props') === k, action: () => MA.ui.setTab(k) }); items.push('sep');
       }
-      if (t.closest('#worldbar.free')) items.push({ label: 'Put this bar back', icon: 'anticlockwise-rotation', action: () => MA.ui.resetWorldBar() }, 'sep');
+      const moved = t.closest('#worldbar.free, #zoombar.free'); if (moved) items.push({ label: 'Put this bar back', icon: 'anticlockwise-rotation', action: () => moved.putBack() }, 'sep');
       if (t.closest('#minimap-wrap')) items.push({ label: $('#minimap-wrap').classList.contains('hidden') ? 'Show the minimap' : 'Hide the minimap', action: () => press('#btn-minimap') }, 'sep');
       this.open(x, y, items.concat(this.generalItems()));
     },
@@ -151,6 +151,7 @@
       items.push({ label: 'Edit details', icon: 'pencil', action: () => { selectIt(); UI.setTab('props'); } });
       if ('name' in o || 'text' in o || type !== 'obj') items.push({ label: 'Rename…', icon: 'quill', disabled: false, action: async () => { const k = 'text' in o && !('name' in o) ? 'text' : 'name'; const n = await MA.dom.prompt('Rename', 'Name', o[k] || ''); if (n == null) return; ed.checkpoint(); o[k] = n; app.changed(); UI.refreshPanel(); } });
       items.push({ label: 'Duplicate', icon: 'files', kbd: ed.kind === 'world' ? '' : 'Ctrl+D', action: () => this.duplicate(ed, type, o) });
+      const turn = MA.LabelTurn && MA.LabelTurn.menu(ed, type, o); if (turn) items.push(turn);
       if (type === 'obj' && o.kind !== 'label' && ed.rotateSel) items.push({ label: 'Rotate 90°', kbd: 'R', disabled: !!eff, action: () => { selectIt(); ed.rotateSel(90); } });
       if (ed.arrange && type !== 'settlement') items.push({ label: 'Bring to front', icon: 'stack', disabled: !!eff, action: () => { selectIt(); ed.arrange(1); } }, { label: 'Send to back', disabled: !!eff, action: () => { selectIt(); ed.arrange(-1); } });
       items.push('sep');
@@ -187,8 +188,8 @@
       items.push('sep');
       items.push({ label: 'Quick search…', icon: 'magnifying-glass', kbd: 'Ctrl+K', action: () => MA.Palette && MA.Palette.open() });
       items.push({ label: 'Layers', icon: 'stack', action: () => MA.ui.setTab('layers') });
-      if (app.mode === 'town' || app.mode === 'cave') items.push({ label: 'Back to the world map', icon: 'treasure-map', kbd: app.mode === 'cave' ? 'Esc' : '', action: () => app.exitToWorld() });
-      if (app.mode === 'interior') items.push({ label: 'Back to the town', icon: 'medieval-village-01', kbd: 'Esc', action: () => app.exitToTown() });
+      if (app.mode === 'town' || app.mode === 'cave') items.push({ label: 'Back to the world map', icon: 'treasure-map', action: () => app.exitToWorld() });
+      if (app.mode === 'interior') items.push({ label: 'Back to the town', icon: 'medieval-village-01', action: () => app.exitToTown() });
       return items;
     },
     duplicate(ed, type, o) {

@@ -26,3 +26,4 @@
 /* one settlement: who lives there (settlement-folk.js) */
 .sf-peoples .nr-row { grid-template-columns: minmax(190px, 1fr) 90px 150px; } .sf-peoples .nr-group { padding-top: 6px; padding-bottom: 6px; } .sf-peoples .nr-name { padding: 6px 6px 6px 0; }
 .sf-sec { margin-bottom: 10px; }
+.sf-one .nr-row { grid-template-columns: minmax(190px, 1fr) 104px; } .sf-one .nr-name { padding: 6px 6px 6px 0; }

@@ -6,7 +6,7 @@
    Saved with the world:
      world.war   { hours, rng, seed, log[], battles[], sieges[], pacts{'armyId|armyId': how two armies stand when it differs from their realms}, realms{key:{name,color,ai,evil,preset}}, rel{'a|b':'war'|'peace'|'ally'} }
      army        orders[], stance, morale, supply (days), muster (roster at full strength), record
-     settlement  owner (realm name), garrison (soldiers), sacked (hour)
+     settlement  owner (realm name), garrison (soldiers), garrisonFull, garrisonTroops, noGarrison (see garrison.js), sacked (hour)
    Distances use the map's miles per cell. Time moves in fractions of an hour; decisions happen on the hour. */
 'use strict';
 (function (MA) {
@@ -38,10 +38,17 @@
   const TOWNS = { village: [40, 0, 1], farming: [40, 0, 1], town: [200, 1, 2], city: [800, 2, 5], fortified: [1200, 4, 5], castle: [450, 4, 3], port: [260, 1, 2], mining: [140, 1, 1], ruins: [0, 0, 0],
     hamlet: [15, 0, 0], frontier_fort: [220, 2, 1], dwarven: [400, 4, 2], elven: [250, 1, 2], monastery: [60, 1, 1], harbour_city: [800, 2, 5], canal_city: [400, 2, 3], wizard_enclave: [80, 2, 1], pirate_cove: [180, 1, 1], abandoned: [0, 0, 0], ghost_town: [0, 0, 0], flooded: [10, 0, 0], destroyed: [0, 0, 0], wild_camp: [0, 0, 0] };
   const townStats = (s) => { const d = MA.SETTLEMENTS[s.type] || {}; if (MA.SettlementFolk && !MA.SettlementFolk.habitable(s)) return { garrison: 0, walls: (TOWNS[s.type] || TOWNS[d.base] || TOWNS.village)[1], size: 0 }; const v = TOWNS[s.type] || TOWNS[d.base] || TOWNS.village; return { garrison: v[0], walls: v[1], size: v[2] }; };
-  const garrisonOf = (s) => (s.garrison == null ? townStats(s).garrison : Math.max(0, +s.garrison || 0));
+  // soldiers on guard: the usual number for its kind, unless it was given its own number or none at all
+  const garrisonFull = (s) => (s.noGarrison ? 0 : s.garrisonFull == null || (MA.SettlementFolk && !MA.SettlementFolk.habitable(s)) ? townStats(s).garrison : s.garrisonFull);
+  const garrisonOf = (s) => (s.noGarrison ? 0 : s.garrison == null ? garrisonFull(s) : Math.max(0, +s.garrison || 0));
+  const GUARDS = { guard: ['Town guard', [['militia', 0.5], ['footmen', 0.3], ['longbow', 0.2]]], arms: ['Men-at-arms', [['footmen', 0.5], ['pikemen', 0.2], ['crossbow', 0.2], ['knights', 0.1]]], elves: ['Elves', [['elf_archers', 0.6], ['elf_scouts', 0.4]]], dwarves: ['Dwarves', [['dwarf_shield', 0.6], ['crossbow', 0.4]]], mercs: ['Sellswords', [['sellswords', 0.7], ['crossbow', 0.3]]], barbarians: ['Barbarians', [['barbarians', 1]]], orcs: ['Orcs and goblins', [['orcs', 0.5], ['goblins', 0.5]]], undead: ['Undead', [['skeletons', 0.6], ['zombies', 0.4]]] };
   const isPort = (s) => { const d = MA.SETTLEMENTS[s.type] || {}; return s.type === 'port' || !!d.coastal; };
 
-  const W = MA.War = { STATS, TOWNS, townStats, garrisonOf, listeners: [] };
+  const W = MA.War = { STATS, TOWNS, GUARDS, townStats, garrisonOf, garrisonFull, listeners: [] };
+  W.usualGarrison = (s) => townStats(s).garrison;
+  // a new number of soldiers, at full strength. Troops chosen by hand keep their mixture, unless they were just counted
+  W.setGarrison = (s, n, counted) => { delete s.noGarrison; const L = s.garrisonTroops; if (!counted && Array.isArray(L)) { const was = L.reduce((a, u) => a + u.count, 0) || 1; let left = n; L.forEach((u, i) => { u.count = i === L.length - 1 ? left : Math.min(left, Math.round(u.count * n / was)); left -= u.count; }); s.garrisonTroops = L.filter((u) => u.count > 0); } s.garrisonFull = s.garrison = n; };
+  W.removeGarrison = (s) => { for (const k of ['garrison', 'garrisonFull', 'garrisonTroops']) delete s[k]; s.noGarrison = 1; };
   const emit = (type, data) => { for (const f of W.listeners) f(type, data); };
 
   // ---------------------------------------------------------------- world state
@@ -68,10 +75,10 @@
 
   // ---------------------------------------------------------------- realms and who is at war with whom
   const keyOf = W.keyOf = (name) => String(name || '').trim().toLowerCase();
-  const sideOf = W.sideOf = (m) => keyOf(m.faction) || 'army:' + m.id; // an army with no allegiance fights for itself
+  const sideOf = W.sideOf = (m) => keyOf(m.faction) || (m.home ? 'town:' + m.home : 'army:' + m.id); // an army with no realm fights for its settlement, or for itself
   const EVIL_UNITS = new Set(['orcs', 'goblins', 'hobgoblins', 'ogres', 'trolls', 'skeletons', 'zombies', 'wraiths', 'necromancers', 'cultists']);
   const EVIL_PRESETS = new Set(['orcs', 'undead', 'barbarians']);
-  const looksEvil = (m) => { if (EVIL_PRESETS.has(m.preset)) return true; const n = total(m); return n > 0 && (m.units || []).reduce((a, u) => a + (EVIL_UNITS.has(u.type) ? +u.count || 0 : 0), 0) > n / 2; };
+  const looksEvil = W.looksEvil = (m) => { if (EVIL_PRESETS.has(m.preset)) return true; const n = total(m); return n > 0 && (m.units || []).reduce((a, u) => a + (EVIL_UNITS.has(u.type) ? +u.count || 0 : 0), 0) > n / 2; };
   // the realm record for a name, made the first time the name is seen on an army or a settlement
   W.realm = (w, name, hint) => {
     const k = keyOf(name); if (!k) return null; const s = W.state(w);
@@ -96,6 +103,14 @@
   const friendly = (w, a, b) => W.relation(w, a, b) === 'ally';
   const townSide = W.townSide = (s) => keyOf(s.owner) || 'town:' + s.id;
   const sideName = W.sideName = (w, k) => { const r = W.state(w).realms[k]; if (r) return r.name; if (k.startsWith('town:')) { const s = townById(w, k.slice(5)); return s ? 'the people of ' + s.name : 'the townsfolk'; } if (k.startsWith('army:')) { const m = armyById(w, k.slice(5)); return m ? m.name : 'an unknown host'; } return k; };
+  // the settlement an army belongs to, or null
+  const homeOf = W.homeOf = (w, m) => (m.home && w.settlements.find((s) => s.id === m.home)) || null;
+  W.setHome = (w, m, s) => { if (!s) { delete m.home; delete m.homeOwner; } else { m.home = s.id; m.homeOwner = s.owner || ''; if (keyOf(s.owner) !== keyOf(m.faction) && s.owner) enlist(w, m, s.owner); } routes.delete(m.id); };
+  const enlist = (w, m, name) => { m.faction = name; const r = name && W.realm(w, name, m); if (r) m.color = r.color; };
+  // an army leaves a settlement of another realm when it changes sides
+  W.setRealm = (w, m, name) => { enlist(w, m, name); const s = homeOf(w, m); if (s && keyOf(s.owner) && keyOf(s.owner) !== keyOf(name)) W.setHome(w, m, null); routes.delete(m.id); };
+  // when a settlement was given to another realm, or set free, the armies that fought for it in its old realm go along
+  W.followHomes = (w) => { for (const m of armies(w)) { if (!m.home) continue; const s = homeOf(w, m); if (!s) { delete m.home; delete m.homeOwner; continue; } if (keyOf(s.owner) === keyOf(m.homeOwner)) continue; if (keyOf(m.faction) === keyOf(m.homeOwner)) enlist(w, m, s.owner || ''); m.homeOwner = s.owner || ''; } };
   W.declareWar = (w, a, b, at) => { if (hostile(w, a, b)) return; W.setRelation(w, a, b, 'war'); if (!a.startsWith('army:') || !b.startsWith('town:')) W.log(w, 'crossed-swords', `War breaks out between ${sideName(w, a)} and ${sideName(w, b)}.`, at); };
 
   // Two armies can stand differently from their realms: { value, own, realm }. own says whether value was set for these two armies.
@@ -127,7 +142,10 @@
   // overall fighting strength, in footmen
   W.strength = (m) => { let a = 0, h = 0; for (const u of m.units || []) { const s = stat(u), n = +u.count || 0; const k = s.t.siege ? 0.25 : 1; a += n * s.atk * k; h += n * s.tough * k; } return Math.sqrt(a * h) * (0.6 + 0.4 * clamp((m.morale == null ? 75 : m.morale) / 75, 0, 1.2)) * (1 + 0.03 * Math.min(4, captains(m))); };
   W.speed = (m) => { let v = Infinity; for (const u of m.units || []) if (u.count > 0) v = Math.min(v, stat(u).speed); if (!isFinite(v)) return MARCH; const n = total(m); return v * (n > 8000 ? 0.75 : n > 3000 ? 0.85 : 1) * (m.supply === 0 && share(m, 'undead') < 0.5 ? 0.8 : 1); };
-  const townStrength = W.townStrength = (w, s) => { let p = garrisonOf(s) * 0.72; for (const m of armies(w)) if (dist(m, s) < 1.2 && friendly(w, sideOf(m), townSide(s))) p += W.strength(m); return p * (1 + townStats(s).walls * 0.2); };
+  // the troops behind the walls, and what they are worth in footmen
+  W.garrisonUnits = (w, s, n) => { const T0 = s.garrisonTroops, r = W.state(w).realms[townSide(s)] || {}; const all = Array.isArray(T0) ? T0.reduce((a, u) => a + u.count, 0) || 1 : 1; const mix = Array.isArray(T0) ? T0.map((u) => [u.type, u.count / all]) : (GUARDS[T0] || GUARDS[r.preset] || GUARDS.guard)[1]; return mix.map(([type, f]) => ({ type, count: Math.round(n * f) })).filter((u) => u.count > 0); };
+  const garrisonStrength = (w, s) => (s.garrisonTroops ? W.strength({ units: W.garrisonUnits(w, s, garrisonOf(s)), morale: 72 }) : garrisonOf(s) * 0.72);
+  const townStrength = W.townStrength = (w, s) => { let p = garrisonStrength(w, s); for (const m of armies(w)) if (dist(m, s) < 1.2 && friendly(w, sideOf(m), townSide(s))) p += W.strength(m); return p * (1 + townStats(s).walls * 0.2); };
   // fills in the fields the simulation needs on armies drawn before it existed
   const ready = W.ready = (m) => {
     if (!m.orders) m.orders = []; if (!m.stance) m.stance = 'defensive'; if (m.morale == null) m.morale = baseMorale(m); if (m.supply == null) m.supply = W.CARRY;
@@ -265,7 +283,7 @@
     for (let i = 0; i < N; i++) { if (w.elev[i] <= 0 || w.terrain[i] === T.lake) { add(i, 0.22, sea); continue; } const k = near[i]; if (k < 0) add(i, 0.3, wild); else if (land[k][0]) add(i, land[k][0], land[k][1]); const g = ROUGH[MA.TERRAIN[w.terrain[i]].key]; if (g) add(i, g, rough); }
     if (supply) for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < WW; x++, i++) { const d = Math.hypot(x + 0.5 - m.x, y + 0.5 - m.y) * mi / MARCH - m.supply; if (d > 0 && !(near[i] >= 0 && friendly(w, me, side[near[i]]))) add(i, Math.min(0.5, 0.2 + d * 0.05), supply); }
     for (const o of armies(w)) { if (o === m || !total(o) || !seen(o)) continue; const st = W.standing(w, m, o).value; if (enemies(w, m, o)) { const v = risk(W.strength(o)), t = reason(o.name + ' is near'); spread(o, 24, 72, (i, f) => add(i, v * f, t)); } else if (st === 'ally' || st === 'friend') spread(o, 12, 36, (i, f) => { help[i] *= 1 - (st === 'ally' ? 0.35 : 0.2) * f; }); }
-    towns.forEach((s, j) => { if (!seen(s)) return; if (hostile(w, me, side[j])) { const v = risk(garrisonOf(s) * 0.72 * (1 + townStats(s).walls * 0.2)), t = reason('Garrison of ' + s.name); spread(s, 8, 30, (i, f) => add(i, v * f, t)); } else if (friendly(w, me, side[j])) spread(s, 8, 24, (i, f) => { help[i] *= 1 - 0.35 * f; }); });
+    towns.forEach((s, j) => { if (!seen(s)) return; if (hostile(w, me, side[j])) { const v = risk(garrisonStrength(w, s) * (1 + townStats(s).walls * 0.2)), t = reason('Garrison of ' + s.name); spread(s, 8, 30, (i, f) => add(i, v * f, t)); } else if (friendly(w, me, side[j])) spread(s, 8, 24, (i, f) => { help[i] *= 1 - 0.35 * f; }); });
     for (const o of w.markers) { const L = LAIRS[o.type]; if (!L || !seen(o)) continue; const v = risk(L[0]), t = reason(o.name || (MA.MARKERS[o.type] || {}).name || 'A lair'); spread(o, L[1] / 3, L[1], (i, f) => add(i, v * f, t)); }
     const banned = side.map((k, j) => (seen(towns[j]) && W.outlawed(w, k, me) ? reason('Banished by ' + sideName(w, k)) : 0));
     for (let i = 0; i < N; i++) { const v = (1 - calm[i]) * help[i]; level[i] = v < 0.2 ? 0 : v < 0.42 ? 1 : v < 0.68 ? 2 : 3; if (near[i] >= 0 && banned[near[i]]) { level[i] = 4; why[i] = banned[near[i]]; } }
@@ -330,8 +348,8 @@
   const fighters = W.fighters = (w, b, side) => { const S = b.sides[side]; const out = S.ids.map((id) => armyById(w, id)).filter((m) => m && total(m) > 0); if (S.garrison && total(S.garrison) > 0) out.push(S.garrison); return out; };
   const battleOf = W.battleOf = (w, m) => W.state(w).battles.find((b) => b.sides.some((s) => s.ids.includes(m.id)));
   W.siegeOf = (w, m) => W.state(w).sieges.find((g) => g.ids.includes(m.id));
-  const garrisonArmy = (w, s) => { const n = garrisonOf(s); const r = W.state(w).realms[townSide(s)] || {}; const mix = { orcs: [['orcs', 0.5], ['goblins', 0.5]], undead: [['skeletons', 0.6], ['zombies', 0.4]], elves: [['elf_archers', 0.6], ['elf_scouts', 0.4]], dwarves: [['dwarf_shield', 0.6], ['crossbow', 0.4]], barbarians: [['barbarians', 1]] }[r.preset] || [['militia', 0.5], ['footmen', 0.3], ['longbow', 0.2]];
-    return { id: 'gar:' + s.id, name: 'the garrison of ' + s.name, faction: s.owner || '', x: s.x, y: s.y, color: r.color || '#6b4a2a', units: mix.map(([type, f]) => ({ type, count: Math.round(n * f) })), commanders: [], morale: 72, supply: 9 }; };
+  const garrisonArmy = (w, s) => { const r = W.state(w).realms[townSide(s)] || {};
+    return { id: 'gar:' + s.id, name: 'the garrison of ' + s.name, faction: s.owner || '', x: s.x, y: s.y, color: r.color || '#6b4a2a', units: W.garrisonUnits(w, s, garrisonOf(s)), commanders: [], morale: 72, supply: 9 }; };
   const place2 = { forest: 1.15, ancient: 1.2, hills: 1.25, mountains: 1.35, swamp: 1.1, marsh: 1.1, cliffs: 1.3 };
   const startBattle = (w, A, B, opt) => {
     const s = W.state(w); opt = opt || {}; const at = opt.town || { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }; let near = opt.town; if (!near) { let bd = 8; for (const t of w.settlements) { const d = dist(at, t); if (d < bd) { bd = d; near = t; } } }
@@ -381,7 +399,7 @@
     W.log(w, 'tattered-banner', `${m.name} breaks and flees the ${b.name} with ${total(m).toLocaleString()} survivors.`, m, tag(m)); flee(w, m, b);
   };
   const fates = (w, b, m, chance) => { for (const c of m.commanders || []) if (!c.fate && rand(w) < chance) { c.fate = pick(w, ['Slain', 'Captured', 'Missing']) + ' at the ' + b.name; W.log(w, 'death-skull', `${c.name || 'A commander'}${c.role ? ', ' + c.role : ''} of ${m.name}: ${c.fate.toLowerCase().replace(b.name.toLowerCase(), b.name)}.`, b, tag(m)); } };
-  const haven = (w, m) => { let best = null, bd = Infinity; const k = sideOf(m); const S = W.state(w); for (const s of w.settlements) { if (!keyOf(s.owner) || !friendly(w, k, townSide(s)) || S.sieges.some((g) => g.town === s.id)) continue; const d = dist(m, s); if (d < bd) { bd = d; best = s; } } return best; };
+  const haven = (w, m) => { let best = null, bd = Infinity; const k = sideOf(m); const S = W.state(w); for (const s of w.settlements) { if ((!keyOf(s.owner) && s.id !== m.home) || !friendly(w, k, townSide(s)) || S.sieges.some((g) => g.town === s.id)) continue; const d = dist(m, s) * (s.id === m.home ? 0.25 : 1); if (d < bd) { bd = d; best = s; } } return best; }; // its own settlement, unless another is much nearer
   const flee = (w, m, from) => {
     leaveSieges(w, m); m.status = 'routed'; m.safe = W.state(w).hours + 48; const s = haven(w, m); if (s && dist(s, from) > 1) { m.orders = [{ kind: 'garrison', target: s.id }]; routes.delete(m.id); return; }
     const R = Math.max(4, 40 / cellMiles(w)); let best = null, bs = -Infinity; const land = W.atSea(w, m) ? 0 : 1; // no friendly town: run for open ground away from the fight
@@ -408,6 +426,7 @@
     if (!s || !A.length) { drop(); if (s && g.breach < 1) W.log(w, 'tower-flag', `The siege of ${s.name} is lifted.`, s); return; }
     if (friendly(w, g.key, townSide(s))) { drop(); for (const m of A) { m.orders.shift(); m.status = 'garrison'; } return; }
     if (S.battles.some((b) => b.town === s.id)) return;
+    if (s.noGarrison && undefended(w, s)) { drop(); capture(w, s, A); return; } // nobody to close the gates
     const walls = townStats(s).walls; const n = A.reduce((a, m) => a + total(m), 0), inside = Math.max(20, garrisonOf(s));
     if (walls && g.breach < 1) { let e = 0.04 * Math.min(2, n / (inside * 3)); for (const m of A) for (const u of m.units) e += u.count * stat(u).eng; g.breach = Math.min(1, g.breach + e / walls / 24); g.food -= 1 / 24; if (g.breach >= 1) W.log(w, 'broken-wall', `The walls of ${s.name} are breached.`, s); }
     if (g.food <= 0 && !undefended(w, s)) { W.log(w, 'tattered-banner', `Starved out, ${s.name} opens its gates.`, s); for (const m of armies(w)) if (m.status === 'garrison' && dist(m, s) < 1.2 && friendly(w, sideOf(m), townSide(s))) { m.morale = 30; flee(w, m, s); } s.garrison = 0; drop(); capture(w, s, A); return; }
@@ -418,9 +437,9 @@
   };
   const undefended = (w, s) => garrisonOf(s) < 5 && !armies(w).some((m) => m.status === 'garrison' && dist(m, s) < 1.2 && friendly(w, sideOf(m), townSide(s)));
   // an army with no allegiance that takes a town becomes a realm of its own, keeping its friends and enemies
-  const crown = (w, m) => { const old = 'army:' + m.id, S = W.state(w); m.faction = m.name; W.realm(w, m.faction, m); const k = keyOf(m.faction); for (const q of Object.keys(S.rel)) { const [a, b] = q.split('|'); if (a !== old && b !== old) continue; W.setRelation(w, k, a === old ? b : a, S.rel[q]); delete S.rel[q]; } };
+  const crown = (w, m) => { const old = sideOf(m), S = W.state(w), seat = homeOf(w, m); m.faction = seat && !keyOf(seat.owner) ? seat.name : m.name; W.realm(w, m.faction, m); if (seat && !keyOf(seat.owner)) { seat.owner = m.faction; W.followHomes(w); } const k = keyOf(m.faction); for (const q of Object.keys(S.rel)) { const [a, b] = q.split('|'); if (a !== old && b !== old) continue; W.setRelation(w, k, a === old ? b : a, S.rel[q]); delete S.rel[q]; } };
   const capture = (w, s, A) => {
-    const m = A[0]; if (!m) return; const S = W.state(w); if (!keyOf(m.faction)) crown(w, m); const old = townSide(s); const was = keyOf(s.owner) ? sideName(w, old) : ''; const r = W.realm(w, m.faction, m); s.owner = r.name; s.garrison = 0;
+    const m = A[0]; if (!m) return; const S = W.state(w); if (!keyOf(m.faction)) crown(w, m); const old = townSide(s); const was = keyOf(s.owner) ? sideName(w, old) : ''; const r = W.realm(w, m.faction, m); s.owner = r.name; s.garrison = 0; for (const x of armies(w)) if (x.home === s.id) x.homeOwner = s.owner; // its armies stay with their own side
     // others who were besieging it carry on against the new owner if they are enemies, or give up the siege
     const rivals = S.sieges.filter((g) => g.town === s.id).flatMap((g) => g.ids).map((id) => armyById(w, id)).filter((x) => x && !A.includes(x)); S.sieges = S.sieges.filter((g) => g.town !== s.id);
     for (const x of rivals) { if (!hostile(w, sideOf(x), townSide(s)) && x.orders[0] && x.orders[0].kind === 'siege' && x.orders[0].target === s.id) x.orders.shift(); if (x.status === 'besieging') x.status = x.orders.length ? 'marching' : 'camped'; routes.delete(x.id); }
@@ -456,10 +475,10 @@
     if (m.supply === 0 && un < 0.5) { m.morale = clamp(m.morale - 5 * q, 0, 100); const n = wound(w, m, hp(m.units) * 0.02 * q); m.record.fallen += n; if (!m.hungry) { m.hungry = 1; W.log(w, 'meat', `${m.name} has run out of food. Soldiers begin to desert.`, m, tag(m)); } if (total(m) < 15 && hp(m.units) < 60) { W.log(w, 'tattered-banner', `${m.name} starves and disbands.`, m, tag(m)); removeArmy(w, m); return; } }
     else { if (m.supply > 3) delete m.hungry; const rest = m.status === 'garrison' ? 8 : m.status === 'camped' ? 6 : m.status === 'battle' ? 0 : m.status === 'besieging' ? 1 : 3; const base = baseMorale(m); if (m.morale < base) m.morale = Math.min(base, m.morale + rest * q); else m.morale = Math.max(base, m.morale - 2 * q); }
     // recruits fill the ranks in the army's own towns, up to its full muster
-    if (m.status === 'garrison' && s && keyOf(s.owner) && friendly(w, sideOf(m), townSide(s)) && !S.sieges.some((g) => g.town === s.id)) { const rate = 0.006 * townStats(s).size * q * 4; for (const u0 of m.muster) { let u = m.units.find((x) => x.type === u0.type); const have = u ? u.count : 0; if (have >= u0.count) continue; const want = u0.count * rate * 0.5 + rand(w); const add = Math.min(u0.count - have, Math.floor(want)); if (add <= 0) continue; if (!u) { u = { type: u0.type, count: 0 }; m.units.push(u); } u.count += add; } }
+    if (m.status === 'garrison' && s && (keyOf(s.owner) || s.id === m.home) && friendly(w, sideOf(m), townSide(s)) && !S.sieges.some((g) => g.town === s.id)) { const rate = 0.006 * townStats(s).size * q * 4; for (const u0 of m.muster) { let u = m.units.find((x) => x.type === u0.type); const have = u ? u.count : 0; if (have >= u0.count) continue; const want = u0.count * rate * 0.5 + rand(w); const add = Math.min(u0.count - have, Math.floor(want)); if (add <= 0) continue; if (!u) { u = { type: u0.type, count: 0 }; m.units.push(u); } u.count += add; } }
     m.morale = +m.morale.toFixed(2);
   };
-  const townsDaily = (w) => { const S = W.state(w); for (const s of w.settlements) { if (s.garrison == null) continue; const full = townStats(s).garrison; if (s.garrison >= full || S.sieges.some((g) => g.town === s.id)) continue; const hurt = s.sacked != null && S.hours - s.sacked < 24 * 60; s.garrison = Math.min(full, Math.round(s.garrison + Math.max(1, full * (hurt ? 0.006 : 0.015)))); } };
+  const townsDaily = (w) => { const S = W.state(w); for (const s of w.settlements) { if (s.garrison == null) continue; const full = garrisonFull(s); if (s.garrison >= full || S.sieges.some((g) => g.town === s.id)) continue; const hurt = s.sacked != null && S.hours - s.sacked < 24 * 60; s.garrison = Math.min(full, Math.round(s.garrison + Math.max(1, full * (hurt ? 0.006 : 0.015)))); } };
 
   // ---------------------------------------------------------------- realms that run themselves
   const think = (w, e, all) => {
@@ -488,7 +507,7 @@
   W.muster = (w, r, s, scale) => { const m = MA.WorldExtras.newArmy(r.preset === 'custom' ? 'kingdom' : r.preset, s.x, s.y); m.faction = r.name; m.color = r.color; m.units.forEach((u) => { u.count = Math.max(1, Math.round(u.count * scale * (0.85 + 0.3 * rand(w)))); }); const bare = (n) => n.replace(/^The /, ''); const taken = new Set(armies(w).map((x) => bare(x.name))); if (taken.has(bare(m.name))) m.name = m.name + ' of ' + s.name; for (let i = 2, base = m.name; taken.has(bare(m.name)); i++) m.name = base + ' ' + i; m.status = 'garrison'; ready(m); w.markers.push(m); return m; };
 
   const hourly = (w) => {
-    const S = W.state(w); for (const m of armies(w)) ready(m);
+    const S = W.state(w); W.followHomes(w); for (const m of armies(w)) ready(m);
     engage(w); for (const b of S.battles.slice()) round(w, b); for (const g of S.sieges.slice()) siegeHour(w, g); for (const m of armies(w)) if (m.status === 'besieging' && !W.siegeOf(w, m)) m.status = m.orders.length ? 'marching' : 'camped';
     if (S.hours % 6 === 0) for (const m of armies(w)) if (total(m)) upkeep(w, m);
     if (S.hours % 24 === 0) { townsDaily(w); const all = Object.values(W.realms(w)); const month = S.hours % 720 === 0; for (const e of all) if (e.r.ai) { if (month) monthly(w, e, all); think(w, e, all); } }

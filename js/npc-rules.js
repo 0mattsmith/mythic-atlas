@@ -2,12 +2,14 @@
 
    MA.NPCRules      the rules, and the check every generated visitor goes through (interior.js, leaders.js)
    MA.NPCRules.manager()         the NPC manager: one table for every place
-   MA.NPCRules.buildingDialog()  who is kept out of one building
+   MA.NPCRules.buildingDialog()  one building's own NPC manager (settlement-folk.js)
 
    Rules are kept per role, as 'portrait|Role' ('executioner-hood|Torturer'). USUAL below is the starting point.
    Changes to it are saved for every world in localStorage 'ma:npc-rules' { place: { key: true|false } }, with a copy in
    world.npcRules that is used when the map is opened in a browser that has no rules of its own.
    building.npcBlock [keys]  extra characters kept out of that one building.
+   building.npcAllow [keys]  characters let in there although such places usually keep them out.
+   building.folkBlock [peoples]  species kept out of that one building. The settlement's own list always comes first.
    npc.auto                  a fingerprint on characters the app placed. While it still matches, nobody has touched them.
    world.npcTidy             this world has had its old misfits (the hooded stranger and friends) sorted out.
    The rules only decide who the app places. Anyone can still be added anywhere by hand. */
@@ -54,25 +56,28 @@
   // characters a settlement keeps out (settlement-folk.js)
   const homeOf = new WeakMap(), settlementOf = (b) => { if (MA.Characters.here) return MA.Characters.here; const w = world(); if (!w || !w.settlements.some((s) => s.folkRules)) return null; let id = homeOf.get(b); if (!id) { const s = LR.settlementOf(b); if (!s) return null; homeOf.set(b, (id = s.id)); } return w.settlements.find((s) => s.id === id) || null; };
   const keptOut = (key, b) => { const s = b && settlementOf(b); return !!(s && s.folkRules && s.folkRules.jobs && s.folkRules.jobs.includes(key)); };
-  const allowedKey = (place, key, b, rules) => {
-    if (!LR.hasKey(key) || keptOut(key, b) || (b && b.npcBlock && b.npcBlock.includes(key))) return false; if (!place) return true;
+  // what one building says for itself: is this species, or this character, not wanted there?
+  R.peopleOut = (people, b) => !!(b && b.folkBlock && b.folkBlock.includes(people));
+  R.turnsAway = (people, icon, role, b) => R.peopleOut(people, b) || !!(b.npcBlock && b.npcBlock.includes(keyFor(icon, role)));
+  const allowedKey = R.allowedKey = (place, key, b, rules) => {
+    if (!LR.hasKey(key) || keptOut(key, b) || (b && b.npcBlock && b.npcBlock.includes(key))) return false; if (!place || (b && b.npcAllow && b.npcAllow.includes(key))) return true;
     const own = (rules || changes())[place]; return own && key in own ? !!own[key] : usual(place, key);
   };
   // may the app put this character here? place: a key of R.PLACES, or null for a building without visitors of its own
   R.allowed = (place, icon, role, b) => allowedKey(place, keyFor(icon, role), b);
   // a visitor who fits: { icon, role, people }, or null when nobody may come. taken: roles already in the room,
   // present: peoples already in the room, people: the people they must be, stl: the settlement
-  const STRANGE = ['kenku-head', 'triton-head']; // peoples with a portrait of their own but no species yet: a rare sight
+  const STRANGE = ['kenku-head', 'triton-head']; // peoples with a portrait of their own but no species yet: a rare sight, and never where species are kept out
   R.pick = (r, place, b, { taken = [], present, people, stl } = {}) => {
-    const who = people || LR.pickPeople(r, stl, present), rare = !people && r() < 0.05, rules = changes(), pool = {}, own = [];
+    const who = people || LR.pickPeople(r, stl, present, b), rare = !people && r() < 0.05, rules = changes(), pool = {}, own = [], picky = !!(b && b.folkBlock) || Object.values((stl && stl.folkRules && stl.folkRules.levels) || {}).includes('none'); if (!who || R.peopleOut(who, b)) return null;
     for (const icon in N.byIcon) {
-      const face = LR.faceOf(icon); if (STRANGE.includes(icon) ? !rare || LR.barred(icon.slice(0, icon.indexOf('-')), stl) : face && face !== who) continue;
+      const face = LR.faceOf(icon); if (STRANGE.includes(icon) ? !rare || picky : face && face !== who) continue;
       const ok = rolesOf(icon).filter((role) => !taken.includes(role) && allowedKey(place, keyFor(icon, role), b, rules) && LR.fitsPlace(keyFor(icon, role), stl)); if (ok.length) { pool[icon] = ok; if (face || STRANGE.includes(icon)) own.push(icon); }
     }
     const icons = Object.keys(pool); if (!icons.length) return null; const icon = r.pick(own.length && r() < 0.5 ? own : icons); return { icon, role: r.pick(pool[icon]), people: STRANGE.includes(icon) ? '' : who };
   };
   // may a leader move in by themselves? A home of their own is always fine, a public place only when they fit there
-  R.leaderFits = (b, icon) => { if (MA.SettlementFolk && !MA.SettlementFolk.habitable(LR.settlementOf(b))) return false; const place = R.placeOf(b.type), keys = keysOf(icon); return !keys.length || keys.some((k) => allowedKey(place === 'home' ? null : place, k, b)); };
+  R.leaderFits = (b, icon, l) => { if (l && b.folkBlock && R.peopleOut(l.species && l.species !== 'none' ? LR.keyOf(l.species, l.subrace) : 'human', b)) return false; if (MA.SettlementFolk && !MA.SettlementFolk.habitable(LR.settlementOf(b))) return false; const place = R.placeOf(b.type), keys = keysOf(icon); return !keys.length || keys.some((k) => allowedKey(place === 'home' ? null : place, k, b)); };
 
   // the keys a placed character counts as: one role, or every role of the portrait when the role was made up
   const keysOfNpc = (o) => {
@@ -82,7 +87,7 @@
   R.keysOfNpc = keysOfNpc; R.STAFF = STAFF;
   const deserted = (b) => !!MA.SettlementFolk && !MA.SettlementFolk.habitable(LR.settlementOf(b)); // travellers may shelter in any house of an empty settlement
   // someone who lives in a house is at home there, unless that one building keeps them out
-  const fits = (o, b, rules) => { const keys = keysOfNpc(o), place = o.role === 'Resident' ? null : R.placeOf(b.type); return LR.hasNpc(o) && !(o.species && LR.barred(LR.keyOf(o.species, o.subrace), settlementOf(b))) && (!keys.length || keys.some((k) => allowedKey(place, k, b, rules)) || (deserted(b) && keys.some((k) => allowedKey('tavern', k, b, rules)))); };
+  const fits = (o, b, rules) => { const keys = keysOfNpc(o), place = o.role === 'Resident' ? null : R.placeOf(b.type); return LR.hasNpc(o) && !(o.species && (LR.barred(LR.keyOf(o.species, o.subrace), settlementOf(b)) || R.peopleOut(LR.keyOf(o.species, o.subrace), b))) && (!keys.length || keys.some((k) => allowedKey(place, k, b, rules)) || (deserted(b) && keys.some((k) => allowedKey('tavern', k, b, rules)))); };
 
   // ---------------------------------------------------------------- who the app placed, and who the user did
   const print = (o, skip) => JSON.stringify(Object.keys(o).filter((k) => !skip.includes(k) && o[k] !== undefined).sort().map((k) => [k, o[k]]));
@@ -116,7 +121,8 @@
     const out = [], rules = changes();
     eachNpc(w, (x) => { if (STAFF.includes(x.o.role) || fits(x.o, x.b, rules)) return; x.mine = !untouched(x.o, x.b, x.cast); if (x.mine && x.o.hidden) return; out.push(x); }, only); return out;
   };
-  const remove = (x) => { const i = x.fl.objects.indexOf(x.o); if (i >= 0) x.fl.objects.splice(i, 1); };
+  // a townsperson who was only visiting goes home
+  const remove = (x) => { const i = x.fl.objects.indexOf(x.o); if (i >= 0) x.fl.objects.splice(i, 1); const w = world(), t = x.s && x.s.townId && w.towns[x.s.townId], p = t && t.folk && t.folk.who[x.o.person]; if (p) MA.Folk.goHome(t, p); };
 
   // Worlds made before these rules: the hooded stranger leaves, and other odd visitors make way for someone who fits.
   // Only characters nobody has touched, only in public places, and only once for each world.
@@ -134,7 +140,9 @@
 
   // ---------------------------------------------------------------- the table of characters
   // cols: [{ name, get(key), set(key, on), off(key) }]   off: a reason why this one cannot be ticked here
-  const table = R.table = (cols) => {
+  // only(key): leaves everyone else off the list
+  const table = R.table = (cols, only = () => true) => {
+    const keysOf = (icon) => rolesOf(icon).map((role) => keyFor(icon, role)).filter(only);
     const wrap = h('div', { class: 'nr-table' }), paint = []; wrap.style.setProperty('--nr-cols', cols.length);
     const cell = (col, keys, label) => {
       const free = keys.filter((k) => !(col.off && col.off(k))); const box = h('input', { type: 'checkbox', disabled: !free.length, 'aria-label': label + ': ' + col.name });
@@ -145,9 +153,9 @@
     const line = (cls, first, keys, label) => h('div', { class: 'nr-row ' + cls }, first, cols.map((c) => cell(c, keys, label)));
     wrap.appendChild(h('div', { class: 'nr-row nr-top' }, h('span', {}, 'Character'), cols.map((c) => h('span', { class: 'nr-col' }, c.name))));
     for (const g of N.groups) {
-      const icons = Object.keys(g.items); wrap.appendChild(line('nr-group', h('b', {}, g.name), icons.flatMap(keysOf), 'All ' + g.name));
+      const icons = Object.keys(g.items).filter((icon) => keysOf(icon).length); if (!icons.length) continue; wrap.appendChild(line('nr-group', h('b', {}, g.name), icons.flatMap(keysOf), 'All ' + g.name));
       for (const icon of icons) {
-        const roles = rolesOf(icon), many = roles.length > 1, kids = h('div', { hidden: true }); if (many) for (const role of roles) kids.appendChild(line('nr-role', h('span', {}, role), [keyFor(icon, role)], role));
+        const roles = rolesOf(icon).filter((role) => only(keyFor(icon, role))), many = roles.length > 1, kids = h('div', { hidden: true }); if (many) for (const role of roles) kids.appendChild(line('nr-role', h('span', {}, role), [keyFor(icon, role)], role));
         const name = h(many ? 'button' : 'span', { type: many ? 'button' : null, class: 'nr-name', 'aria-expanded': many ? 'false' : null, html: `<i>${many ? '▸' : ''}</i>` + MA.icon.svg(icon) + `<span>${U.esc(g.items[icon])}<small>${U.esc(many ? roles.join(', ') : '')}</small></span>` });
         if (many) name.addEventListener('click', () => { kids.hidden = !kids.hidden; name.setAttribute('aria-expanded', String(!kids.hidden)); });
         wrap.appendChild(line('nr-icon', name, keysOf(icon), g.items[icon])); wrap.appendChild(kids);
@@ -166,20 +174,11 @@
     const w = world(); if (!w) return; const draft = JSON.parse(JSON.stringify(changes()));
     const t = table(R.PLACES.map((p) => ({ name: p.name, get: (k) => allowedKey(p.key, k, null, draft), set: (k, on) => { const own = draft[p.key] = draft[p.key] || {}; if (usual(p.key, k) === on) delete own[k]; else own[k] = on; }, off: (k) => (LR.hasKey(k) ? '' : 'Not part of this world (see Lore)') })));
     const body = h('div', {}, h('p', {}, 'Tick who may turn up in each kind of place, in every world. Click a character to choose between their roles.'), allButtons(t), t,
-      h('p', { class: 'hint' }, 'The people who run a place always stay, and you can still add anyone by hand. Sailors only turn up by the coast, and pirates only in a pirate cove. To keep someone out of just one building, select the building and use "Who turns up here".'),
+      h('p', { class: 'hint' }, 'The people who run a place always stay, and you can still add anyone by hand. Sailors only turn up by the coast, and pirates only in a pirate cove. A settlement or a building can have rules of its own: select it and use the NPC manager in its panel.'),
       UI.buttons([{ label: 'Back to the usual rules', action: () => { for (const k in draft) delete draft[k]; t.repaint(); } }]));
     const ok = await MA.dom.modal({ title: 'NPC manager', body, wide: true, buttons: [{ label: 'Cancel', value: false }, { label: 'Save', primary: true, value: true }] }); if (!ok) return;
     for (const k in draft) if (!Object.keys(draft[k]).length) delete draft[k];
     try { localStorage.setItem(STORE, JSON.stringify(draft)); } catch (e) { console.warn(e); } w.npcRules = draft; MA.app.changed(); UI.refreshPanel(); await review(null, 'Rules saved.');
-  };
-
-  // ---------------------------------------------------------------- one building
-  R.buildingDialog = async (ed, b) => {
-    const place = R.placeOf(b.type), block = new Set(b.npcBlock || []), name = b.name || MA.BUILDINGS[b.type].name, rules = changes(); const why = place && 'Kept out of all ' + placeName(place).toLowerCase() + ' in the NPC manager';
-    const t = table([{ name: 'May turn up', get: (k) => !block.has(k), set: (k, on) => { if (on) block.delete(k); else block.add(k); }, off: (k) => (!LR.hasKey(k) ? 'Not part of this world (see Lore)' : keptOut(k, b) ? 'Kept out of this settlement' : allowedKey(place, k, null, rules) ? '' : why) }]);
-    const body = h('div', {}, h('p', {}, 'Untick anyone who should never turn up here.'), allButtons(t), t, place ? h('p', { class: 'hint' }, 'Greyed out: ' + why.charAt(0).toLowerCase() + why.slice(1) + '.') : null);
-    const ok = await MA.dom.modal({ title: 'Who turns up at ' + name, body, wide: true, buttons: [{ label: 'Cancel', value: false }, { label: 'Save', primary: true, value: true }] }); if (!ok) return;
-    ed.checkpoint(); if (block.size) b.npcBlock = [...block]; else delete b.npcBlock; MA.app.changed(); UI.refreshPanel(); await review(b, 'Saved for ' + name + '.');
   };
 
   // after a change: anyone already standing where they no longer fit. The user decides who goes
@@ -192,17 +191,11 @@
   };
 
   // ---------------------------------------------------------------- hooks
-  const section = (ed, b) => {
-    const names = [], block = b.npcBlock || []; for (const icon in N.byIcon) { const keys = keysOf(icon), out = keys.filter((k) => block.includes(k)); if (out.length && out.length === keys.length) names.push(N.byIcon[icon].label); else for (const k of out) names.push(k.slice(k.indexOf('|') + 1)); }
-    const place = R.placeOf(b.type), more = names.length > 8 ? ` and ${names.length - 8} more` : '';
-    return h('div', {}, h('div', { class: 'form-h' }, 'Who turns up here'), h('p', { class: 'hint' }, names.length ? 'Kept out: ' + names.slice(0, 8).join(', ') + more + '.' : place ? 'Anyone who fits ' + placeName(place).toLowerCase() + '.' : 'Nobody is kept out of this building.'),
-      UI.buttons([{ label: 'Keep someone out…', icon: 'wooden-door', action: () => R.buildingDialog(ed, b) }, { label: 'NPC manager', icon: 'meeple', action: R.manager }]));
-  };
   const props0 = UI.propsPanel;
   UI.propsPanel = function (ed) {
     const el = props0.apply(this, arguments); if (!ed || el.classList.contains('ld-panel')) return el; const o = ed.sel && ed.getSel && ed.getSel();
     const b = ed.kind === 'town' && o && ed.sel.type === 'obj' && o.kind === 'building' && !(MA.NO_INTERIOR || []).includes(o.type) ? o : ed.kind === 'interior' && !o ? ed.b : null;
-    if (b) el.insertBefore(section(ed, b), ed.kind === 'interior' ? el.lastElementChild : null); return el;
+    if (b) el.insertBefore(MA.SettlementFolk.buildingSection(ed, b), ed.kind === 'interior' ? el.lastElementChild : null); return el;
   };
   const boot = () => {
     const a = MA.app, set0 = a.setWorld;

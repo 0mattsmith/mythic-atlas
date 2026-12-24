@@ -3,6 +3,8 @@
 
    settlement.folkRules    { levels: { people: 'none'|'few'|'rare'|'some'|'most' }, jobs: ['portrait|Role', ...] }   on top of the
                            Lore dialog and the NPC manager: how common a species is here, and the characters kept out
+   building.folkBlock, npcBlock, npcAllow   one building's own list, picked from what the settlement allows (npc-rules.js)
+   building.unlet          its people had to go and nobody else was allowed in, so it stands empty until somebody is
    settlement.habitable    true | false. Not set: everywhere but ruins, abandoned villages and ghost towns
    settlement.noTravellers nobody but the residents turns up here
    settlement.noThrough    journeys go round it (links.js, journeys.js)
@@ -64,7 +66,7 @@
     const o = N.make(who.icon, 0, 0, r, who.role, who.people), fl = it.floors[0]; o.description += ' ' + r.pick(STOPPED); o.x = it.W / 2; o.y = it.H * 0.6; fl.objects.push(R.stamp(o));
   };
   wrap(MA.Interior, 'create', function (base, b, opts = {}) {
-    if (opts.legacy) return base.call(this, b, opts); const s = stlOf(b); if (!s) return base.call(this, b, opts);
+    if (opts.legacy) return base.call(this, b, opts); if (b.vacant && !b.owner) { const it = base.call(this, b, opts); for (const f of it.floors) f.objects = f.objects.filter((o) => o.kind !== 'npc' || o.person); return it; } const s = stlOf(b); if (!s) return base.call(this, b, opts);
     return within(s, () => { const it = base.call(this, b, opts); if (SF.habitable(s)) return it; for (const f of it.floors) f.objects = f.objects.filter((o) => o.kind !== 'npc'); if (SF.travellers(s)) passer(it, b, s); return it; });
   });
 
@@ -100,25 +102,28 @@
   const catchUp = (s) => { const t = townOf(s); if (!t || isCave(s)) return; if (SF.habitable(s) && (t.away || t.emptied)) moveIn(t, s); else if (s.habitable === false && !t.emptied) moveOut(t, s); };
 
   // ---------------------------------------------------------------- people who no longer fit the settlement's own rules
-  const barredNpc = (o, s) => !!o.species && o.species !== 'none' && LR.barred(LR.keyOf(o.species, o.subrace), s);
-  const barredJob = (o, s) => { const out = (s.folkRules || {}).jobs || []; if (!out.length || R.STAFF.includes(o.role)) return false; const keys = R.keysOfNpc(o); return keys.length > 0 && keys.every((k) => out.includes(k)); };
-  SF.misfits = (t, s) => {
+  // b: go by that one building's list instead of the settlement's
+  const barredNpc = (o, s, b) => !!o.species && o.species !== 'none' && (b ? R.peopleOut(LR.keyOf(o.species, o.subrace), b) : LR.barred(LR.keyOf(o.species, o.subrace), s));
+  const barredJob = (o, s, b) => { const out = b ? b.npcBlock || [] : (s.folkRules || {}).jobs || []; if (!out.length || R.STAFF.includes(o.role)) return false; const keys = R.keysOfNpc(o); return keys.length > 0 && keys.every((k) => out.includes(k)); };
+  // home: only the people who live in that building, by its own list
+  SF.misfits = (t, s, home) => {
     F.settle(t, s); const out = { people: [], guests: [], mine: 0 }, seen = new Set();
-    for (const x of F.present(t)) { seen.add(x.o); if ((x.o && x.o.leaderId) || !(barredNpc(x.p, s) || (!x.p.runs && barredJob(x.p, s)))) continue; if ((F.isMine && F.isMine(x.p)) || (x.o && !R.isUntouched(x.o, x.b))) out.mine++; else out.people.push(x); }
-    for (const b of buildings(t)) for (const x of F.tokens(b)) if (!seen.has(x.o) && !x.o.person && !x.o.leaderId && (barredNpc(x.o, s) || barredJob(x.o, s))) { if (R.isUntouched(x.o, b)) out.guests.push(x); else out.mine++; }
+    for (const x of F.present(t)) { seen.add(x.o); if (home && x.p.home !== home.id) continue; if ((x.o && x.o.leaderId) || !(barredNpc(x.p, s, home) || (!x.p.runs && barredJob(x.p, s, home)))) continue; if ((F.isMine && F.isMine(x.p)) || (x.o && !R.isUntouched(x.o, x.b))) out.mine++; else out.people.push(x); }
+    for (const b of home ? [home] : buildings(t)) for (const x of F.tokens(b)) if (!seen.has(x.o) && !x.o.person && !x.o.leaderId && (barredNpc(x.o, s, home) || barredJob(x.o, s, home))) { if (R.isUntouched(x.o, b)) out.guests.push(x); else out.mine++; }
     return out;
   };
   // Someone else lives there instead: a family stays a family, and a shop stays a shop, under a new name
-  SF.refit = (t, s) => within(s, () => {
-    const bad = SF.misfits(t, s), folk = t.folk, group = new Map(), renamed = new Map(), r = U.rng(U.hashStr(t.id + JSON.stringify(s.folkRules || 0))); let n = 0;
+  SF.refit = (t, s, home) => within(s, () => {
+    const bad = SF.misfits(t, s, home), at = new Map(buildings(t).map((b) => [b.id, b])), folk = t.folk, group = new Map(), renamed = new Map(), r = U.rng(U.hashStr(t.id + JSON.stringify(home ? [home.id, home.folkBlock, home.npcBlock, home.npcAllow] : s.folkRules || 0))); let n = 0;
     const take = (list, o) => { const i = list.indexOf(o); if (i >= 0) list.splice(i, 1); };
-    const family = (p) => { if (!group.has(p.id)) { const g = { people: LR.pickPeople(r, s), sur: {} }, todo = [p]; while (todo.length) { const q = todo.pop(); if (group.has(q.id)) continue; group.set(q.id, g); for (const [k] of F.kinOf(folk, q)) if (barredNpc(k, s)) todo.push(k); } } return group.get(p.id); };
+    const family = (p) => { if (!group.has(p.id)) { const g = { people: LR.pickPeople(r, s, null, at.get(p.home)), sur: {} }, todo = [p]; while (todo.length) { const q = todo.pop(); if (group.has(q.id)) continue; group.set(q.id, g); for (const [k] of F.kinOf(folk, q)) if (barredNpc(k, s, home) && (!home || k.home === home.id)) todo.push(k); } } return group.get(p.id); };
     const job = (p, b, people, form) => { for (let i = 0; i < 20; i++) { const w = R.pick(r, 'home', b, { taken: ['Innkeeper', 'Barkeep', 'Curious child', 'Errand runner', 'Pilgrim', 'Travelling tinker', 'Wandering scholar', 'Fortune teller'], people, stl: s }); if (!w) return false; const f = C.fixedForm(w.icon, w.role); if (f !== null && form >= 0 && f !== form) continue; p.type = w.icon; p.role = w.role; if (!p.runs) p.work = ''; return true; } return false; };
-    for (const { p, b, o, fl } of bad.people) {
-      n++; const wrong = barredNpc(p, s), form = C.readName(p.name).form, was = p.name; let people = F.peopleOf(p);
+    for (const { p, b: room, o, fl } of bad.people) {
+      const b = at.get(p.home) || room; n++; const wrong = barredNpc(p, s, home), form = C.readName(p.name).form, was = p.name; let people = F.peopleOf(p);
+      if (wrong && !family(p).people) { delete folk.who[p.id]; if (o) take(fl.objects, o); renamed.set(was, ''); continue; }
       if (wrong) { const g = family(p), old = was.split(' ').pop(), f = form < 0 ? r.int(0, 1) : form; people = g.people; p.name = F.newName(folk, r, people, f, g.sur[old]); g.sur[old] = p.name.split(' ').pop(); }
       const face = LR.faceOf(p.type), off = face && face !== people.split(':')[0]; let stays = true;
-      if (!p.runs && barredJob(p, s)) stays = p.age !== 'child' && !(p.work && p.work === p.at) && job(p, b, people, form); // a guard nobody may be leaves the barracks
+      if (!p.runs && barredJob(p, s, home)) stays = p.age !== 'child' && !(p.work && p.work === p.at) && job(p, b, people, form); // a guard nobody may be leaves the barracks
       else if (off && p.runs) p.type = p.role === 'Master smith' ? 'blacksmith' : 'meeple'; else if (off) stays = job(p, b, people, form);
       if (!stays) { delete folk.who[p.id]; if (o) take(fl.objects, o); renamed.set(was, ''); continue; }
       if (wrong) { delete p.species; delete p.subrace; C.setPeople(p, people, r); renamed.set(was, p.name); } if (o) { F.dress(o, p); o.role = p.role; delete o.skin; C.persona(o, people, r); R.stamp(o); }
@@ -134,9 +139,20 @@
   // ---------------------------------------------------------------- which species and characters
   const LEVELS = [['few', 'Very rare'], ['rare', 'Rare'], ['some', 'Some'], ['most', 'Most']];
   const clean = (d) => { const o = {}; if (Object.keys(d.levels).length) o.levels = d.levels; if (d.jobs.length) o.jobs = d.jobs; return Object.keys(o).length ? o : null; };
+  // the two pages of an NPC manager, and the tick that sets a whole list at once
+  const tabs = (PAGES) => {
+    let tab = 'species'; const page = h('div', { class: 'lr-page' }), bar = h('div', { class: 'lr-tabs', role: 'tablist' }, [['species', 'Species'], ['jobs', 'Characters']].map(([k, t]) => h('button', { type: 'button', role: 'tab', 'data-tab': k, onclick: () => { tab = k; show(); } }, t)));
+    const show = () => { const q0 = page.dataset.tab === tab && page.querySelector('.nr-table'), top = q0 ? q0.scrollTop : 0; page.dataset.tab = tab; page.replaceChildren(PAGES[tab]()); for (const b of bar.children) b.setAttribute('aria-selected', String(b.dataset.tab === tab)); const q = page.querySelector('.nr-table'); if (q) q.scrollTop = top; }; show(); return { bar, page, show };
+  };
+  const everyone = (ls, get, set, then) => {
+    const n = ls.filter(get).length, box = h('input', { type: 'checkbox', checked: n > 0 && n === ls.length, 'aria-label': 'Every species allowed' }); box.indeterminate = n > 0 && n < ls.length;
+    box.addEventListener('change', () => { const on = box.checked; for (const p of ls) set(p, on); then(); }); return h('div', { class: 'nr-row nr-all' }, h('b', {}, 'Every species'), h('label', { class: 'nr-cell' }, box), h('span', {}));
+  };
+  const allButtons = (ls, get, set, then) => UI.buttons([true, false].map((on) => ({ label: on ? 'Select all' : 'Deselect all', action: () => { for (const p of ls) set(p, on); then(); } })));
   SF.dialog = async (ed, s) => {
     const was = s.folkRules || {}, d = { levels: Object.assign({}, was.levels), jobs: (was.jobs || []).slice() }, lore = (k) => LR.loreLevel(k, s), now = (k) => d.levels[k] || lore(k), exists = (k) => LR.hasPeople(k);
     const put = (k, v) => { if (v === lore(k)) delete d.levels[k]; else d.levels[k] = v; };
+    const allow = (p, on) => { if (on !== (now(p.key) !== 'none')) put(p.key, on ? (lore(p.key) === 'none' ? 'some' : lore(p.key)) : 'none'); };
     const all = LR.peoples(), usual = all.filter((p) => now(p.key) !== 'none' && exists(p.key)), other = all.filter((p) => !usual.includes(p)).sort((a, b) => a.name.localeCompare(b.name));
     const line = (p) => {
       const on = exists(p.key) && now(p.key) !== 'none', box = h('input', { type: 'checkbox', checked: on, disabled: !exists(p.key), 'aria-label': p.name + ' allowed' }), sel = h('select', { 'aria-label': 'How common ' + p.name + ' are', disabled: !on }, LEVELS.map(([k, t]) => h('option', { value: k, selected: k === now(p.key) }, t)));
@@ -145,14 +161,13 @@
     };
     const head = (t) => h('div', { class: 'nr-row nr-group' }, h('b', {}, t), h('span', {}), h('span', {}));
     const PAGES = {
-      species: () => h('div', {}, h('p', {}, `Tick the species that may live in ${s.name} or turn up there, and choose how common they are.`), h('div', { class: 'nr-table sf-peoples' }, h('div', { class: 'nr-row nr-top' }, h('span', {}, 'Species'), h('span', { class: 'nr-col' }, 'Allowed'), h('span', { class: 'nr-col' }, 'How common')), usual.length ? [head('Here now')].concat(usual.map(line)) : null, other.length ? [head('Others')].concat(other.map(line)) : null), UI.buttons([{ label: 'Select all', action: () => { for (const p of all) if (exists(p.key) && now(p.key) === 'none') put(p.key, lore(p.key) === 'none' ? 'some' : lore(p.key)); show(); } }, { label: 'Deselect all', action: () => { for (const p of all) put(p.key, 'none'); show(); } }])),
-      jobs: () => { const t = R.table([{ name: 'Allowed', get: (k) => !d.jobs.includes(k), set: (k, on) => { const i = d.jobs.indexOf(k); if (on && i >= 0) d.jobs.splice(i, 1); else if (!on && i < 0) d.jobs.push(k); }, off: (k) => (LR.hasKey(k) ? '' : 'Not part of this world (see Lore)') }]); return h('div', {}, h('p', {}, `Untick anyone who should not live in ${s.name} or turn up there.`), R.allButtons(t), t, h('p', { class: 'hint' }, 'The NPC manager still decides who fits a tavern, shop, temple or home. The people who run a place always stay, and you can add anyone by hand.')); },
+      species: () => h('div', {}, h('p', {}, `Tick the species that may live in ${s.name} or turn up there, and choose how common they are. Its homes and other buildings can only have these.`), allButtons(all.filter((p) => exists(p.key)), (p) => now(p.key) !== 'none', allow, () => show()), h('div', { class: 'nr-table sf-peoples' }, h('div', { class: 'nr-row nr-top' }, h('span', {}, 'Species'), h('span', { class: 'nr-col' }, 'Allowed'), h('span', { class: 'nr-col' }, 'How common')), everyone(all.filter((p) => exists(p.key)), (p) => now(p.key) !== 'none', allow, () => show()), usual.length ? [head('Here now')].concat(usual.map(line)) : null, other.length ? [head('Others')].concat(other.map(line)) : null)),
+      jobs: () => { const t = R.table([{ name: 'Allowed', get: (k) => !d.jobs.includes(k), set: (k, on) => { const i = d.jobs.indexOf(k); if (on && i >= 0) d.jobs.splice(i, 1); else if (!on && i < 0) d.jobs.push(k); }, off: (k) => (LR.hasKey(k) ? '' : 'Not part of this world (see Lore)') }]); return h('div', {}, h('p', {}, `Tick the characters who may live in ${s.name} or turn up there. Its homes and other buildings can only have these.`), R.allButtons(t), t, h('p', { class: 'hint' }, 'To choose for one home, tavern or other building, select it and open its own NPC manager. The people who run a place always stay, and you can add anyone by hand.')); },
     };
-    let tab = 'species'; const page = h('div', { class: 'lr-page' }), bar = h('div', { class: 'lr-tabs', role: 'tablist' }, [['species', 'Species'], ['jobs', 'Characters']].map(([k, t]) => h('button', { type: 'button', role: 'tab', 'data-tab': k, onclick: () => { tab = k; show(); } }, t)));
-    const show = () => { const q0 = page.dataset.tab === tab && page.querySelector('.nr-table'), top = q0 ? q0.scrollTop : 0; page.dataset.tab = tab; page.replaceChildren(PAGES[tab]()); for (const b of bar.children) b.setAttribute('aria-selected', String(b.dataset.tab === tab)); const q = page.querySelector('.nr-table'); if (q) q.scrollTop = top; }; show();
+    const { bar, page, show } = tabs(PAGES);
     const body = h('div', {}, bar, page, UI.buttons([{ label: 'Back to the world\'s rules', action: () => { d.levels = {}; d.jobs = []; show(); } }]));
     for (;;) {
-      const ok = await MA.dom.modal({ title: 'Who may live in ' + s.name, body, wide: true, buttons: [{ label: 'Cancel', value: false }, { label: 'Save', primary: true, value: true }] }); if (!ok) return;
+      const ok = await MA.dom.modal({ title: 'NPC manager: ' + s.name, body, wide: true, buttons: [{ label: 'Cancel', value: false }, { label: 'Save', primary: true, value: true }] }); if (!ok) return;
       if (all.some((p) => exists(p.key) && now(p.key) !== 'none')) break; MA.dom.toast('Tick at least one species, or untick "People live here" for an empty settlement.', 'error');
     }
     ed.checkpoint(); const rules = clean(d); if (rules) s.folkRules = rules; else delete s.folkRules; done(); await SF.review(ed, s);
@@ -166,6 +181,55 @@
   };
   const ask = (title, text, no, yes) => MA.dom.modal({ title, body: h('p', {}, text), buttons: [{ label: no, value: false }, { label: yes, primary: true, value: true }] });
   function done() { const a = app(); a.changed(); UI.refreshPanel(); a.requestRender(); a.requestOverlay(); }
+
+  // ---------------------------------------------------------------- one building's own NPC manager
+  // It picks from what the settlement allows. A tick means allowed, also for someone such places usually keep out
+  const HOUSE = F.HOMES.concat('mansion', 'noble_estate'), isHouse = (b) => HOUSE.includes(b.type);
+  const commonIn = (k, s) => ((s && s.folkRules && s.folkRules.levels) || {})[k] || LR.loreLevel(k, s);
+  const speciesFor = (s) => LR.peoples().filter((p) => LR.hasPeople(p.key) && commonIn(p.key, s) !== 'none');
+  const nameOf = (b) => F.placeName(b), kindOf = (b) => (b.type === 'cottage' || b.type === 'wooden_house' || b.type === 'stone_house' ? 'home' : MA.BUILDINGS[b.type].name.toLowerCase());
+  const own = (b) => !!(b.folkBlock || b.npcBlock || b.npcAllow);
+  R.buildingDialog = async (ed, b) => {
+    const s = LR.settlementOf(b) || ed.stl, place = R.placeOf(b.type), name = nameOf(b), people = speciesFor(s), d = Object.assign({}, b, { npcBlock: (b.npcBlock || []).slice(), npcAllow: (b.npcAllow || []).slice(), folkBlock: (b.folkBlock || []).slice() }), plain = Object.assign({}, b, { npcBlock: null, npcAllow: null });
+    const flip = (list, k, on) => { const i = list.indexOf(k); if (on && i < 0) list.push(k); else if (!on && i >= 0) list.splice(i, 1); };
+    const isIn = (p) => !d.folkBlock.includes(p.key), let_ = (p, on) => flip(d.folkBlock, p.key, !on), usual = (k) => R.allowedKey(place, k, plain);
+    const here = (k) => R.allowedKey(null, k, plain) && LR.fitsPlace(k, s), set = (k, on) => { flip(d.npcBlock, k, !on && usual(k)); flip(d.npcAllow, k, on && !usual(k)); };
+    const line = (p) => { const box = h('input', { type: 'checkbox', checked: isIn(p), 'aria-label': p.name + ' allowed' }); box.addEventListener('change', () => { let_(p, box.checked); show(); }); return h('div', { class: 'nr-row' }, h('span', { class: 'nr-name', html: MA.icon.svg(p.icon) + `<span>${U.esc(p.name)}</span>` }), h('label', { class: 'nr-cell' }, box)); };
+    const from = `Only those allowed in ${s.name} are listed.`, doing = isHouse(b) ? 'live in or visit' : 'work in or visit';
+    const { bar, page, show } = tabs({
+      species: () => h('div', {}, h('p', {}, `Tick the species that may ${doing} ${name}. ${from}`), allButtons(people, isIn, let_, () => show()), h('div', { class: 'nr-table sf-one' }, h('div', { class: 'nr-row nr-top' }, h('span', {}, 'Species'), h('span', { class: 'nr-col' }, 'Allowed')), everyone(people, isIn, let_, () => show()), people.map(line))),
+      jobs: () => { const t = R.table([{ name: 'Allowed', get: (k) => R.allowedKey(place, k, d), set }], here); return h('div', {}, h('p', {}, `Tick the characters who may ${doing} ${name}. ${from}`), R.allButtons(t), t, h('p', { class: 'hint' }, 'Whoever runs a place keeps their job, and you can add anyone by hand.')); },
+    });
+    const body = h('div', {}, bar, page, UI.buttons([{ label: `Back to the usual for ${s.name}`, action: () => { d.npcBlock.length = d.npcAllow.length = d.folkBlock.length = 0; show(); } }]));
+    for (;;) { const ok = await MA.dom.modal({ title: 'NPC manager: ' + name, body, wide: true, buttons: [{ label: 'Cancel', value: false }, { label: 'Save', primary: true, value: true }] }); if (!ok) return; if (!people.length || people.some(isIn)) break; MA.dom.toast('Tick at least one species. To keep everyone out, use Deselect all under Characters.', 'error'); }
+    const te = app().townEd, inside = ed.kind === 'interior'; (inside ? te : ed).checkpoint(); for (const k of ['npcBlock', 'npcAllow', 'folkBlock']) if (d[k].length) b[k] = d[k]; else delete b[k]; done(); await reviewOne(ed, s, b);
+  };
+  const residents = (t, b) => Object.values((t.folk || {}).who || {}).filter((p) => p.home === b.id && F.whereIs(t, p));
+  // a new family for a house that stands empty. false when the rules leave nobody
+  const moveInto = (t, s, b) => within(s, () => {
+    const r = U.rng(U.hashStr(b.id + JSON.stringify([b.folkBlock, b.npcBlock, b.npcAllow]))), people = LR.pickPeople(r, s, null, b); if (!people || !R.pick(r, 'home', b, { people, stl: s })) return false;
+    const it = b.interior; b.interior = null; if (HOLLOW.includes(b.description)) b.description = ''; b.owner = F.newName(t.folk, r, people, r.int(0, 1)); if (/^\S+ (Manor|Estate)$/.test(b.name)) b.name = ''; MA.Lore.fill(b, r); if (t.folk.done) delete t.folk.done[b.id];
+    try { F.settle(t, s); } finally { b.interior = it; } delete b.unlet; if (it) for (const p of Object.values(t.folk.who)) if (p.at === b.id && !F.whereIs(t, p)) F.putIn(it, it.floors[0], p); return residents(t, b).length > 0;
+  });
+  const reviewOne = async (ed, s, b) => {
+    const t = townOf(s), name = nameOf(b); if (!t) return; F.settle(t, s); const folk = t.folk, saved = 'Saved for ' + name + '.';
+    // whoever only dropped in goes home, where nobody has seen the room yet
+    if (!b.interior) for (const p of Object.values(folk.who)) if (p.at === b.id && p.home !== b.id && p.work !== b.id && !p.runs && (R.peopleOut(F.peopleOf(p), b) || !R.allowed(R.placeOf(b.type), p.type, p.role, b))) F.goHome(t, p);
+    if (!isHouse(b)) { await R.review(b, saved); return; }
+    const bad = SF.misfits(t, s, b), n = bad.people.length + bad.guests.length, te = app().townEd, mine = bad.mine ? ` ${count(bad.mine, 'character', 'characters')} you added or changed will stay.` : '', back = ed.kind === 'interior' ? ' To undo, go back to the plan and press Ctrl+Z.' : ' Ctrl+Z to undo.';
+    const finish = (text) => { if (ed.kind === 'interior') { ed.history.clear(); app().updateUndoButtons(); } if (ed.sel && !ed.getSel()) ed.sel = null; done(); MA.dom.toast(text + back, 'info', 4000); };
+    if (!n) { if (b.unlet && !b.owner && SF.habitable(s) && !residents(t, b).length && moveInto(t, s, b)) finish('A new family moved into ' + nameOf(b) + '.'); else MA.dom.toast(saved + mine); return; }
+    const yes = await ask('Replace the people who no longer fit?', `${count(n, 'character', 'characters')} living in ${name} ${n === 1 ? 'does' : 'do'} not fit its new rules. Replace them with people who do? Families stay families, under new names. If nobody is allowed, the house stands empty.${mine}`, 'Leave them', 'Replace them'); if (!yes) return;
+    te.checkpoint(); const k = SF.refit(t, s, b); let came = false; if (!residents(t, b).length && !F.tokens(b).length) { if (b.owner) hollow(b); b.unlet = 1; came = moveInto(t, s, b); }
+    finish(b.unlet ? `${count(k, 'character', 'characters')} left, and the house stands empty.` : came ? 'A new family moved in.' : count(k, 'character was', 'characters were') + ' replaced.');
+  };
+  const few = (a) => a.slice(0, 6).join(', ') + (a.length > 6 ? ` and ${a.length - 6} more` : ''), roleOf = (k) => k.slice(k.indexOf('|') + 1);
+  const one = (b, s) => {
+    if (!own(b)) return `The same species and characters as the rest of ${s.name}${R.placeOf(b.type) ? ', as far as they fit ' + (isHouse(b) ? 'a home' : 'such a place') : ''}.`;
+    const all = speciesFor(s), left = all.filter((p) => !R.peopleOut(p.key, b)), out = all.filter((p) => R.peopleOut(p.key, b)), block = b.npcBlock || [], allow = b.npcAllow || [];
+    return [out.length && (left.length <= out.length ? `Only ${few(left.map((p) => p.name))}.` : `Species kept out: ${few(out.map((p) => p.name))}.`), block.length && `Characters kept out: ${few(block.map(roleOf))}.`, allow.length && `Also welcome: ${few(allow.map(roleOf))}.`].filter(Boolean).join(' ') || `The same as the rest of ${s.name}.`;
+  };
+  SF.buildingSection = (ed, b) => { const s = LR.settlementOf(b) || ed.stl; return h('div', { class: 'sf-one-sec' }, h('div', { class: 'form-h' }, isHouse(b) ? 'Who may live here' : 'Who may be here'), h('p', { class: 'hint' }, one(b, s)), UI.buttons([{ label: `NPC manager for this ${kindOf(b)}`, icon: 'meeple', action: () => R.buildingDialog(ed, b) }])); };
 
   // ---------------------------------------------------------------- the switches
   SF.setHabitable = async (ed, s, on) => {
@@ -187,7 +251,7 @@
     const tick = (label, on, f) => { const c = h('input', { type: 'checkbox', checked: on }); c.addEventListener('change', () => f(c.checked)); return h('label', { class: 'fld chk' }, c, h('span', {}, label)); }, live = SF.habitable(s), box = h('div', { class: 'sf-sec' }, h('div', { class: 'form-h' }, isCave(s) ? 'Travellers' : 'Who lives here'));
     if (!isCave(s)) { box.appendChild(tick('People live here', live, (on) => SF.setHabitable(ed, s, on))); box.appendChild(tick('Travellers can be found here', SF.travellers(s), (on) => SF.setTravellers(ed, s, on))); }
     box.appendChild(tick('People can pass through', !s.noThrough, (on) => { ed.checkpoint(); if (on) delete s.noThrough; else s.noThrough = true; done(); }));
-    if (!isCave(s)) { box.appendChild(h('p', { class: 'hint' }, live ? summary(s) : `Nobody lives here${SF.travellers(s) ? ', but a traveller may be sheltering in one of the buildings' : ''}.`)); if (live || SF.travellers(s)) box.appendChild(UI.buttons([{ label: 'Species and characters…', icon: 'meeple', action: () => SF.dialog(ed, s) }])); }
+    if (!isCave(s)) { box.appendChild(h('p', { class: 'hint' }, live ? summary(s) : `Nobody lives here${SF.travellers(s) ? ', but a traveller may be sheltering in one of the buildings' : ''}.`)); if (live || SF.travellers(s)) box.appendChild(UI.buttons([{ label: 'NPC manager for ' + s.name, icon: 'meeple', action: () => SF.dialog(ed, s) }])); }
     return box;
   };
   wrap(UI, 'propsPanel', function (base, ed, ...a) {
@@ -198,7 +262,7 @@
   });
 
   // ---------------------------------------------------------------- undo
-  const KEYS = ['habitable', 'noTravellers', 'noThrough', 'folkRules'], TOWN = ['away', 'emptied'];
+  const KEYS = ['habitable', 'noTravellers', 'noThrough', 'folkRules', 'newcomers', 'camp'], TOWN = ['away', 'emptied'];
   const load = (o, keys, v) => { for (const k of keys) { if (v[k] === undefined) delete o[k]; else o[k] = v[k]; } }, save = (o, keys) => { const v = {}; for (const k of keys) if (o && o[k] !== undefined) v[k] = o[k]; return v; };
   const TE = MA.TownEditor.prototype;
   wrap(TE, 'snap', function (base) { return base.call(this).slice(0, -1) + ',"sf":' + JSON.stringify([save(this.stl, KEYS), save(this.town, TOWN)]) + '}'; });

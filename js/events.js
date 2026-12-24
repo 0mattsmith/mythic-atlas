@@ -18,7 +18,7 @@
      settlement    harm   { v: 0-100 damage, y: { good: -1..3 change in what the land yields }, shut, n, name, h, by }   heals by itself
                    wreck  { how: 'flooded'|'destroyed', was: { type, habitable, garrison }, by, h }
                    newcomers [{ from, by, h, fams[] }]       waiting for a home until events-town.js builds one
-                   camp   { h (founded), step, fams, name, water, from }   a settlement growing from a campfire
+                   camp   { h (founded), step, fams, name, water, from, join: [days on which another family turns up] }   a settlement growing from a campfire
      building      vacant: 1   its people have left; burnt / bare: hour   one house or field ruined until then
    Time is the clock of the war simulation. Random events only happen when the user has switched them on. */
 'use strict';
@@ -313,21 +313,22 @@
     }
     return best;
   };
-  const found = (w, p) => {
-    const fam = p.fams.slice().sort((a, b) => b.people.length - a.people.length)[0], name = fam.name + (fam.name.endsWith('s') ? "' Camp" : "'s Camp"), q = { x: p.x, y: p.y }, s = { id: U.uid('stl'), name, type: 'wild_camp', x: p.x, y: p.y, townId: null, notes: '', hidden: false, camp: { h: now(w), step: 0, fams: p.fams.length, name, from: p.from }, newcomers: [{ from: p.from, by: p.by, h: now(w), fams: p.fams }] };
+  const found = (w, p, join) => {
+    const fam = p.fams.slice().sort((a, b) => b.people.length - a.people.length)[0], name = fam.name + (fam.name.endsWith('s') ? "' Camp" : "'s Camp"), q = { x: p.x, y: p.y }, s = { id: U.uid('stl'), name, type: 'wild_camp', x: p.x, y: p.y, townId: null, notes: '', hidden: false, camp: { h: now(w), step: 0, fams: p.fams.length, name, from: p.from }, newcomers: [{ from: p.from, by: p.by, h: now(w), fams: p.fams }] }; if (join) s.camp.join = join;
     const near = EV.water(w, q); s.camp.water = near.river < 2 ? 'river' : near.sea < 2 ? 'shore' : ''; if (MA.Chronicle) s.founded = MA.Chronicle.of(w).start + Math.floor(now(w) / 8640); w.settlements.push(s);
     tell(w, 'campfire', `The ${famNames(p.fams)} ${p.fams.length > 1 ? 'families' : 'family'} from ${p.from} ${p.fams.length > 1 ? 'light' : 'lights'} a campfire ${s.camp.water === 'river' ? 'beside a river' : s.camp.water ? 'by the water' : 'in the wild'} and ${p.fams.length > 1 ? 'decide' : 'decides'} to stay.`, s); changed(w, s, 'found'); return s;
   };
   const settleIn = (w, s, q) => { if (s.camp) s.camp.fams += q.fams.length; (s.newcomers = s.newcomers || []).push(q); EV.fit(w, s); };
   // families nobody has met yet
-  const strangers = (w, at, n) => {
+  // small: a couple with no more than two children. near: peoples who are there already, whose enemies stay away
+  const strangers = (w, at, n, small, near) => {
     const r = U.rng((rand(w) * 1e9) | 0), C = MA.Characters, fams = []; for (let i = 0; i < n; i++) {
-      const people = LR.pickPeople(r, at), folk = { n: 0, who: {}, done: {} }, name = F.newName(folk, r, people, 0), last = sur(name), add = (nm, age, type, role) => { const p = { id: 'p' + (++folk.n), name: nm, type, role, home: '', work: '', at: '', age }; C.setPeople(p, people, r); folk.who[p.id] = p; return p; }; const JOBS = [['farmer', 'Farmer'], ['meeple', 'Townsperson'], ['farmer', 'Shepherd'], ['meeple', 'Townsperson']];
-      const a = add(name, 'adult', ...r.pick(JOBS)), b = add(F.newName(folk, r, people, 1, last), 'adult', ...r.pick(JOBS)); a.spouse = b.id; b.spouse = a.id; for (let k = r.int(1, 3); k > 0; k--) add(F.newName(folk, r, people, r.int(0, 1), last), 'child', 'baby-face', 'Curious child').parents = [a.id, b.id]; fams.push({ name: last, people: Object.values(folk.who) });
+      const people = LR.pickPeople(r, at, near), folk = { n: 0, who: {}, done: {} }, name = F.newName(folk, r, people, 0), last = sur(name), add = (nm, age, type, role) => { const p = { id: 'p' + (++folk.n), name: nm, type, role, home: '', work: '', at: '', age }; C.setPeople(p, people, r); folk.who[p.id] = p; return p; }; const JOBS = [['farmer', 'Farmer'], ['meeple', 'Townsperson'], ['farmer', 'Shepherd'], ['meeple', 'Townsperson']];
+      const a = add(name, 'adult', ...r.pick(JOBS)), b = add(F.newName(folk, r, people, 1, last), 'adult', ...r.pick(JOBS)); a.spouse = b.id; b.spouse = a.id; for (let k = small ? r.int(0, 2) : r.int(1, 3); k > 0; k--) add(F.newName(folk, r, people, r.int(0, 1), last), 'child', 'baby-face', 'Curious child').parents = [a.id, b.id]; fams.push({ name: last, people: Object.values(folk.who) });
     } return fams;
   };
-  // the user can also light the first campfire
-  EV.pioneers = (w, x, y) => found(w, { x, y, from: 'far away', by: '', fams: strangers(w, { x, y, type: 'wild_camp', id: 'new' }, 2 + Math.round(rand(w))) });
+  // the user can also light the first campfire. It starts with one small family, and others join them one at a time
+  EV.pioneers = (w, x, y) => found(w, { x, y, from: 'far away', by: '', fams: strangers(w, { x, y, type: 'wild_camp', id: 'new' }, 1, true) }, [21, 38, 66]);
   // the steps from a campfire to a town: [day, what, words for the log]. events-town.js builds them in the plan
   EV.STAGES = [['camp', 'Camp'], ['shelter', 'Shelters'], ['tools', 'Tools and rafts'], ['cabins', 'First cabins'], ['hamlet', 'Hamlet'], ['village', 'Village'], ['town', 'Town']];
   const wet = (s, a, b) => (s.camp && s.camp.water ? a : b), B = (day, what, text, stage) => ({ day, what, text, stage });
@@ -343,8 +344,17 @@
   EV.stepText = (s, q) => (typeof q.text === 'function' ? q.text(s) : q.text);
   EV.stageOf = (s) => (s.camp ? EV.STEPS[clamp(s.camp.step, 1, EV.STEPS.length) - 1].stage : ''); EV.stageName = (s) => EV.STAGES.find((q) => q[0] === EV.stageOf(s))[1];
   EV.campDone = (s) => !s.camp || s.camp.step >= EV.STEPS.length; EV.campAge = (w, s) => Math.floor((now(w) - s.camp.h) / 24);
+  // everybody who lives there, also those who still wait for a home
+  const crowd = (w, s) => { const t = planOf(w, s); return (s.newcomers || []).flatMap((q) => q.fams.flatMap((f) => f.people)).concat(t && t.folk ? Object.values(t.folk.who).filter((p) => !p.dead) : []); };
+  const joiners = (w, s, age) => {
+    const c = s.camp; while (c.join && c.join.length && c.join[0] <= age) {
+      c.join.shift(); const here = [...new Set(crowd(w, s).map((p) => F.peopleOf(p)))], fams = strangers(w, s, 1, true, here); settleIn(w, s, { from: 'far away', by: '', h: now(w), fams }); tell(w, 'family-house', `The ${famNames(fams)} family joins ${s.name}.`, s);
+    } if (c.join && !c.join.length) delete c.join;
+  };
   const grow = (w, s, any) => {
     const c = s.camp; if (EV.campDone(s) || (SF && !SF.habitable(s))) return; if (!any && s.harm && s.harm.h === now(w)) { c.h += 24; return; } // bad weather: nothing gets built
+    if (!any && !crowd(w, s).length && !(MA.Leaders && MA.Leaders.seatedAt(w, s).length)) { c.h += 24; return; } // nobody is left to build anything
+    joiners(w, s, EV.campAge(w, s));
     const age = EV.campAge(w, s), was = c.step ? EV.stageOf(s) : ''; let news = 0; while (c.step < EV.STEPS.length && EV.STEPS[c.step].day <= age) { const q = EV.STEPS[c.step++]; news++; if (/^(home|house)$/.test(q.what)) c.fams += q.what === 'house' ? 2 : 1; if (q.what === 'trail') trail(w, s); } if (!news) return;
     const g = EV.stageOf(s); if (g !== was) {
       const type = { hamlet: 'hamlet', village: 'village', town: 'town' }[g], last = EV.STEPS[c.step - 1]; if (type) { s.type = s.type === 'wild_camp' || ['hamlet', 'village'].includes(s.type) ? type : s.type; const old = s.name; if (g === 'hamlet' && s.name === c.name) { s.name = freshName(w); tell(w, 'flying-flag', `${old} has become a hamlet. Its people call it ${s.name}.`, s, true); } else tell(w, 'flying-flag', `${s.name} has grown into a ${g}.`, s, true); if (g !== 'hamlet') road(w, s, g); }

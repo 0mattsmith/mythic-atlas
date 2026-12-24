@@ -206,11 +206,12 @@
     const list = w.settlements.filter((s) => (!s.hidden || dm) && s.name && ed.layerShown('settlement', s));
     // badges are obstacles too
     for (const s of list) { const r = ed.stlSize(s) / z * 0.5; boxes.push({ x0: s.x - r, y0: s.y - r, x1: s.x + r, y1: s.y + r }); }
-    const pr = (s) => (ed.sel && ed.sel.id === s.id ? 100 : 0) + ((MA.SETTLEMENTS[s.type] || {}).r || 1) * 10 + (s.capital ? 5 : 0);
+    const pr = (s) => (ed.sel && ed.sel.id === s.id ? 100 : 0) + (s.nm ? 60 : 0) + ((MA.SETTLEMENTS[s.type] || {}).r || 1) * 10 + (s.capital ? 5 : 0);
     list.sort((a, b) => pr(b) - pr(a));
     ctx.save();
     for (const s of list) {
       const def = MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village; const size = ed.stlSize(s) / z; const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * (s.scale || 1) / z;
+      if (s.nm) { const L = MA.LabelTurn.spots(s, { size: fs, font: 'MedievalSharp' }, size * 0.55 + 2 / z), v = L.find((q) => !hit(q.b)) || L[0]; boxes.push(v.b); out.set(s.id, v); continue; }
       ctx.font = `${fs * z}px "MedievalSharp", serif`; const tw = ctx.measureText(s.name).width / z, th = fs * 1.05, g = size * 0.55;
       const cands = [[0, g + fs * 0.7, 'center'], [g + 2 / z, 0, 'left'], [-g - 2 / z, 0, 'right'], [0, -g - fs * 0.6, 'center'], [g * 0.8, g * 0.8 + fs * 0.4, 'left'], [-g * 0.8, g * 0.8 + fs * 0.4, 'right']];
       let pick = null;
@@ -334,17 +335,6 @@
       ], () => { app.changed(); rr(); }));
       sec.appendChild(MA.dom.h('p', { class: 'hint' }, 'Map styles: Ink & Wash, Monochrome Sketch, Sea Chart and Old Vellum are in "Map style" at the top. Everything here is included in PNG and PDF exports.'));
       const heads = [...wrap.querySelectorAll('.form-h')]; const before = heads.find((x) => x.textContent === 'Map size'); if (before) wrap.insertBefore(sec, before); else wrap.appendChild(sec);
-      return wrap;
-    };
-  }
-  if (UI && UI.propsPanel) {
-    const orig = UI.propsPanel;
-    UI.propsPanel = (ed) => {
-      const wrap = orig(ed); try {
-        if (ed && ed.kind === 'world' && ed.sel && ed.sel.type === 'label') { const o = ed.getSel(); if (o) { const f = wrap.querySelector('.form, form, .fld'); const holder = f ? f.closest('div') : wrap;
-          const extra = UI.form(o, [{ k: 'curve', label: 'Curve', type: 'range', min: -1, max: 1, step: 0.02, get: (x) => x.curve || 0, fmt: (v) => (Math.abs(v) < 0.02 ? 'straight' : v > 0 ? 'arch ' + Math.round(v * 100) + '%' : 'bowl ' + Math.round(-v * 100) + '%') }], () => MA.app.changed());
-          extra.classList.add('carto-curve'); if (holder && holder.parentNode === wrap) holder.after(extra); else wrap.appendChild(extra); } }
-      } catch (e) { console.error(e); }
       return wrap;
     };
   }

@@ -19,7 +19,7 @@
   const MIN_AREA = 6000, MOST = 600; // square feet an outline needs; buildings in one filling
 
   // ---------------------------------------------------------------- what the app made, and what has been changed since
-  const print = (o) => U.hashStr(JSON.stringify(o.points ? [o.points, o.kind, o.width, o.name, o.color, o.closed, o.lore, o.secrets, o.notes]
+  const print = (o) => U.hashStr((o.nm || o.stack || o.curve ? JSON.stringify([o.nm, o.stack, o.curve]) : '') + JSON.stringify(o.points ? [o.points, o.kind, o.width, o.name, o.color, o.closed, o.lore, o.secrets, o.notes]
     : [r1(o.x), r1(o.y), (o.rot || 0).toFixed(3), r1(o.w), r1(o.h), o.type, o.name, o.style, o.color, o.wallColor, o.owner, o.description, o.npcs, o.services, o.quests, o.notes, o.lore, o.secrets, !!o.hidden, !!o.interior])).toString(36);
   const isFill = (o, id) => { if (!o.fill || o.lock) return false; const [a, b] = o.fill.split('|'); return (!id || a === id) && b === print(o); };
   const lists = ['objects', 'lines', 'polys'];
