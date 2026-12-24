@@ -6,7 +6,7 @@
 (window.MA.PostcardParts = window.MA.PostcardParts || []).push((MA) => {
   const U = MA.util, PC = MA.PostcardKit = MA.PostcardKit || {};
   const M = PC.MAT = { plain: 0, plaster: 1, stone: 2, tile: 3, thatch: 4, wood: 5, glow: 6, cloth: 7, rock: 8, slate: 9, field: 10, fire: 11 };
-  const rgb = (c) => (Array.isArray(c) ? c : U.hexToRgb(c).map((v) => v / 255));
+  const known = new Map(), rgb = (c) => { if (Array.isArray(c)) return c; let v = known.get(c); if (!v) known.set(c, v = Object.freeze(U.hexToRgb(c).map((q) => q / 255))); return v; };
   const mix = (a, b, t) => { a = rgb(a); b = rgb(b); return [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t); };
   const shade = (c, f) => (f < 0 ? mix(c, [0.08, 0.05, 0.06], -f) : mix(c, [1, 0.97, 0.88], f));
   Object.assign(PC, { rgb, mix, shade });

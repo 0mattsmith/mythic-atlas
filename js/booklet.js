@@ -22,7 +22,7 @@
     } catch (e) { console.error(e); } finally { a.dmMode = was; }
     return cv;
   };
-  B.pictureUrl = (what, id, dm, side) => what === 'postcard' ? MA.Postcards.url(world(), world().settlements.find((q) => q.id === id), side) : new Promise((res) => { const cv = B.picture(what, id, dm, side); if (!cv) { res(''); return; } cv.toBlob((b) => res(b ? URL.createObjectURL(b) : ''), 'image/jpeg', 0.88); });
+  B.pictureUrl = (what, id, dm, side) => what === 'postcard' ? MA.Postcards.url(world(), MA.Vistas.byId(world(), id), side) : new Promise((res) => { const cv = B.picture(what, id, dm, side); if (!cv) { res(''); return; } cv.toBlob((b) => res(b ? URL.createObjectURL(b) : ''), 'image/jpeg', 0.88); });
   const dropPics = () => { for (const u of pics.values()) Promise.resolve(u).then((q) => q && URL.revokeObjectURL(q)); pics.clear(); };
 
   // ---------------------------------------------------------------- changing the world
@@ -70,7 +70,7 @@
     facts: (i) => (i.rows.length ? h('dl', { class: 'bk-facts' }, i.rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v.map((q) => (q.link ? linkTo(q.link, q.text) : document.createTextNode(q.text))))])) : null),
     note: (i) => h('p', { class: 'bk-note' }, i.text),
     image: (i) => {
-      if (i.what === 'postcard') { const s = world().settlements.find((q) => q.id === i.id); return s ? MA.Postcards.figure(s, { cls: 'in-book', side: 1280 }) : null; }
+      if (i.what === 'postcard') { const s = MA.Vistas.byId(world(), i.id); return s ? MA.Postcards.figure(s, { cls: 'in-book', side: 1280 }) : null; }
       const k = i.what + i.id + S.dm, box = h('figure', { class: 'bk-pic' }, h('div', { class: 'bk-wait' }, 'Drawing the map…'), h('figcaption', {}, i.caption)); const put = (u) => { if (!u) { box.remove(); return; } const im = h('img', { alt: i.caption, src: u }); box.replaceChild(im, box.firstChild); };
       if (!pics.has(k)) pics.set(k, new Promise((r) => setTimeout(() => r(S.el ? B.pictureUrl(i.what, i.id, S.dm, 1500) : ''), 40))); Promise.resolve(pics.get(k)).then((u) => { pics.set(k, u); put(u); }); return box;
     },

@@ -16,7 +16,7 @@
       if (!opened && list.length) { try { await this.openWorld(list[0].id); opened = true; } catch (e) { console.error(e); } }
       if (!opened) { await this.createWorld({ random: true, name: 'The Realm of ' + MA.names.place(U.rng((Math.random() * 1e9) | 0)) }); }
       if (MA.Postcards) await MA.Postcards.preload(this.world, 2000); // the vistas painted before
-      $('#loading').remove(); this.loop();
+      $('#loading').remove(); this.loop(); if (MA.Postcards && localStorage.getItem('ma:welcomed')) MA.Postcards.greet(this.world);
       if (MA.Safety) MA.Safety.init(); if (MA.Menu) MA.Menu.init(); if (MA.Palette) MA.Palette.init();
       if (!localStorage.getItem('ma:welcomed')) { localStorage.setItem('ma:welcomed', '1'); if (MA.Tour) MA.Tour.welcome(); else this.help(true); }
       window.addEventListener('beforeunload', (e) => { if (this.dirty) { this.saveNow(); } });
@@ -36,7 +36,7 @@
     setWorld(w) {
       this.world = w; if (!this.worldEd) this.worldEd = new MA.WorldEditor(this, w); else this.worldEd.setWorld(w);
       this.mode = 'world'; this.ed = this.worldEd; this.townEd.stl = null; this.resize(); this.requestRender(); this.worldEd.fit(); MA.storage.setLast(w.id);
-      UI.buildToolbar(); UI.refreshPanel(); this.updateTopbar(); this.updateUndoButtons(); this.requestRender();
+      UI.buildToolbar(); UI.refreshPanel(); this.updateTopbar(); this.updateUndoButtons(); this.requestRender(); if (MA.Postcards && !$('#loading')) MA.Postcards.welcome(w);
     },
     async openWorld(id) { if (this.world && this.dirty) await this.saveNow(); const w = await MA.storage.load(id); this.setWorld(w); MA.dom.toast('Opened "' + w.name + '"'); },
     changed(rect) { this._miniVersion = (this._miniVersion || 0) + 1; this.dirty = true; this.setSaveStatus('Unsaved changes…'); this.autosave(); this.requestRender(rect); this.updateUndoButtons(); },
