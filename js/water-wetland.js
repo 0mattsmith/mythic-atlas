@@ -90,6 +90,20 @@
     const warm = L && L.s === 'autumn' ? U.mix(th.tree, L.leaves[2 % L.leaves.length], 0.6) : U.mix(th.tree, th.terrain.marsh, 0.3); return willow(ctx, g.x, g.y, g.r * 1.12, warm, U.shade(th.treeDark, -0.12), ink, v);
   };
 
+  // ---------------------------------------------------------------- swamp trees on the plan of a settlement in or beside a swamp
+  // Only drawn: an oak of the plan stays an oak in the plan. About half of them are willows here, some are bare.
+  W.boggy = (w, s) => { if (!w || !s || !w.terrain || s.x == null) return false; const on = swampsOf(w), cx = Math.floor(s.x), cy = Math.floor(s.y); let n = 0; for (let y = Math.max(0, cy - 2); y <= Math.min(w.H - 1, cy + 2); y++) for (let x = Math.max(0, cx - 2); x <= Math.min(w.W - 1, cx + 2); x++) { const i = y * w.W + x; if (on.size && on.has(w.water.mask[i])) n++; else if (w.elev[i] > 0 && w.terrain[i] === T.swamp) n++; } return n > 1; };
+  const TD = MA.townDraw, decor = TD.decor; let seen = { at: -1e9 };
+  const boggyNow = () => { const a = MA.app, s = a && a.mode === 'town' && a.townEd && a.townEd.stl; if (!s) return false; const t = performance.now(); if (seen.s !== s || t - seen.at > 1000) seen = { s, at: t, v: W.boggy(a.world, s) }; return seen.v; };
+  TD.decor = function (ctx, o, z, opts) {
+    const v = o.type === 'oak_tree' && o.id ? U.hashStr(o.id + 'b') % 100 : 100; if (v >= 78 || !boggyNow()) return decor.call(this, ctx, o, z, opts);
+    const pal = (opts && opts.pal) || {}, r = Math.min(o.w, o.h) / 2, seed = U.hashStr(o.id) % 991, tree = o.color || pal.tree || '#6f8a45', dark = U.shade(tree, -0.4); ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.5; ctx.translate(o.x, o.y); ctx.lineCap = ctx.lineJoin = 'round';
+    if (v >= 56) { ctx.strokeStyle = '#4a3a2a'; ctx.lineWidth = Math.max(r * 0.12, 0.9 / z); ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + U.hash2(i, seed, 1) * 0.7, q = r * (0.7 + U.hash2(i, seed, 2) * 0.3); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * q, Math.sin(a) * q); for (const e of [-0.5, 0.45]) { ctx.moveTo(Math.cos(a) * q * 0.45, Math.sin(a) * q * 0.45); ctx.lineTo(Math.cos(a + e) * q * 0.85, Math.sin(a + e) * q * 0.85); } } ctx.stroke(); ctx.restore(); return undefined; }
+    ctx.fillStyle = 'rgba(30,20,5,0.25)'; ctx.beginPath(); ctx.arc(r * 0.25, r * 0.25, r * 1.05, 0, 7); ctx.fill(); // hanging leaves all round, seen from above
+    const n = 15, tip = (i) => r * (0.98 + 0.26 * U.hash2(i % n, seed, 3)); ctx.beginPath(); for (let i = 0; i < n; i++) { const a = (i + seed) / n * 6.283, b = a + 3.1416 / n; ctx.lineTo(Math.cos(a) * tip(i), Math.sin(a) * tip(i)); ctx.lineTo(Math.cos(b) * r * 0.74, Math.sin(b) * r * 0.74); } ctx.closePath(); ctx.fillStyle = U.mix(tree, '#a3a652', 0.35); ctx.fill(); ctx.strokeStyle = dark; ctx.lineWidth = Math.max(r * 0.06, 0.7 / z); ctx.stroke();
+    ctx.lineWidth = Math.max(r * 0.05, 0.5 / z); ctx.globalAlpha *= 0.6; ctx.beginPath(); for (let i = 0; i < n; i++) { const a = (i + seed) / n * 6.283; ctx.moveTo(Math.cos(a + 0.25) * r * 0.22, Math.sin(a + 0.25) * r * 0.22); ctx.quadraticCurveTo(Math.cos(a + 0.15) * r * 0.6, Math.sin(a + 0.15) * r * 0.6, Math.cos(a) * tip(i) * 0.9, Math.sin(a) * tip(i) * 0.9); } ctx.stroke(); ctx.restore(); return undefined;
+  };
+
   // ---------------------------------------------------------------- settlement plans: the same stretches in the same places
   // it.tone(x, y) in feet for a plan's piece of a map river, or null. Worked out on a coarse grid, because a plan covers few cells
   W.townTone = (world, stl, town, o) => {
