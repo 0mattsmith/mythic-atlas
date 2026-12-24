@@ -20,12 +20,12 @@
 (function (MA) {
   const { h } = MA.dom, U = MA.util, UI = MA.ui, P = MA.Postcards = {};
   const N = P.NAME = { one: 'Vista', many: 'Vistas', a: 'vista', all: 'vistas' }; // what the app calls them, everywhere
-  const VERSION = 2; // raise it when the painter changes, so that old pictures are painted again
+  const VERSION = 3; // raise it when the painter changes, so that old pictures are painted again. The whole map has its own number, in V.key
   const NEAR = 34, KEEP = 300, STORE = 600, AHEAD = 120, VIEWS = 8, FILES = ['js/vendor/three.min.js', 'js/postcard/models.js', 'js/postcard/things.js', 'js/postcard/land.js', 'js/postcard/grand.js', 'js/postcard/paint.js', 'js/postcard/soft.js', 'js/postcard/worker.js'];
   const world = () => MA.app && MA.app.world;
 
   // everything that is not a settlement (realms, waters, caves…) is described by js/vistas.js. Such a subject has .vista
-  const V = () => MA.Vistas; P.VERSION = VERSION;
+  const V = () => MA.Vistas; P.VERSION = VERSION; P.CHANGED = `This ${N.a} can be painted again: the place or the painting style has changed.`;
   P.can = (s) => !!s && !!s.vista || !!s && !!MA.SETTLEMENTS[s.type] && !(MA.isCaveSettlement && MA.isCaveSettlement(s));
   P.planned = (w, s) => !!(s.townId && w.towns[s.townId]);
 
@@ -42,9 +42,9 @@
   const turnOf = (s) => (((s.vista ? s.turn : s.postcard && s.postcard.turn) || 0) % VIEWS + VIEWS) % VIEWS;
   const hash = () => { let a = 0x811c9dc5, b = 0x1b873593; const add = (v) => { v |= 0; a = Math.imul(a ^ v, 0x01000193); b = Math.imul(b ^ (v + (a >>> 13)), 0x5bd1e995); b ^= b >>> 15; }; return { num: (v) => add(Math.round((+v || 0) * 100)), text: (t) => { t = String(t == null ? '' : t); add(t.length + 977); for (let i = 0; i < t.length; i++) add(t.charCodeAt(i)); }, end: () => (a >>> 0).toString(36) + (b >>> 0).toString(36) }; };
   P.hash = hash;
-  P.key = (w, s) => {
-    if (s.vista) return V().key(w, s);
-    const H = hash(), t = s.townId && w.towns[s.townId]; for (const v of [VERSION, s.id, s.type, s.owner, s.wreck ? 1 : 0, turnOf(s), MA.Seasons ? MA.Seasons.sig(w) : '', w.W, w.H, w.seed]) H.text(v); H.num(s.x); H.num(s.y); H.num(MA.ThroughRoads.frame(w, s, s.townId && w.towns[s.townId]).k);
+  P.key = (w, s, look) => { // look: the number of an older painter
+    if (s.vista) return V().key(w, s, look);
+    const H = hash(), t = s.townId && w.towns[s.townId]; for (const v of [look || VERSION, s.id, s.type, s.owner, s.wreck ? 1 : 0, turnOf(s), MA.Seasons ? MA.Seasons.sig(w) : '', w.W, w.H, w.seed]) H.text(v); H.num(s.x); H.num(s.y); H.num(MA.ThroughRoads.frame(w, s, s.townId && w.towns[s.townId]).k);
     const points = (l) => { for (const p of l) { H.num(p[0]); H.num(p[1]); } };
     if (t) {
       H.text(t.terrain); H.num(t.W); H.num(t.H);
@@ -72,7 +72,7 @@
   const lastOf = (w, s) => { if (!lasts) { try { lasts = new Map(JSON.parse(get(LAST) || '[]')); } catch (e) { lasts = new Map(); } } return lasts.get(whose(w, s)); };
   const keepLast = (w, s, k) => { if ((s.vista && s.vista !== 'realm') || lastOf(w, s) === k) return; const q = whose(w, s); lasts.delete(q); lasts.set(q, k); while (lasts.size > STORE) lasts.delete(lasts.keys().next().value); clearTimeout(saving); saving = setTimeout(() => put(LAST, JSON.stringify([...lasts])), 400); };
   // the picture to show when nothing is painted by itself: today's, else the last one
-  const pick = (w, s) => { const has = (k) => k && (mem.has(k) || kept.has(k)), k = P.key(w, s), l = lastOf(w, s); return has(k) ? { k } : has(l) ? { k: l, old: true } : null; };
+  const pick = (w, s) => { const has = (k) => k && (mem.has(k) || kept.has(k)), k = P.key(w, s), l = lastOf(w, s); if (has(k)) return { k }; if (has(l)) return { k: l, old: true }; const o = kept.size ? P.key(w, s, VERSION - 1) : ''; return has(o) ? { k: o, old: true } : null; };
 
   // ---------------------------------------------------------------- painting, one picture at a time
   // A settlement that was never designed shows the plan it would get when it is first opened. That plan is not saved.
@@ -214,7 +214,7 @@
   const sorry = (f, why) => { f.el.classList.remove('busy'); f.box.replaceChildren(h('div', { class: 'pc-wait pc-fail', title: why }, h('span', {}, `The ${N.a} could not be painted.`), h('small', {}, why), h('span', { class: 'btn pc-again', role: 'button', tabindex: '0', onclick: (e) => { e.stopPropagation(); bad.delete(P.key(world(), f.s)); f.box.replaceChildren(); fill(f); } }, 'Try again'))); };
   const fill = async (f) => {
     const w = world(), now = about(w, f.s); f.shown = now;
-    if (!P.on(w)) { const q = pick(w, f.s); if (!q) { none(f); return; } const cv = await shown(w, f.s, f.side); if (f.shown !== now) return; if (!cv) { kept.delete(q.k); none(f); return; } swap(f, cv); if (!q.old) keepLast(w, f.s, q.k); else if (MA.app.dmMode) f.more.replaceChildren(h('p', { class: 'hint pc-old' }, `This place has changed since its ${N.a} was painted.`), h('div', { class: 'pc-tools' }, button('Update ' + N.one, 'Paint it again as it is now', () => P.create(f.s), true))); return; }
+    if (!P.on(w)) { const q = pick(w, f.s); if (!q) { none(f); return; } const cv = await shown(w, f.s, f.side); if (f.shown !== now) return; if (!cv) { kept.delete(q.k); none(f); return; } swap(f, cv); if (!q.old) keepLast(w, f.s, q.k); else if (MA.app.dmMode) f.more.replaceChildren(h('p', { class: 'hint pc-old' }, P.CHANGED), h('div', { class: 'pc-tools' }, button('Update ' + N.one, 'Paint it again as it is now', () => P.create(f.s), true))); return; }
     f.el.classList.remove('pc-none'); f.more.replaceChildren(); const k = P.key(w, f.s); if (!mem.has(k)) { f.el.classList.add('busy'); if (!f.box.firstChild) f.box.appendChild(h('div', { class: 'pc-wait' }, `Painting the ${N.a}…`)); }
     const cv = await P.make(w, f.s, () => f.el.isConnected || Date.now() - f.born < 600, f.side); if (f.shown !== now) return; if (cv) { swap(f, cv); return; } const why = P.why(w, f.s); if (why) sorry(f, why); else if (f.el.isConnected) f.shown = ''; /* it changed on the way: look() starts again */
   };
