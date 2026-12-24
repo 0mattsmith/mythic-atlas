@@ -39,8 +39,9 @@ Object.assign(window.GAME_ICONS = window.GAME_ICONS || {}, {"maple-leaf":["M175.
   };
   // What depends on the whole map is worked out once and kept until the land, the water or the season changes
   const KEPT = new WeakMap();
+  const always = (w) => { let s = ''; if (w.water) for (const b of Object.values(w.water.bodies || {})) if (b.frozen) s += b.id + ','; return s; }; // bodies of a frozen type
   const climate = (w) => {
-    const ver = MA.app ? MA.app._miniVersion || 0 : 0, set = S.sig(w), wv = w.water ? w.water.ver : 0; let c = KEPT.get(w.terrain); if (c && ver && c.ver === ver && c.set === set && c.wv === wv) return c;
+    const ver = MA.app ? MA.app._miniVersion || 0 : 0, set = S.sig(w) + '|' + always(w), wv = w.water ? w.water.ver : 0; let c = KEPT.get(w.terrain); if (c && ver && c.ver === ver && c.set === set && c.wv === wv) return c;
     let k = w.W * 31 + w.H; const t = w.terrain, e = w.elev; for (let i = 0; i < t.length; i++) k = (Math.imul(k, 33) ^ (t[i] + (e[i] > 0 ? 64 : 0) + (e[i] > 60 ? 128 : 0))) | 0; const sig = k + '|' + wv + '|' + set;
     if (c && c.sig === sig) { c.ver = ver; c.wv = wv; c.set = set; return c; }
     c = { ver, wv, set, sig, warm: warmth(w), snow: w.settings.seasonSnow, ice: null, iced: null, lines: new WeakMap(), fords: new WeakMap() }; KEPT.set(w.terrain, c); return c;
@@ -59,20 +60,22 @@ Object.assign(window.GAME_ICONS = window.GAME_ICONS || {}, {"maple-leaf":["M175.
   const freezes = (w) => S.of(w) === 'winter' && w.settings.seasonFreeze !== false;
   // 1 for every cell of a frozen lake or pond, and for land within reach of one: river mouths are painted a little way inland
   S.ice = (w) => {
-    if (!freezes(w) || !Water) return null; const c = climate(w); if (c.ice) return c.ice; const { W, H } = w, wt = Water.of(w), M = wt.mask, sum = new Map(), N = W * H; c.iced = new Set();
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x, id = M[i]; if (!id || !wt.bodies[id] || wt.bodies[id].type === 'sea') continue; let q = sum.get(id); if (!q) sum.set(id, (q = [0, 0])); const see = (X, Y) => { if (X < 0 || Y < 0 || X >= W || Y >= H || wetCell(w, Y * W + X)) return; q[0] += cellCover(w, c, X, Y); q[1]++; }; see(x, y); see(x + 1, y); see(x - 1, y); see(x, y + 1); see(x, y - 1); }
-    for (const [id, [a, n]] of sum) if (n && a / n >= FREEZE) c.iced.add(id);
+    const cold = freezes(w); if (!Water || (!cold && !always(w))) return null; const wt = Water.of(w), c = climate(w); /* in this order: Water.of may move the water on */ if (c.ice) return c.ice; const { W, H } = w, M = wt.mask, sum = new Map(), N = W * H; c.iced = new Set();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x, id = M[i]; if (!cold || !id || !wt.bodies[id] || wt.bodies[id].type === 'sea') continue; let q = sum.get(id); if (!q) sum.set(id, (q = [0, 0])); const see = (X, Y) => { if (X < 0 || Y < 0 || X >= W || Y >= H || wetCell(w, Y * W + X)) return; q[0] += cellCover(w, c, X, Y); q[1]++; }; see(x, y); see(x + 1, y); see(x - 1, y); see(x, y + 1); see(x, y - 1); }
+    for (const [id, [a, n]] of sum) if (n && a / n >= FREEZE) c.iced.add(id); for (const b of Object.values(wt.bodies)) if (b.frozen) c.iced.add(b.id);
     const ice = (c.ice = new Uint8Array(N)), seen = new Uint8Array(N); let ring = []; for (let i = 0; i < N; i++) if (M[i] || w.elev[i] <= 0) { seen[i] = 1; ice[i] = c.iced.has(M[i]) ? 1 : 0; ring.push(i); }
     for (let k = 0; k < 4 && c.iced.size; k++) { const next = []; for (const i of ring) { const x = i % W; for (const n of [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (n >= 0 && n < N && !seen[n]) { seen[n] = 1; ice[n] = ice[i]; next.push(n); } } ring = next; }
     return ice;
   };
-  S.bodyFrozen = (w, id) => !!S.ice(w) && climate(w).iced.has(+id);
+  S.bodyFrozen = (w, id) => !!S.ice(w) && !!(climate(w).iced || new Set()).has(+id);
   const along = (w, pts, s0, s1, f) => { let s = 0, sum = 0, n = 0, next = s0 == null ? 0 : s0; const end = s1 == null ? Infinity : s1; for (let i = 0; i < pts.length; i++) { if (i) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (s < next && i < pts.length - 1) continue; if (s > end && n) break; next = s + 1; sum += f(pts[i][0], pts[i][1]); n++; } return n ? sum / n : 0; };
   // The frozen stretches of a river, as parts of its length: [[0.2, 0.55], ...]. The map, settlement plans, boats and armies all ask
   // here, so they always agree. In winter it follows the snow on the banks. In other seasons only snowfields and tundra are cold
   // enough, and then about half of the rivers freeze: always the same ones, unless the river's own setting says otherwise
   const NO_ICE = [], COLD = (t) => (t === T.snow || t === T.tundra ? 1 : 0);
+  const ALL_ICE = [[0, 1]];
   S.riverIce = (w, ln) => {
+    if (Water && ln && ln.water && ln.water.frozen && ln.points && ln.points.length > 1) return ALL_ICE; // a frozen river or stream, whatever the land and the season
     if (w.settings.seasonFreeze === false || !Water || !ln || !ln.points || ln.points.length < 2) return NO_ICE; const mode = (ln.water && ln.water.ice) || '', winter = S.of(w) === 'winter'; if (mode === 'never' || (!winter && mode !== 'always' && U.hashStr(ln.id + 'ice') % 100 >= 50)) return NO_ICE;
     const c = climate(w), P = Water.riverPath(ln), k = c.lines.get(ln); if (k && k.P === P && k.mode === mode) return k.ice; const A = [], step = 0.25; let s = 0, next = 0, last = 0, L = 0;
     for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]); for (; next <= s + d; next += step) { const t = d ? (next - s) / d : 0, [x, y] = cellOf(w, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), q = y * w.W + x; if (!wetCell(w, q)) last = winter ? cellCover(w, c, x, y) : COLD(w.terrain[q]); A.push(last); } s += d; } L = s || 1;
@@ -83,8 +86,8 @@ Object.assign(window.GAME_ICONS = window.GAME_ICONS || {}, {"maple-leaf":["M175.
   // is it frozen here? For asking about many points, take the test once with iceTest
   S.iceTest = (w, ln) => { const ice = S.riverIce(w, ln); if (!ice.length) return () => false; if (ice[0][0] <= 0 && ice[0][1] >= 1) return () => true; const g = Water.geom(ln); return (x, y) => { const u = g.cum[Water.nearestOn(g, x, y)] / g.L; return ice.some((q) => u >= q[0] && u <= q[1]); }; };
   S.riverFrozenAt = (w, ln, x, y) => S.iceTest(w, ln)(x, y);
-  const iceSig = (w) => { let s = ''; for (const l of w.lines) if (l.kind === 'river') { const i = S.riverIce(w, l); if (i.length) s += l.id + i.map((u) => u.map((v) => v.toFixed(3))).join(); } return s; };
-  S.waterFrozen = (w, x, y) => { const ice = S.ice(w), [a, b] = cellOf(w, x, y), i = b * w.W + a; if (wetCell(w, i)) return !!ice && !!ice[i]; if (!Water || w.settings.seasonFreeze === false) return false; const r = Water.riverAt(w, x, y, 0.3); return r ? S.riverFrozenAt(w, r.line, x, y) : !!ice && !!ice[i]; };
+  const iceSig = (w) => { let s = ''; for (const l of w.lines) if (l.kind === 'river') { const i = S.riverIce(w, l); if (i.length) s += l.id + i.map((u) => u.map((v) => v.toFixed(3))).join(); } const a = always(w); return a ? s + '|' + a : s; };
+  S.waterFrozen = (w, x, y) => { const ice = S.ice(w), [a, b] = cellOf(w, x, y), i = b * w.W + a; if (wetCell(w, i)) return !!ice && !!ice[i]; if (!Water) return false; const r = Water.riverAt(w, x, y, 0.3); return r ? S.riverFrozenAt(w, r.line, x, y) : !!ice && !!ice[i]; };
   // the spring thaw closes fords on rivers; a ford over a stream only gets wetter
   S.flooded = (w, m) => { if (S.of(w) !== 'spring' || w.settings.seasonFlood === false || !m || m.type !== 'ford') return false; const c = climate(w), key = m.x + ',' + m.y + ',' + m.over, k = c.fords.get(m); if (k && k.key === key) return k.on; let ln = m.over && w.lines.find((l) => l.id === m.over); if (!ln && Water && m.over !== 'water') { const r = Water.riverAt(w, m.x, m.y, 0.6); ln = r && r.line; } const on = !!ln && (!Water || Water.typeOf(ln) !== 'stream'); c.fords.set(m, { key, on }); return on; };
 
@@ -124,6 +127,7 @@ Object.assign(window.GAME_ICONS = window.GAME_ICONS || {}, {"maple-leaf":["M175.
     const own = (col, base, t) => hex(mix(rgb(base), rgb(col), t * k)); const ice = mix(mix(rgb(th.shallow), rgb('#cfe3ee'), 0.5 * k), rgb(th.terrain.snow), 0.55);
     return { s, k, leaves: LEAVES.map((q) => own(q, th.tree, 0.88)), blossom: BLOSSOM.map((q) => own(q, th.terrain.snow, 0.95)), flowers: FLOWERS.map((q) => own(q, th.terrain.snow, 0.9)), snow: rgb(th.terrain.snow), ice, crack: mix(ice, rgb(th.deep), 0.5), pine: own('#3f5e4a', th.treeDark, 0.6), bark: hex(mix(rgb(th.ink), rgb(th.terrain.snow), 0.32)) };
   };
+  S.iceLook = (th) => { const ice = S.iceRgb(th); return { ice, crack: mix(ice, rgb(th.deep), 0.5) }; }; // ice in summer: a frozen type of water
   S.iceRgb = (th) => (th.season ? th.season.ice : rgb('#dbe8ee'));
   const R0 = MA.WorldRenderer.prototype;
   wrap(R0, 'applyTheme', function (base) { base(); const th = this.theme; this.look = th.season = seasonal(this.world, th); if (!this.look) return; this.tcol = MA.TERRAIN.map((t) => rgb(th.terrain[t.key])); this.cShallow = rgb(th.shallow); this.cDeep = rgb(th.deep); });
@@ -191,7 +195,7 @@ Object.assign(window.GAME_ICONS = window.GAME_ICONS || {}, {"maple-leaf":["M175.
   });
   // a word about the season where it changes what the selected thing can do
   wrap(UI, 'propsPanel', function (base, ed) {
-    const el = base(ed); try { const w = ed && ed.kind === 'world' && ed.world, o = w && ed.sel && !(ed.multiList && ed.multiList()) ? ed.getSel() : null; if (!o) return el; const t = ed.sel.type; const text = t === 'line' && o.kind === 'river' && S.riverFrozen(w, o) ? (S.riverIce(w, o).some((q) => q[1] - q[0] > 0.98) ? 'Frozen over' + (S.of(w) === 'winter' ? ' for the winter' : '') + ', so no boats can use it.' : 'Partly frozen. Boats can only use the open stretches.') : t === 'water' && S.bodyFrozen(w, o.id) ? 'Frozen over for the winter.' : t === 'marker' && S.flooded(w, o) ? 'Under flood water this spring. Nobody can cross until summer, unless you build a bridge.' : '';
+    const el = base(ed); try { const w = ed && ed.kind === 'world' && ed.world, o = w && ed.sel && !(ed.multiList && ed.multiList()) ? ed.getSel() : null; if (!o) return el; const t = ed.sel.type; const text = t === 'line' && o.kind === 'river' && S.riverFrozen(w, o) ? (S.riverIce(w, o).some((q) => q[1] - q[0] > 0.98) ? 'Frozen over' + (o.water && o.water.frozen ? ' all year' : S.of(w) === 'winter' ? ' for the winter' : '') + ', so no boats can use it.' : 'Partly frozen. Boats can only use the open stretches.') : t === 'water' && S.bodyFrozen(w, o.id) ? (o.frozen ? 'Frozen all year. Boats cannot sail here, but armies can march across.' : 'Frozen over for the winter.') : t === 'marker' && S.flooded(w, o) ? 'Under flood water this spring. Nobody can cross until summer, unless you build a bridge.' : '';
       if (text) el.insertBefore(h('p', { class: 'hint season-note' }, text), el.children[1] || null); const at = t === 'settlement' && Array.from(el.querySelectorAll('.form-h')).find((q) => q.textContent === 'Where its people can travel'); if (at && S.note(w)) at.after(h('p', { class: 'hint season-note' }, S.note(w))); } catch (e) { console.error(e); } return el;
   });
 })(window.MA);

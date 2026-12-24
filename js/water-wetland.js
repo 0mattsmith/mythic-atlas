@@ -106,10 +106,10 @@
     // what the river reacts to. A colour picked for the whole river leaves nothing for swamp and marsh to change
     const r = () => W.rec(o), on = (k) => (k === 'ice' ? r().ice !== 'never' : !(r().still || []).includes(k)), put = (k, v) => { const q = W.rec(o, true); if (k === 'ice') { if (!v) q.ice = 'never'; else if (q.ice === 'never') delete q.ice; } else { const a = KINDS.filter((x) => (x === k ? !v : !on(x))); if (a.length) q.still = a; else delete q.still; } };
     const ALL = ['swamp', 'marsh', 'ice'], any = ALL.some(on), own = !r().look && !!(W.props(o, ed.world).tint || o.color), fixed = !!r().look || own; const tick = (k, label) => ({ label, type: 'checkbox', get: () => on(k), set: (_, v) => { put(k, v); done(); }, refresh: true });
-    const F = [{ type: 'heading', label: 'The land around it' }, { label: 'React to the land', type: 'checkbox', get: () => any, set: (_, v) => { for (const k of ALL) put(k, v); done(); }, refresh: true }];
-    if (any) { if (!fixed) F.push(tick('swamp', 'Swamp: turns dark green'), tick('marsh', 'Marshland: turns yellow, with long grass')); F.push(tick('ice', 'Snow and ice: can freeze')); }
-    if (on('ice')) F.push({ label: 'Freezes over', type: 'select', opts: Object.entries(W.ICES), get: () => r().ice || '', set: set('ice'), refresh: true });
+    const F = r().frozen ? [] : [{ type: 'heading', label: 'The land around it' }, { label: 'React to the land', type: 'checkbox', get: () => any, set: (_, v) => { for (const k of ALL) put(k, v); done(); }, refresh: true }];
+    const all = !!r().frozen; /* a frozen type: nothing left for the land to do */ if (any && !all) { if (!fixed) F.push(tick('swamp', 'Swamp: turns dark green'), tick('marsh', 'Marshland: turns yellow, with long grass')); F.push(tick('ice', 'Snow and ice: can freeze')); }
+    if (on('ice') && !all) F.push({ label: 'Freezes over', type: 'select', opts: Object.entries(W.ICES), get: () => r().ice || '', set: set('ice'), refresh: true });
     F.push({ label: 'Colour of the water', type: 'select', opts: Object.entries(W.LOOKS).map(([k, t]) => [k, k || on('swamp') || on('marsh') ? t : 'Its usual colour']), get: () => r().look || '', set: set('look'), refresh: true });
-    const box = h('div', {}, UI.form(o, F, () => MA.app.requestRender())), hint = [say.length ? 'Now: ' + say.join(', ') + '.' : '', own ? 'It has a colour of its own, so swamp and marshland do not change it.' : '', on('ice') ? 'Boats cannot pass ice.' : ''].filter(Boolean).join(' ');
+    const box = h('div', {}, UI.form(o, F, () => MA.app.requestRender())), hint = [say.length ? 'Now: ' + say.join(', ') + '.' : '', own ? 'It has a colour of its own, so swamp and marshland do not change it.' : '', on('ice') || all ? 'Boats cannot pass ice.' : ''].filter(Boolean).join(' ');
     if (hint) box.appendChild(h('p', { class: 'hint' }, hint)); return box; };
 })(window.MA);

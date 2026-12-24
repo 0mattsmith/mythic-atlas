@@ -59,7 +59,7 @@
   Sea.make = (w, a, b) => {
     for (const s of [a, b]) if (!Sea.byWater(w, s)) return `${s.name} is not close enough to the sea or a lake for a harbour.`; if (Sea.made(w, a).some((q) => q[1] === b)) return `There is already a sea route between ${a.name} and ${b.name}.`;
     const was = [a.harbour, b.harbour]; for (const s of [a, b]) if (!Sea.isHarbour(w, s)) s.harbour = true;
-    if (!Sea.between(w, a, b)) { [a, b].forEach((s, i) => { if (was[i] === undefined) delete s.harbour; else s.harbour = was[i]; }); const ice = MA.Seasons && MA.Seasons.ice(w); return `No open water joins ${a.name} and ${b.name}${ice ? ', or it is frozen this season' : ''}.`; }
+    if (!Sea.between(w, a, b)) { [a, b].forEach((s, i) => { if (was[i] === undefined) delete s.harbour; else s.harbour = was[i]; }); const ice = MA.Seasons && MA.Seasons.ice(w); return `No open water joins ${a.name} and ${b.name}${ice ? ', or it is frozen' : ''}.`; }
     a.seaLinks = (a.seaLinks || []).concat(b.id); return ''; };
   Sea.unmake = (w, a, b) => { for (const [s, o] of [[a, b], [b, a]]) if (s.seaLinks) { s.seaLinks = s.seaLinks.filter((q) => q !== o.id); if (!s.seaLinks.length) delete s.seaLinks; } };
   // every direct route on the map once, for showing them all

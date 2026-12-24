@@ -14,8 +14,8 @@
   S.townCover = (w, stl, town) => { if (S.of(w) !== 'winter' || !stl) return 0; const g = town && town.terrain; if (g === 'snow') return 1; if (DRY.includes(g) && w.settings.seasonSnow !== 'deep') return 0; return S.coverAt(w, stl.x, stl.y); };
   // water that comes from the world map freezes with it; ponds and streams of the town's own freeze when the town is under snow
   S.townIced = (w, stl, town, it) => {
-    if (w.settings.seasonFreeze === false) return false; const o = it.o, river = o.fromWorldRiver || o.worldRiver, ln = river && w.lines.find((l) => l.id === river); if (ln) return S.riverFrozenAt(w, ln, stl.x, stl.y); if (S.of(w) !== 'winter') return false;
-    if (o.worldBody) return S.bodyFrozen(w, o.worldBody); const p = it.p || (MA.Water ? MA.Water.props(o, w) : {}); return p.type !== 'sea' && S.townCover(w, stl, town) >= 0.52;
+    const o = it.o, river = o.fromWorldRiver || o.worldRiver, ln = river && w.lines.find((l) => l.id === river); if (ln) return S.riverFrozenAt(w, ln, stl.x, stl.y); if (o.worldBody) return S.bodyFrozen(w, o.worldBody); if (o.water && o.water.frozen) return true;
+    if (S.of(w) !== 'winter' || w.settings.seasonFreeze === false) return false; const p = it.p || (MA.Water ? MA.Water.props(o, w) : {}); return p.type !== 'sea' && S.townCover(w, stl, town) >= 0.52;
   };
 
   // ---------------------------------------------------------------- colours
