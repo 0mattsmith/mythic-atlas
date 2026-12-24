@@ -49,7 +49,7 @@
   FA.flies = flies; FA.wet = (w, x, y) => wet(w, cell(w, x, y)); // for roam.js
   // swamp and marsh water (js/water-wetland.js). These kinds of the bank and the mud take to it; fish and the like go by how they like lakes
   const MUD = { crocodile: [3, 1], 'giant constrictor': [1.5, 0.3], 'giant toad': [1.5, 1], otter: [0.3, 1], beaver: [0.3, 0.8], 'wild goose': [0.3, 1.5], eel: [2, 2], quipper: [1.5, 0.4], pike: [0.6, 1], trout: [0, 0], salmon: [0, 0] }, MUDDY = new WeakMap();
-  FA.places = (q) => { let o = MUDDY.get(q); if (o) return o; const m = MUD[q.one], lake = (q.water || {}).lake || 0; o = Object.assign({}, q.land, q.water); const [a, b] = m || [lake * 0.4, lake * 0.6]; if (a) o.swampwater = a; if (b) o.marshwater = b; MUDDY.set(q, o); return o; };
+  FA.places = (q) => { let o = MUDDY.get(q); if (o) return o; const m = q.mud || MUD[q.one], lake = (q.water || {}).lake || 0; o = Object.assign({}, q.land, q.water); const [a, b] = m || [lake * 0.4, lake * 0.6]; if (a) o.swampwater = a; if (b) o.marshwater = b; MUDDY.set(q, o); return o; };
   // how well a place suits a kind: 0 = not at all
   FA.suits = (w, q, x, y) => { let at = FA.placeAt(w, x, y); const places = FA.places(q); if (q.water && WT && WT.wetKindAt && !wet(w, cell(w, x, y))) { const k = WT.wetKindAt(w, x, y); if (k) at = k + 'water'; } const v = places[at] || 0; if (!v || !q.near) return v; const d = EV.water(w, { x, y }); return (q.near === 2 ? d.sea : d.d) < 2.2 ? v : 0; };
   // a handful of cells that stand for the whole map, sorted by what they are

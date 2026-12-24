@@ -6,7 +6,7 @@
      wild   + { word: 'pack' | 'herd'..., size: [least, most], miles (how far it roams), eats: 'meat' | 'plants' | 'both' | 'fish',
                 danger: 0-3, land: { terrain: weight }, water: { sea | coast | lake | river: weight }, crops?: 1 (raids fields),
                 stock?: 0 | 1 (takes livestock; by itself 1 for meat eaters that are dangerous), prey?: groups it hunts,
-                sleeps?: 1 (all winter), life?: the drawing of water.js it goes with, job?: 'portrait|Role' of the Lore manager }
+                sleeps?: 1 (all winter), mud?: [how it likes swamp water, marsh water], life?: the drawing of water.js it goes with, job?: 'portrait|Role' of the Lore manager }
      farm   + { herd: [least, most] on one farm, food (what one animal gives, a cow is 1), land: { terrain: weight }, grow (share a day) }
    Kinds the user made, and what they changed about these, are saved as world.fauna.defs[key] in the same shape. */
 'use strict';
@@ -18,7 +18,7 @@
     dogs: { name: 'Dogs', icon: 'hound', farm: 1 }, cats: { name: 'Cats', icon: 'cat', farm: 1 },
     // on land
     bears: { name: 'Bears', icon: 'bear-head' }, wolves: { name: 'Wolves', icon: 'wolf-head' }, bigcats: { name: 'Big cats', icon: 'lion' }, foxes: { name: 'Foxes', icon: 'fox-head' }, deer: { name: 'Deer', icon: 'deer' }, boars: { name: 'Boar', icon: 'boar' },
-    grazers: { name: 'Wild herds', icon: 'bison' }, giants: { name: 'Elephants & rhinos', icon: 'mammoth' }, small: { name: 'Small animals', icon: 'rabbit' }, banks: { name: 'Otters & beavers', icon: 'beaver' }, birds: { name: 'Birds', icon: 'eagle-head' },
+    grazers: { name: 'Wild herds', icon: 'bison' }, giants: { name: 'Elephants, rhinos & hippos', icon: 'mammoth' }, small: { name: 'Small animals', icon: 'rabbit' }, banks: { name: 'Otters & beavers', icon: 'beaver' }, birds: { name: 'Birds', icon: 'eagle-head' },
     reptiles: { name: 'Snakes & reptiles', icon: 'snake' }, crawlers: { name: 'Spiders & insects', icon: 'spider-alt' }, wonders: { name: 'Winged & strange beasts', icon: 'griffin-symbol' },
     // in the water
     fish: { name: 'Fish', icon: 'double-fish' }, sharks: { name: 'Sharks', icon: 'shark-jaws' }, whales: { name: 'Whales & dolphins', icon: 'sperm-whale' }, seals: { name: 'Seals', icon: 'juggling-seal' }, deep: { name: 'Shellfish & sea creatures', icon: 'octopus' },
@@ -119,11 +119,13 @@
     ['horse-wild', 'wild horse', 'wild horses', 'plains:1.5 grass:1.5 desert:0.3', 2, [8, 40], 'Belongs to nobody, whatever the rancher says.', { color: '#74492c', icon: 'horse-head' }],
     ['ibex', 'ibex', 'ibex', 'mountains:2 cliffs:2', 3, [6, 30], 'Walks up walls.', { color: '#74634e', icon: 'ram-profile', miles: 8 }],
     ['gazelle', 'gazelle', 'gazelles', 'desert:2 dunes:0.6 plains:0.4', 3, [15, 80], 'Hard to catch, and it knows it.', { color: '#a67c48', icon: 'deer-head' }],
-    ['camel-wild', 'wild camel', 'wild camels', 'dunes:1.5 desert', 1, [4, 20], 'Finds water where there is none.', { color: '#a0804e', icon: 'camel' }] ]);
+    ['camel-wild', 'wild camel', 'wild camels', 'dunes:1.5 desert', 1, [4, 20], 'Finds water where there is none.', { color: '#a0804e', icon: 'camel' }],
+    ['catoblepas', 'catoblepas', 'catoblepases', 'swamp:0.8 marsh:0.5', 1, [1, 2], 'A neck too weak for its head, which is lucky, because its look can kill. You smell it first.', { color: '#4f5236', icon: 'buffalo-head', danger: 3, dnd: 1, word: 'pair', miles: 6, mud: [0.4, 0.4] }] ]);
   wild('giants', 'herd', { miles: 30, eats: 'plants', danger: 2 }, [
     ['elephant', 'elephant', 'elephants', 'plains:0.8 desert:0.4', 1, [5, 24], 'Remembers the way to every water hole.', { color: '#625f5e', icon: 'elephant' }],
     ['mammoth', 'mammoth', 'mammoths', 'tundra:1.5 snow', 2, [5, 20], 'A hill with tusks. Frost giants keep them.', { color: '#5a3f2c' }],
-    ['rhino', 'rhinoceros', 'rhinoceroses', 'plains:0.5 swamp:0.3', 1, [1, 5], 'Sees badly. Charges anyway.', { color: '#6a665f', icon: 'rhinoceros-horn' }] ]);
+    ['rhino', 'rhinoceros', 'rhinoceroses', 'plains:0.5 swamp:0.3', 1, [1, 5], 'Sees badly. Charges anyway.', { color: '#6a665f', icon: 'rhinoceros-horn' }],
+    ['hippo', 'hippopotamus', 'hippopotamuses', 'plains:0.7 grass:0.2 marsh swamp:0.8', 2, [5, 25], 'Two ears and two eyes on the water. The rest of it is under your boat. Lives by the water.', { color: '#6d5a5c', icon: 'hippo', danger: 3, near: 1, miles: 5, word: 'bloat', crops: 1, mud: [1, 1.5] }] ]);
   wild('small', 'colony', { miles: 3, eats: 'plants', danger: 0 }, [
     ['rabbit', 'rabbit', 'rabbits', 'grass:2 farmland valley hills beach:0.4', 3, [30, 150], 'There were two of them last year.', { color: '#7a6852', crops: 1 }],
     ['hare-snow', 'snow hare', 'snow hares', 'snow tundra:2', 3, [8, 40], 'Feet like snowshoes.', { color: '#7c8791', icon: 'rabbit-head' }],
@@ -132,6 +134,9 @@
     ['badger', 'badger', 'badgers', 'forest hills valley', 2, [3, 12], 'Digs halls that pass from mother to daughter for centuries.', { color: '#3c3a3a', eats: 'both', word: 'clan', stock: 0 }],
     ['badger-giant', 'giant badger', 'giant badgers', 'forest:0.5 hills:0.5', 1, [2, 6], 'Gnomes make friends with them.', { color: '#2c2a2c', icon: 'badger', eats: 'both', word: 'clan', danger: 1, dnd: 1, stock: 0 }],
     ['rat-giant', 'giant rat', 'giant rats', 'swamp marsh farmland:0.4', 2, [10, 50], 'As big as a dog, and always hungry.', { color: '#574a44', icon: 'rat', word: 'swarm', eats: 'both', danger: 1, crops: 1, dnd: 1, stock: 0 }] ]);
+  wild('small', 'chorus', { miles: 1, eats: 'meat', danger: 0, stock: 0, sleeps: 1 }, [
+    ['frog', 'frog', 'frogs', 'swamp:2 marsh:2 valley:0.3', 3, [50, 800], 'Silence in the marsh means that something is coming.', { color: '#56702e', icon: 'frog', mud: [1.5, 1.5] }],
+    ['salamander-giant', 'river salamander', 'river salamanders', 'swamp:0.7 valley:0.4 forest:0.3 hills:0.3', 1, [2, 10], 'As long as a child is tall, under a flat stone for eighty years. Lives by the water.', { color: '#5a4a38', icon: 'gecko', near: 1, word: 'group', mud: [0.6, 0.2] }] ]);
   wild('banks', 'family', { miles: 4, eats: 'fish', danger: 0, near: 1 }, [
     ['otter', 'otter', 'otters', 'valley marsh forest beach grass', 3, [2, 6], 'Slides down the bank for no reason at all. Lives by the water.', { color: '#5e4838', icon: 'ermine', prey: 'fish' }],
     ['beaver', 'beaver', 'beavers', 'forest:2 valley marsh', 3, [4, 10], 'Builds dams, floods meadows, and is proud of it. Lives by the water.', { color: '#6a4426', eats: 'plants' }] ]);
@@ -142,12 +147,19 @@
     ['vulture', 'vulture', 'vultures', 'desert:2 dunes plains:0.4 volcanic', 3, [5, 24], 'Patient.', { color: '#5a4640', word: 'wake' }],
     ['crow', 'crow', 'crows', 'farmland:2 plains grass', 3, [20, 120], 'Not afraid of your scarecrow.', { color: '#2a2a30', icon: 'crow-dive', eats: 'both', crops: 1, word: 'murder' }],
     ['goose-wild', 'wild goose', 'wild geese', 'marsh:2 beach grass:0.3', 3, [30, 200], 'Passes over in spring and autumn, complaining.', { color: '#6a675f', icon: 'goose', eats: 'plants', word: 'gaggle', prey: '' }],
+    ['heron', 'heron', 'herons', 'marsh:2 swamp:1.5 valley:0.4 grass:0.2', 3, [2, 12], 'Stands on one leg for an hour. The fish stop believing in it, and that is the end of the fish. Lives by the water.', { color: '#5d6d7c', icon: 'heron', eats: 'fish', word: 'siege', prey: 'fish', near: 1, miles: 6, mud: [1.5, 2] }],
+    ['swan', 'swan', 'swans', 'valley marsh grass:0.5 farmland:0.4', 2, [2, 14], 'Belongs to the crown, and behaves like it. Lives by the water.', { color: '#8b9098', icon: 'swan', eats: 'plants', word: 'bevy', prey: '', near: 1, miles: 6, mud: [0.2, 1] }],
+    ['flamingo', 'flamingo', 'flamingos', 'marsh:0.5 desert:0.5 plains:0.2', 1, [40, 600], 'A pink line along the far shore. Lives by the water.', { color: '#c0687a', icon: 'flamingo', eats: 'both', word: 'flamboyance', prey: '', near: 1, mud: [0.1, 0.8] }],
     ['hawk-blood', 'blood hawk', 'blood hawks', 'hills:0.6 cliffs:0.6 mountains:0.5', 1, [4, 14], 'Hunts in flocks, and does not mind that you are bigger.', { color: '#8a2a22', icon: 'hawk-emblem', danger: 2, stock: 1, dnd: 1 }] ]);
   wild('reptiles', 'nest', { miles: 4, eats: 'meat', danger: 1, stock: 0, prey: 'small', sleeps: 1 }, [
     ['adder', 'adder', 'adders', 'hills grass:0.4 marsh plains:0.4', 2, [4, 20], 'Basks on warm stones. Look before you sit.', { color: '#5e5a34' }],
     ['rattlesnake', 'rattlesnake', 'rattlesnakes', 'desert:2 dunes', 3, [3, 15], 'Polite enough to warn you.', { color: '#8a6a3c', icon: 'rattlesnake' }],
     ['constrictor', 'giant constrictor', 'giant constrictors', 'swamp:1.5 ancient:0.4', 1, [1, 3], 'You thought it was a fallen tree.', { color: '#4c5a2e', danger: 3, dnd: 1, stock: 1 }],
     ['crocodile', 'crocodile', 'crocodiles', 'swamp:3 marsh', 3, [4, 18], 'Has not changed in a very long time. Has not needed to.', { color: '#47563a', icon: 'croc-jaws', danger: 3, word: 'bask', stock: 1, prey: 'deer fish grazers' }],
+    ['alligator', 'alligator', 'alligators', 'swamp:3 marsh:1.5', 3, [3, 16], 'Broader in the snout than a crocodile, and lazier, until it is not. Lives by the water.', { color: '#343c30', icon: 'croc-jaws', danger: 3, near: 1, word: 'congregation', stock: 1, prey: 'deer fish boars', mud: [3, 2] }],
+    ['turtle-snapping', 'snapping turtle', 'snapping turtles', 'swamp:1.5 marsh:1.5 valley:0.3', 2, [3, 20], 'Bites through a broom handle. Do not check. Lives by the water.', { color: '#56553a', icon: 'turtle', near: 1, miles: 1, word: 'bale', prey: 'fish', eats: 'both', mud: [2, 2] }],
+    ['snake-water', 'water snake', 'water snakes', 'swamp:2 marsh:1.5 valley:0.3', 3, [5, 30], 'Swims with its head up, straight at you, out of curiosity. Lives by the water.', { color: '#3f4a34', icon: 'snake', near: 1, miles: 2, prey: 'fish small', mud: [2, 1.5] }],
+    ['hydra', 'hydra', 'hydras', 'swamp:0.8 marsh:0.4', 1, [1, 1], 'Five heads, usually. More if somebody has been brave.', { color: '#3c5a4a', icon: 'hydra', danger: 3, dnd: 1, stock: 1, sleeps: 0, miles: 8, word: 'pair', prey: 'deer fish grazers', mud: [0.8, 0.4] }],
     ['lizard-giant', 'giant lizard', 'giant lizards', 'desert volcanic:1.5 swamp:0.5', 1, [2, 8], 'Drow and lizardfolk use them as mounts.', { color: '#5a6a3a', icon: 'gecko', danger: 1, dnd: 1 }],
     ['basilisk', 'basilisk', 'basilisks', 'volcanic mountains:0.5 desert:0.4', 1, [1, 2], 'Those are not statues.', { color: '#5a5a44', icon: 'horned-reptile', danger: 3, dnd: 1, stock: 1, sleeps: 0 }] ]);
   wild('crawlers', 'nest', { miles: 4, eats: 'meat', danger: 2, prey: 'small deer' }, [
@@ -156,7 +168,9 @@
     ['scorpion-giant', 'giant scorpion', 'giant scorpions', 'desert:0.7 dunes', 1, [1, 5], 'Shake out your tent.', { color: '#4a2a24', icon: 'scorpion', danger: 3, dnd: 1 }],
     ['ankheg', 'ankheg', 'ankhegs', 'farmland:0.7 plains:0.5', 1, [1, 5], 'Tunnels under fields and comes up under the cows.', { color: '#5f6a34', icon: 'praying-mantis', danger: 3, dnd: 1 }],
     ['beetle-fire', 'giant fire beetle', 'giant fire beetles', 'mountains:0.7 volcanic:1.5 cliffs:0.4', 2, [8, 40], 'Miners keep the glowing glands as lamps.', { color: '#a8421c', icon: 'scarab-beetle', danger: 1, stock: 0, dnd: 1, eats: 'plants', prey: '' }],
-    ['toad-giant', 'giant toad', 'giant toads', 'swamp:1.5 marsh', 1, [2, 9], 'Swallows a halfling whole, and then looks surprised.', { color: '#5c6a30', icon: 'frog', dnd: 1, danger: 2 }] ]);
+    ['toad-giant', 'giant toad', 'giant toads', 'swamp:1.5 marsh', 1, [2, 9], 'Swallows a halfling whole, and then looks surprised.', { color: '#5c6a30', icon: 'frog', dnd: 1, danger: 2 }],
+    ['leech', 'leech', 'leeches', 'swamp:1.5 marsh:1.5', 2, [100, 2000], 'The healer pays a copper for ten. You collect them by standing still.', { color: '#4a2c2c', icon: 'leeching-worm', danger: 1, stock: 0, prey: '', miles: 1, word: 'knot', mud: [2, 2] }],
+    ['stirge', 'stirge', 'stirges', 'swamp:1.2 marsh:0.8 ancient:0.3', 2, [4, 20], 'Part bat, part mosquito. Sleep under a net, and check the net.', { color: '#7a3030', icon: 'fly', danger: 2, dnd: 1, stock: 1, word: 'swarm', mud: [0.6, 0.4] }] ]);
   wild('wonders', 'flight', { miles: 40, eats: 'meat', danger: 3, dnd: 1, prey: 'deer grazers' }, [
     ['griffon', 'griffon', 'griffons', 'mountains:1.5 cliffs:1.5 hills:0.3', 1, [2, 8], 'Loves horses. For dinner.', { color: '#8a6420' }],
     ['hippogriff', 'hippogriff', 'hippogriffs', 'hills plains:0.4 cliffs', 1, [2, 9], 'Half eagle, half horse. Can be tamed from the egg.', { color: '#7a6248', icon: 'feathered-wing', danger: 2 }],
@@ -165,7 +179,8 @@
     ['unicorn', 'unicorn', 'unicorns', 'ancient:1.2', 1, [1, 2], 'Where one lives, the whole forest is a little kinder.', { color: '#7d6aa0', eats: 'plants', danger: 0, miles: 8, word: 'pair', prey: '' }],
     ['wyvern', 'wyvern', 'wyverns', 'mountains:0.6 volcanic cliffs:0.4', 1, [1, 4], 'Not a dragon. Do not tell it so.', { color: '#4a5a3c', icon: 'wyvern' }],
     ['bulette', 'bulette', 'bulettes', 'hills:0.6 plains:0.4', 1, [1, 1], 'A fin cuts through the meadow. They call it the land shark.', { color: '#4a5468', icon: 'shark-fin', word: 'pair', miles: 20 }],
-    ['cockatrice', 'cockatrice', 'cockatrices', 'grass:0.3 swamp:0.4 farmland:0.2', 1, [2, 7], 'An ugly chicken whose bite turns you to stone.', { color: '#7a5a2a', icon: 'rooster', word: 'flock', danger: 2, stock: 0, eats: 'both', miles: 6 }] ]);
+    ['cockatrice', 'cockatrice', 'cockatrices', 'grass:0.3 swamp:0.4 farmland:0.2', 1, [2, 7], 'An ugly chicken whose bite turns you to stone.', { color: '#7a5a2a', icon: 'rooster', word: 'flock', danger: 2, stock: 0, eats: 'both', miles: 6 }],
+    ['wisp', 'will-o\'-wisp', 'will-o\'-wisps', 'swamp:1.2 marsh:0.8', 1, [1, 6], 'A lantern where nobody walks. It always seems to be just a little further.', { color: '#4a8f94', icon: 'fluffy-flame', word: 'group', danger: 2, stock: 0, eats: 'both', prey: '', miles: 4, mud: [1, 0.8] }] ]);
 
   // ---------------------------------------------------------------- in the water
   wild('fish', 'shoal', { miles: 16, eats: 'plants', danger: 0, life: 'fish' }, [
@@ -179,7 +194,10 @@
     ['eel', 'eel', 'eels', 'river lake', 3, [200, 3000], 'Comes from the sea, and nobody knows from where.', { color: '#3f4434', icon: 'eel', life: 'eel' }],
     ['pike', 'pike', 'pike', 'lake:1.5 river', 2, [10, 120], 'The wolf of the pond.', { color: '#4e6036', icon: 'circling-fish', eats: 'fish', miles: 5 }],
     ['carp', 'carp', 'carp', 'lake:2', 3, [100, 1500], 'Monks keep them for fast days.', { color: '#80682e', miles: 3 }],
-    ['quipper', 'quipper', 'quippers', 'lake:0.4 river:0.4', 1, [100, 900], 'Small fish. Many teeth. Do not bleed.', { color: '#8a2f2a', icon: 'angler-fish', eats: 'meat', danger: 2, dnd: 1, stock: 0, miles: 4 }] ]);
+    ['quipper', 'quipper', 'quippers', 'lake:0.4 river:0.4', 1, [100, 900], 'Small fish. Many teeth. Do not bleed.', { color: '#8a2f2a', icon: 'angler-fish', eats: 'meat', danger: 2, dnd: 1, stock: 0, miles: 4 }],
+    ['catfish', 'catfish', 'catfish', 'river:1.5 lake', 3, [40, 600], 'Whiskers in the mud, and an opinion on everything that sinks.', { color: '#5a5240', icon: 'school-of-fish', eats: 'both', stock: 0, miles: 5, mud: [2, 1] }],
+    ['sturgeon', 'sturgeon', 'sturgeon', 'river lake:0.4', 2, [10, 150], 'Older than the bridge it swims under. Kings eat its eggs.', { color: '#4c5660', icon: 'circling-fish', miles: 30, mud: [0, 0] }],
+    ['catfish-giant', 'giant catfish', 'giant catfish', 'river:0.5 lake:0.4', 1, [1, 3], 'The ferryman says it took a calf. The ferryman has stopped swimming.', { color: '#3a3830', icon: 'angler-fish', eats: 'meat', danger: 2, dnd: 1, stock: 0, miles: 6, prey: 'fish', mud: [1, 0.5] }] ]);
   wild('sharks', 'school', { miles: 50, eats: 'fish', danger: 3, life: 'shark', prey: 'fish seals', stock: 0 }, [
     ['shark-reef', 'reef shark', 'reef sharks', 'coast', 2, [4, 20], 'Curious rather than cruel.', { color: '#5f6f78', icon: 'shark-fin', danger: 1, miles: 10 }],
     ['shark-hammer', 'hammerhead', 'hammerheads', 'coast:0.6 sea', 2, [10, 80], 'Hundreds of them circle the same sea mount.', { color: '#56646c', icon: 'shark-fin', danger: 2 }],
@@ -189,12 +207,14 @@
     ['whale-humpback', 'humpback whale', 'humpback whales', 'sea', 2, [2, 12], 'Sings. Sailors swear the songs change.', { color: '#3c4c60', icon: 'whale-tail' }],
     ['whale-sperm', 'sperm whale', 'sperm whales', 'sea', 1, [3, 15], 'Dives for giant squid and comes back with scars.', { color: '#4a4a50' }],
     ['orca', 'killer whale', 'killer whales', 'sea coast:0.5', 2, [4, 20], 'The only thing a great white is afraid of.', { color: '#1f242c', icon: 'dolphin', danger: 2, prey: 'seals fish sharks' }],
-    ['dolphin', 'dolphin', 'dolphins', 'coast:1.5 sea', 3, [6, 60], 'Races ships, and lets them win.', { color: '#4e6e84', icon: 'dolphin', life: 'dolphin' }] ]);
+    ['dolphin', 'dolphin', 'dolphins', 'coast:1.5 sea', 3, [6, 60], 'Races ships, and lets them win.', { color: '#4e6e84', icon: 'dolphin', life: 'dolphin' }],
+    ['dolphin-river', 'river dolphin', 'river dolphins', 'river:0.5', 1, [2, 10], 'Pink, nearly blind, and said to come ashore for the dancing.', { color: '#a87880', icon: 'dolphin', life: 'dolphin', miles: 15, mud: [0.3, 0] }] ]);
   wild('seals', 'colony', { miles: 12, eats: 'fish', danger: 0, prey: 'fish', near: 2, stock: 0 }, [
     ['seal-grey', 'grey seal', 'grey seals', 'beach:2 cliffs:1.5 tundra', 3, [20, 200], 'Lies on the rocks and looks at you like an old uncle. Lives by the sea.', { color: '#5a5c60' }],
     ['walrus', 'walrus', 'walruses', 'snow:2 tundra', 2, [20, 150], 'Tusks, whiskers and a great deal of blubber. Lives by the sea.', { color: '#74503c', icon: 'walrus-head', danger: 1 }] ]);
   wild('deep', 'group', { miles: 10, eats: 'fish', danger: 0, prey: '', stock: 0 }, [
     ['crab', 'crab', 'crabs', 'coast', 3, [200, 3000], 'Caught in pots, and sometimes by the toe.', { color: '#a0432a', icon: 'crab', life: 'crab', miles: 3, word: 'cast' }],
+    ['crayfish', 'crayfish', 'crayfish', 'river lake:0.7', 3, [100, 2000], 'Children catch them with a string and a bit of bacon.', { color: '#7a3f2a', icon: 'crab', life: 'crab', miles: 2, eats: 'both', mud: [1, 0.8] }],
     ['turtle', 'sea turtle', 'sea turtles', 'coast sea:0.4', 2, [5, 60], 'Crosses oceans to lay its eggs on one beach.', { color: '#4c6a44', icon: 'sea-turtle', life: 'turtle', miles: 60, word: 'bale' }],
     ['octopus', 'octopus', 'octopuses', 'coast', 2, [3, 20], 'Opens jars. From the inside.', { color: '#8a4256', life: 'octopus' }],
     ['octopus-giant', 'giant octopus', 'giant octopuses', 'sea:0.6 coast:0.3', 1, [1, 2], 'Holds on to whatever it finds, boats included.', { color: '#6a2a44', icon: 'octopus', life: 'octopus', danger: 2, dnd: 1 }],
