@@ -65,8 +65,14 @@
   const townById = (w, id) => w.settlements.find((s) => s.id === id);
   const cellMiles = (w) => Math.max(0.05, +w.settings.milesPerCell || 5);
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  W.day = (w) => Math.floor(W.state(w).hours / 24) + 1;
-  W.clock = (h) => 'Day ' + (Math.floor(h / 24) + 1) + ', ' + String(Math.floor(h % 24)).padStart(2, '0') + ':00';
+  // The hours only ever count up, because battles, events, camps, animals and daily life all remember when things happened.
+  // Setting the clock back moves the midnight that days are counted from instead (war.from).
+  W.from = (w) => (w && w.war && w.war.from) || 0;
+  W.dayOf = (h, w = MA.app && MA.app.world) => Math.floor((h - W.from(w)) / 24) + 1;
+  W.dayName = (h, w) => { const d = W.dayOf(h, w); return d > 0 ? 'Day ' + d : 'Before the clock was set back'; };
+  W.day = (w) => W.dayOf(W.state(w).hours, w);
+  W.clock = (h, w) => W.dayName(h, w) + ', ' + String(Math.floor(h % 24)).padStart(2, '0') + ':00';
+  W.setBack = (w) => { const s = W.state(w); s.hours = s.from = Math.floor(s.hours / 24) * 24; if (!s.from) delete s.from; W.forget(); };
 
   W.log = (w, icon, text, at, extra) => {
     const s = W.state(w); const e = Object.assign({ h: Math.floor(s.hours), icon, text }, at ? { x: +at.x.toFixed(2), y: +at.y.toFixed(2) } : {}, extra || {});

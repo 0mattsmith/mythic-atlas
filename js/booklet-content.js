@@ -71,6 +71,7 @@
   const townItems = (w, s, dm, opt) => {
     const ix = M.index(), t = s.townId && w.towns[s.townId], d = MA.SETTLEMENTS[s.type] || {}, out = [];
     out.push(name(s, 'name', opt.level || 1, s.id, [L.isCapital(s) ? 'Capital of ' + s.owner : d.name, s.hidden ? 'hidden from players' : ''].filter(Boolean).join(' · '), { icon: s.icon || d.icon, go: s.id }));
+    if (MA.Postcards && MA.Postcards.can(s) && opt.cards !== 'none' && (t || opt.cards !== 'plan')) out.push({ t: 'image', what: 'postcard', id: s.id, caption: 'Postcard of ' + (s.name || 'the settlement') });
     if (t && opt.maps !== false) out.push({ t: 'image', what: 'town', id: s.id, caption: 'Plan of ' + (s.name || 'the settlement') });
     const rows = []; if (s.owner) rows.push(['Realm', [link(ix, 'realm:' + key(s.owner), s.owner)]]); const seat = mayor(w, s, dm); if (seat.length) rows.push([seat.length > 1 ? 'Seated here' : 'Leader', seat.flatMap((l, i) => [{ text: i ? ', ' : '' }, link(ix, l.id, L.fullName(l))])]);
     out.push({ t: 'facts', rows }, year(s, 'founded', 'Founded', w), field(s, 'notes', 'About', { bare: true, ph: 'History, rulers, rumours…', keep: true })); out.push(...loreOf(s)); if (!t) return out;

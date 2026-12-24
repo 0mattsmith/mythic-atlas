@@ -138,7 +138,7 @@
     };
     find.addEventListener('input', () => { q = find.value.trim().toLowerCase(); paint(); }); find.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
     const how = h('select', { 'aria-label': 'Group by' }, h('option', { value: 'who', selected: by === 'who' }, 'Group by who they are'), h('option', { value: 'where', selected: by === 'where' }, 'Group by where they are')); how.addEventListener('change', () => { by = how.value; list.scrollTop = 0; paint(); });
-    const body = h('div', { class: 'hw' }, h('p', { class: 'hw-sum' }, h('b', {}, `Day ${Math.floor(hours / 24) + 1}, ${Y.clock(hours)}`), sums), L0.note ? h('p', { class: 'hint' }, L0.note) : null, Y.world(w) || Y.view != null || L0.note ? null : h('p', { class: 'hint' }, 'Time has not started in this world yet, so this is how the first morning looks.'), h('div', { class: 'hw-tools' }, find, how), list, bar); paint();
+    const body = h('div', { class: 'hw' }, h('p', { class: 'hw-sum' }, h('b', {}, `${MA.War.dayName(hours, w)}, ${Y.clock(hours)}`), sums), L0.note ? h('p', { class: 'hint' }, L0.note) : null, Y.world(w) || Y.view != null || L0.note ? null : h('p', { class: 'hint' }, 'Time has not started in this world yet, so this is how the first morning looks.'), h('div', { class: 'hw-tools' }, find, how), list, bar); paint();
     return MA.dom.modal({ title: `Who's here now: ${s.name}`, body, wide: true, buttons: [{ label: 'Close', primary: true, value: null }], onOpen: (box, done) => { close = done; } });
   };
 

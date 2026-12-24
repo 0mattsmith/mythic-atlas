@@ -134,7 +134,7 @@
       const tcol = this.tcol, sh = this.cShallow, dp = this.cDeep, rp = this.cRipple, ink = this.cInk;
       const lw = 0.55 / S + 0.02; const rings = [1.05, 1.75, 2.6, 3.7]; const ringA = [0.75, 0.55, 0.38, 0.22];
       const sE = this._sE = this.shadeElev ? this.shadeElev(cx0, cy0, cx1, cy1) : E;
-      const WT = this.wt, WM = this.wMask, WI = this.wInfo || []; const w1 = Math.max(1, Math.round(0.17 * S)), w2 = w1 + Math.max(1, Math.round(0.05 * S));
+      const CUT = MA.Water && MA.Water.cutsOf ? MA.Water.cutsOf(world) : null; const WT = this.wt, WM = this.wMask, WI = this.wInfo || []; const w1 = Math.max(1, Math.round(0.17 * S)), w2 = w1 + Math.max(1, Math.round(0.05 * S));
       const CL = MA.T.cliffs, FARM = MA.T.farmland, BEACH = MA.T.beach;
       const LK = this.look, SN = LK && MA.Seasons.coverBlock(world, cx0, cy0, cx1, cy1), ICE = LK && MA.Seasons.ice(world); // winter snow and frozen lakes (js/seasons.js)
       for (let py = py0; py < py1; py++) {
@@ -147,7 +147,7 @@
             const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1); const x0 = Math.min(Math.floor(cu), W - 2), y0 = Math.min(Math.floor(cv), H - 2); const fx = cu - x0, fy = cv - y0; const k = y0 * W + x0; const nl = lerp2(aA, iAy[j] * gA + iAx[i], gA, fAx[i], fAy[j]);
             let dpth; if (WT) { const t0 = WT[k] + (WT[k + 1] - WT[k]) * fx, t1 = WT[k + W] + (WT[k + W + 1] - WT[k + W]) * fx; dpth = U.clamp((t0 + (t1 - t0) * fy) * (1 - nl * 0.1), 0, 1); } else dpth = tt === LAKE && e > 0 ? 0.3 : U.clamp(-e / 55, 0, 1);
             r = sh[0] + (dp[0] - sh[0]) * dpth; g = sh[1] + (dp[1] - sh[1]) * dpth; b = sh[2] + (dp[2] - sh[2]) * dpth;
-            let bi = null; if (WM) { const n0 = fx < 0.5 ? 0 : 1, m0 = fy < 0.5 ? 0 : W; bi = WI[WM[k + n0 + m0] || WM[k + (1 - n0) + m0] || WM[k + n0 + (W - m0)] || WM[k + (1 - n0) + (W - m0)]]; }
+            let bi = null; if (WM) { const n0 = fx < 0.5 ? 0 : 1, m0 = fy < 0.5 ? 0 : W; const at = WM[k + n0 + m0] ? k + n0 + m0 : WM[k + (1 - n0) + m0] ? k + (1 - n0) + m0 : WM[k + n0 + (W - m0)] ? k + n0 + (W - m0) : k + (1 - n0) + (W - m0); bi = WI[CUT && WM[at] ? MA.Water.exact(world, u + 0.5, wv + 0.5, WM[at], at, CUT) : WM[at]]; }
             if (bi && bi.tint) { const c = bi.tint, q = 1 - dpth * 0.45; r += (c[0] - r) * q; g += (c[1] - g) * q; b += (c[2] - b) * q; }
             const d0 = D[k] + (D[k + 1] - D[k]) * fx, d1 = D[k + W] + (D[k + W + 1] - D[k + W]) * fx; const d = d0 + (d1 - d0) * fy + nl * 0.12;
             const iced = ICE && ICE[k + (fx < 0.5 ? 0 : 1) + (fy < 0.5 ? 0 : W)]; // ice, with a few long cracks where the slow noise crosses zero

@@ -122,7 +122,7 @@
 
   // ---------------------------------------------------------------- questions other parts of the app ask
   const cellAt = (world, x, y) => { x = Math.floor(x); y = Math.floor(y); return x < 0 || y < 0 || x >= world.W || y >= world.H ? -1 : y * world.W + x; };
-  W.bodyAt = (world, x, y) => { const i = cellAt(world, x, y); if (i < 0) return null; const fi = W.fineAt && W.fineAt(world, x, y); if (fi ? fi.f > 0 : !W.wet(world, i)) return null; const wt = W.of(world); return wt.bodies[wt.mask[i]] || null; };
+  W.bodyAt = (world, x, y) => { const i = cellAt(world, x, y); if (i < 0) return null; const fi = W.fineAt && W.fineAt(world, x, y); if (fi ? fi.f > 0 : !W.wet(world, i)) return null; const wt = W.of(world); return wt.bodies[W.exact ? W.exact(world, x, y, wt.mask[i], i) : wt.mask[i]] || null; };
   const shoreDist = (world, x, y, max) => { const cx = Math.floor(x), cy = Math.floor(y); let m = max; for (let Y = Math.max(0, cy - max); Y <= Math.min(world.H - 1, cy + max); Y++) for (let X = Math.max(0, cx - max); X <= Math.min(world.W - 1, cx + max); X++) if (!W.wet(world, Y * world.W + X)) { const dx = Math.max(0, Math.abs(x - X - 0.5) - 0.5), dy = Math.max(0, Math.abs(y - Y - 0.5) - 0.5); m = Math.min(m, Math.hypot(dx, dy)); } return m; };
   W.riverWidth = (ln) => MA.WORLD_LINES.river.width * (ln.width || 1);
   const riverShare = (ln, t) => { const tp = ln.taper == null ? 0.25 : U.clamp(+ln.taper, 0.05, 1); const s = (tp + (1 - tp) * t) * (W.growth ? W.growth(ln, t) : 1); return W.atLeast ? Math.max(s, W.atLeast(ln, t)) : s; };

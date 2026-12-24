@@ -15,10 +15,21 @@
 .crumb { flex: 0 1 auto; min-width: 44px; }
 .crumb.current, .crumb-back { flex-shrink: 0; }
 body:not([data-mode="world"]) #stage #crumbs { max-width: calc(100% - 24px); }
-#stage:has(#warbar.quiet) #crumbs { max-width: calc(100% - 24px); }
+body[data-mode="world"] #stage #crumbs { max-width: calc(100% - 24px); }
 
-/* the clock stays away until there is something for time to move */
-#warbar.quiet { display: none; }
+/* the clock: a red hourglass, last on the bottom bar, and the time controls it opens (placed by war-ui.js) */
+#stage:not(.clock-open) #warbar, body[data-mode="town"] #stage:not(.clock-open) #lifebar { display: none; }
+body[data-mode="world"] #stage #warbar, body[data-mode="town"] #stage #lifebar { left: var(--x, 12px); right: auto; top: var(--t, auto); bottom: var(--b, 62px); z-index: 3; width: max-content; }
+#warbar .clock-reset, #lifebar .clock-reset { width: 28px; padding: 0; } .clock-reset:disabled { opacity: .45; cursor: default; box-shadow: none !important; } body[data-mode="interior"] #lb-reset { display: none; }
+#worldbar #btn-clock { position: relative; order: 9; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: linear-gradient(#a8452f, #7a2a1a); color: #fff; border-color: #4a160c; }
+#worldbar #btn-clock.open { box-shadow: 0 0 0 2px rgba(212,160,23,.75); }
+#worldbar #btn-clock.run { background: linear-gradient(#d4583a, #9a3420); animation: clock-glow 1.6s ease-in-out infinite; } #btn-clock.run svg { animation: clock-turn 4s ease-in-out infinite; }
+#btn-clock::after { content: attr(data-now); position: absolute; right: -8px; bottom: calc(100% + 14px); padding: 6px 10px; border-radius: 6px; background: linear-gradient(#3a2a1c, #251a11); border: 1px solid #6b4a2a; color: #f0dfb2; font: 14px/1 var(--hand); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s; }
+#btn-clock:not(.open):hover::after, #btn-clock:not(.open):focus-visible::after { opacity: 1; } #worldbar.down #btn-clock::after { bottom: auto; top: calc(100% + 14px); }
+body:has(#stage.clock-open):not([data-mode="interior"]):not([data-mode="cave"]) #toasts { bottom: 150px; } /* messages stay clear of the time controls */
+@keyframes clock-glow { 50% { box-shadow: 0 0 0 4px rgba(232,199,102,.75), 0 0 14px rgba(232,140,60,.8); } }
+@keyframes clock-turn { 0%, 60% { transform: rotate(0); } 85%, 100% { transform: rotate(180deg); } }
+@media (prefers-reduced-motion: reduce) { #worldbar #btn-clock.run, #btn-clock.run svg { animation: none; } #worldbar #btn-clock.run { box-shadow: 0 0 0 3px rgba(232,199,102,.85); } }
 
 /* the bar at the bottom of the map: season, War, Events and what else acts on the world */
 #worldbar { position: absolute; bottom: 14px; z-index: 4; display: none; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 22px; background: linear-gradient(#3a2a1c, #251a11); border: 1px solid #6b4a2a; outline: 1px solid rgba(201,162,39,.35); box-shadow: 0 4px 14px rgba(0,0,0,.55); user-select: none; }

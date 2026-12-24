@@ -14,7 +14,7 @@
   // ---------------------------------------------------------------- the shoreline
   const SH = new WeakMap(); const R0 = MA.WorldRenderer.prototype;
   // rivers and their mouths are looked over once each time a shoreline is asked for, never for each point: plans and the 3D view test millions of points
-  let asking = false; const fresh = (world, s) => { s.frays = W.frayField ? W.frayField(world) : null; if (!asking && W.mouths) { asking = true; try { s.mouths = W.mouths(world); } finally { asking = false; } } return s; };
+  let asking = false; const fresh = (world, s) => { s.frays = W.frayField ? W.frayField(world) : null; s.cuts = W.cutsOf ? W.cutsOf(world) : null; if (!asking && W.mouths) { asking = true; try { s.mouths = W.mouths(world); } finally { asking = false; } } return s; };
   W.shoreOf = (world) => {
     const key = world.W + 'x' + world.H + ':' + world.seed; const had = SH.get(world); if (had && had.key === key) return fresh(world, had.s); const w = world.W, hh = world.H;
     const s = Object.create(R0); s.W = w; s.H = hh; s.world = world; const r = U.rng(world.seed ^ 0x5bd1e995); // the same jitter as WorldRenderer.setWorld
@@ -39,7 +39,7 @@
     s.lake = (x, y) => { const l = lake0(x, y); if (l > 0) return l; const o = mouth(x, y); return o && !o.z.sea && !s.wet0(x, y) ? Math.min(1, Math.max(1e-4, -o.f)) : l; };
     s.ground = (x, y) => { const o = fine(x, y); return o ? o.t : -1; };
     // the body of water at a wet point
-    s.body = (x, y) => { if (s.frays) [x, y] = at(x, y); const M = W.of(world).mask; let c = s.cell(x, y); if (fine(x, y)) c = U.clamp(Math.floor(y), 0, hh - 1) * w + U.clamp(Math.floor(x), 0, w - 1); if (M[c]) return M[c]; const cx = U.clamp(Math.floor(x), 0, w - 1), cy = U.clamp(Math.floor(y), 0, hh - 1); let best = 0, bd = 1e9; for (let j = Math.max(0, cy - 2); j <= Math.min(hh - 1, cy + 2); j++) for (let i = Math.max(0, cx - 2); i <= Math.min(w - 1, cx + 2); i++) { const id = M[j * w + i]; if (!id) continue; const d = Math.hypot(i + 0.5 - x, j + 0.5 - y); if (d < bd) { bd = d; best = id; } } return best; };
+    s.body = (x, y) => { if (s.frays) [x, y] = at(x, y); const M = W.of(world).mask; let c = s.cell(x, y); if (fine(x, y)) c = U.clamp(Math.floor(y), 0, hh - 1) * w + U.clamp(Math.floor(x), 0, w - 1); if (M[c]) return s.cuts ? W.exact(world, x, y, M[c], c, s.cuts) : M[c]; const cx = U.clamp(Math.floor(x), 0, w - 1), cy = U.clamp(Math.floor(y), 0, hh - 1); let best = 0, bd = 1e9; for (let j = Math.max(0, cy - 2); j <= Math.min(hh - 1, cy + 2); j++) for (let i = Math.max(0, cx - 2); i <= Math.min(w - 1, cx + 2); i++) { const id = M[j * w + i]; if (!id) continue; const d = Math.hypot(i + 0.5 - x, j + 0.5 - y); if (d < bd) { bd = d; best = id; } } return best; };
     s.body0 = s.body; s.body = (x, y) => { if (s.wet0(x, y)) return s.body0(x, y); const o = mouth(x, y); return (o && o.z.id) || s.body0(x, y); };
     SH.set(world, { key, s }); return fresh(world, s);
   };

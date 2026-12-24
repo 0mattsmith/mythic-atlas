@@ -4,6 +4,7 @@
 (function (MA) {
   const U = MA.util, D = MA.draw, W = MA.War, WX = MA.WorldExtras, UI = MA.ui, { h, $ } = MA.dom;
   const app = () => MA.app; const world = () => MA.app && MA.app.world; const ed = () => MA.app.worldEd;
+  const wrap = (o, k, f) => { const base = o[k]; o[k] = function (...a) { return f.call(this, base, ...a); }; };
   const n0 = (n) => Math.round(n).toLocaleString();
   const SPEEDS = [[6, 'Slow: 6 hours a second'], [24, 'Normal: a day a second'], [72, 'Fast: 3 days a second'], [168, 'Fastest: a week a second']];
   const pref = (k, d) => { const v = MA.Prefs ? MA.Prefs.get(k) : undefined; return v === undefined ? d : v; };
@@ -51,14 +52,49 @@
       h('button', { id: 'wb-play', type: 'button', onclick: S.toggle }),
       h('div', { id: 'wb-day', title: 'Time in this world' }),
       h('div', { class: 'wb-speeds' }, SPEEDS.map(([, t], i) => h('button', { type: 'button', class: 'wb-speed', title: t, 'aria-label': t, onclick: () => { S.speed = i; S.bar(); } }, '›'.repeat(i + 1)))),
-      h('button', { id: 'wb-skip', type: 'button', title: 'Skip ahead one day (Shift+click: a week)', 'aria-label': 'Skip ahead one day', html: icon.skip, onclick: (e) => S.skip(e.shiftKey ? 7 : 1) }));
+      h('button', { id: 'wb-skip', type: 'button', title: 'Skip ahead one day (Shift+click: a week)', 'aria-label': 'Skip ahead one day', html: icon.skip, onclick: (e) => S.skip(e.shiftKey ? 7 : 1) }),
+      h('button', { id: 'wb-reset', class: 'clock-reset', type: 'button', title: 'Set the clock back to Day 1', 'aria-label': 'Set the clock back to Day 1', html: MA.icon.svg('anticlockwise-rotation'), onclick: () => S.reset() }));
     UI.worldBar().append(h('button', { id: 'wb-open', class: 'wbtn', type: 'button', title: 'War log and realms', html: MA.icon.svg('crossed-swords') + '<span>War</span>', onclick: () => (S.panel ? S.close() : S.open(S.tab)) })); // at the bottom, with the season
+    // the clock is one button, last on the bar, that opens and closes the time controls
+    UI.worldBar().append(h('button', { id: 'btn-clock', class: 'wbtn', type: 'button', html: MA.icon.svg('sands-of-time'), onclick: () => { clockOpen = !clockOpen; localStorage.setItem('ma:clockOpen', clockOpen ? '1' : '0'); S.clockButton(); } }));
+    UI.worldBar().addEventListener('moved', placeClock); const seen = new ResizeObserver(placeClock); seen.observe(st); seen.observe(b);
     st.appendChild(b); st.appendChild(h('div', { id: 'warhint', class: 'hidden' })); S.bar();
   };
-  // maps without armies have no clock; it appears once there is an army or time has run
-  S.quiet = () => { const w = world(), s = w.war; return !S.running && !S.panel && !(s && s.hours) && !S.timely(w); };
+  let clockOpen = localStorage.getItem('ma:clockOpen') === '1';
+  const inTown = () => app().mode === 'town', running = () => S.running || !!(MA.Life && MA.Life.time && MA.Life.time.running);
+  // the controls open above the button, or below it when the bar has been moved near the top. A settlement has its own (life-town.js)
+  const placeClock = () => {
+    const el = $(inTown() ? '#lifebar' : '#warbar'), b = $('#btn-clock'), st = $('#stage'), bar = $('#worldbar'); if (!clockOpen || !el || !b || !el.offsetWidth || !b.offsetWidth) return;
+    const down = bar.classList.contains('down'), right = bar.offsetLeft + b.offsetLeft + b.offsetWidth + 10; el.style.setProperty('--x', Math.max(8, Math.min(right, st.clientWidth - 8) - el.offsetWidth) + 'px');
+    el.style.setProperty('--t', down ? bar.offsetTop + bar.offsetHeight + 8 + 'px' : 'auto'); el.style.setProperty('--b', down ? 'auto' : st.clientHeight - bar.offsetTop + 8 + 'px');
+  };
+  S.clockButton = () => {
+    const b = $('#btn-clock'), w = world(); if (!b || !w) return; const Y = MA.Life, h0 = w.war ? w.war.hours : 0, h1 = inTown() && Y && Y.now ? Y.now(w) : h0, on = running(), now = inTown() && Y && Y.clock ? `${W.dayName(h1, w)}, ${Y.clock(h1)}` : W.clock(h0, w);
+    if (b.dataset.now !== now) b.dataset.now = now; b.classList.toggle('run', on); b.classList.toggle('open', clockOpen); b.setAttribute('aria-expanded', String(clockOpen)); b.setAttribute('aria-label', `Time: ${now}${on ? ', running' : ''}`); $('#stage').classList.toggle('clock-open', clockOpen);
+    for (const r of document.querySelectorAll('.clock-reset')) r.disabled = h1 === W.from(w) || (!h0 && h1 === h0); placeClock();
+  };
+
+  // ---------------------------------------------------------------- back to Day 1
+  // A full copy of the world is kept when its time first starts, so the world can be put back as it was then. Setting the clock back
+  // keeps that copy; a new one is made then only if there is none.
+  const START = 'Before time started', starts = async (w) => (await MA.storage.listSnapshots(w.id)).filter((s) => s.reason === START);
+  wrap(W, 'advance', function (base, w, hours) {
+    if (w === world() && hours > 0 && W.state(w).hours === W.from(w)) { const first = !w.war.hours, keep = first ? null : MA.storage.serialize(w), old = starts(w); (first ? MA.storage.snapshot(w, START, true).then(async (ok) => { if (ok) for (const s of await old) await MA.storage.deleteSnapshot(s.key); }) : old.then((l) => l.length || MA.storage.snapshot(MA.storage.deserialize(keep), START, true))).catch((e) => console.warn(e)); }
+    return base.call(this, w, hours);
+  });
+  S.reset = async () => {
+    const w = world(), T = MA.Life && MA.Life.time; if (!w || app().transitioning) return; S.pause(); if (T) T.pause(); const copy = (await starts(w))[0];
+    const pick = await MA.dom.modal({ title: 'Go back to Day 1?',
+      body: '<p><b>Only the clock</b> goes back to Day 1, 00:00. Everything that has happened stays: battles, events, deaths, camps that have grown. Whatever is still going on carries on from there. You can undo this.</p>'
+        + (copy ? `<p><b>The whole world</b> goes back to how it was when time started (${U.esc(U.fmtTime(copy.t))}). This also takes away anything you have built or changed since then. The world as it is now is kept under Save, Snapshots, in case you want it back.</p>`
+          : '<p>The whole world can\'t be put back this time, because no copy was kept when its time started. After you set the clock back, the app keeps one when time starts again.</p>'),
+      buttons: [{ label: 'Cancel', value: null }, copy ? { label: 'The whole world', value: 'world', danger: true } : null, { label: 'Only the clock', value: 'clock', primary: true }].filter(Boolean) });
+    if (!pick || world() !== w) return;
+    if (pick === 'world') { if (app().mode !== 'world') await app().exitToWorld(); await MA.Safety.restore(copy, false); S.bar(); return; }
+    ed().checkpoint(); W.setBack(w); if (MA.Life) MA.Life.view = null; app().changed(); UI.refreshPanel(); S.bar(); if (T) T.bar(); S.refresh(true); app().requestRender(); app().requestOverlay(); MA.dom.toast('The clock is back at Day 1, 00:00.');
+  };
   S.bar = () => {
-    const p = $('#wb-play'); if (!p || !world()) return; const s = world().war; $('#warbar').classList.toggle('quiet', S.quiet()); const t = W.clock(s ? s.hours : 0); const d = $('#wb-day'); if (d.textContent !== t) d.textContent = t;
+    const p = $('#wb-play'); if (!p || !world()) return; const s = world().war; const t = W.clock(s ? s.hours : 0); S.clockButton(); const d = $('#wb-day'); if (d.textContent !== t) d.textContent = t;
     if (p._r !== S.running) { p._r = S.running; p.innerHTML = S.running ? icon.pause : icon.play; p.title = (S.running ? 'Pause time' : 'Run time: armies march and fight') + ' (P)'; p.setAttribute('aria-label', S.running ? 'Pause time' : 'Run time'); p.classList.toggle('on', S.running); }
     document.querySelectorAll('.wb-speed').forEach((b, i) => { b.classList.toggle('on', i === S.speed); b.setAttribute('aria-pressed', i === S.speed ? 'true' : 'false'); }); $('#wb-open').classList.toggle('on', !!S.panel);
   };
@@ -79,7 +115,7 @@
   const logBody = (body, w) => {
     const L = w.war ? w.war.log.filter(seen).slice(-150).reverse() : [];
     if (!L.length) { body.appendChild(h('p', { class: 'hint' }, 'Marches, battles, sieges and captured towns are written down here once time runs.')); if (!W.armies(w).length) body.appendChild(stageButton(w)); return; }
-    let day = null; for (const e of L) { const d = Math.floor(e.h / 24) + 1; if (d !== day) { day = d; body.appendChild(h('div', { class: 'wp-day' }, 'Day ' + d)); }
+    let day = null; for (const e of L) { const d = W.dayName(e.h, w); if (d !== day) { day = d; body.appendChild(h('div', { class: 'wp-day' }, d)); }
       body.appendChild(h('div', { class: 'wp-e' + (e.battle ? ' big' : '') }, h('button', { type: 'button', class: 'wp-go', title: e.x != null ? 'Show on the map' : '', onclick: () => { if (e.x != null) go(e.x, e.y); }, html: MA.icon.svg(e.icon) + '<span>' + U.esc(e.text) + '</span>' }),
         e.battle && !e.pinned ? h('button', { type: 'button', class: 'wp-pin', title: 'Mark this battlefield on the map', 'aria-label': 'Mark this battlefield on the map', html: MA.icon.svg('position-marker'), onclick: () => { ed().checkpoint(); e.pinned = 1; w.markers.push({ id: U.uid('mk'), type: 'battle', name: e.battle, x: e.x, y: e.y, notes: 'Day ' + d + '. ' + e.text, color: '#8b1a1a', hidden: false }); app().changed(); S.refresh(true); } }) : null)); }
     body.appendChild(UI.buttons([{ label: 'Copy the log', icon: 'files', action: () => { const t = L.slice().reverse().map((e) => W.clock(e.h) + ': ' + e.text).join('\n'); navigator.clipboard.writeText(t).then(() => MA.dom.toast('War log copied.'), () => MA.dom.toast('The browser did not allow copying.')); } }, { label: 'Clear', action: () => { ed().checkpoint(); w.war.log = []; app().changed(); S.refresh(true); } }]));
@@ -101,7 +137,7 @@
     body.appendChild(stageButton(w));
     const show = h('input', { type: 'checkbox', checked: !!st.showLand }); show.addEventListener('change', () => { edit(() => MA.Leaders.Land.showAll(w, show.checked)); app().requestRender(); });
     const when = h('select', { 'aria-label': 'When a battle starts' }, [['slow', 'Slow down to watch'], ['pause', 'Pause'], ['on', 'Carry on at full speed']].map(([k, t]) => h('option', { value: k, selected: pref('warBattles', 'slow') === k }, t))); when.addEventListener('change', () => setPref('warBattles', when.value));
-    const start = h('button', { type: 'button', class: 'btn', onclick: async () => { if (!(await MA.dom.confirm('Start again from day 1?', 'Clears the calendar, the war log, running battles and sieges. Armies, owners and garrisons stay as they are.', 'Start again'))) return; S.pause(); edit(() => { st.hours = 0; st.log = []; st.battles = []; st.sieges = []; for (const m of W.armies(w)) { if (m.status === 'battle' || m.status === 'besieging') m.status = 'camped'; delete m.safe; delete m.slip; } for (const s of w.settlements) delete s.sacked; W.forget(); }); S.bar(); } }, 'Back to day 1');
+    const start = h('button', { type: 'button', class: 'btn', onclick: async () => { if (!(await MA.dom.confirm('Clear the war log?', 'Clears the log and ends running battles and sieges. Armies, owners, garrisons and the clock stay as they are.', 'Clear'))) return; S.pause(); edit(() => { st.log = []; st.battles = []; st.sieges = []; for (const m of W.armies(w)) { if (m.status === 'battle' || m.status === 'besieging') m.status = 'camped'; delete m.safe; delete m.slip; } for (const s of w.settlements) delete s.sacked; W.forget(); }); S.bar(); } }, 'Clear the log and end battles');
     body.appendChild(h('div', { class: 'wp-stage' }, h('label', { class: 'fld chk' }, show, h('span', {}, 'Show every realm\'s land on the map')), h('label', { class: 'fld' }, h('span', {}, 'When a battle starts'), when), start));
   };
 
@@ -126,7 +162,6 @@
 
   // ---------------------------------------------------------------- hooks into the world editor
   const P = MA.WorldEditor.prototype;
-  const wrap = (o, k, f) => { const base = o[k]; o[k] = function (...a) { return f.call(this, base, ...a); }; };
   wrap(P, 'pointerDown', function (base, e, wx, wy, sx, sy) { if (S.ordering && e.button === 0) { this.downAt = [sx, sy]; this.moved = false; clickOrder(e, wx, wy, sx, sy); return; } return base.call(this, e, wx, wy, sx, sy); });
   wrap(P, 'pointerMove', function (base, e, wx, wy, sx, sy) { if (S.danger) { this.cursor = [wx, wy]; dangerKey(); } if (S.ordering) { this.cursor = [wx, wy]; this.app.hoverTip(null); this.app.canvas.style.cursor = 'crosshair'; aimAt(this, wx, wy, e.shiftKey); return; } return base.call(this, e, wx, wy, sx, sy); });
   wrap(P, 'dblClick', function (base, ...a) { if (S.ordering) return; return base.apply(this, a); });
@@ -138,7 +173,6 @@
   // undo covers the war as well
   wrap(P, 'snap', function (base) { const s = base.call(this); s.vec = s.vec.slice(0, -1) + ',"war":' + JSON.stringify(this.world.war || null) + '}'; return s; });
   wrap(P, 'restore', function (base, s) { const run = S.running; S.running = false; const v = JSON.parse(s.vec); if ('war' in v) { if (v.war) this.world.war = v.war; else delete this.world.war; } W.forget(); base.call(this, s); if (run) this.app.requestRender(); S.stopOrder(); S.bar(); S.refresh(true); });
-  wrap(P, 'render', function (base, ...a) { const b = $('#warbar'); if (b && b.classList.contains('quiet') !== S.quiet()) S.bar(); return base.apply(this, a); }); // the clock appears with the first army
   wrap(P, 'setWorld', function (base, w) { S.running = false; S.ordering = null; W.forget(); const r = base.call(this, w); setTimeout(() => { hint(); S.bar(); S.refresh(true); }, 0); return r; });
   wrap(P, 'resize', function (base, nW, nH) { const w = this.world; const dx = Math.floor((nW - w.W) / 2), dy = Math.floor((nH - w.H) / 2); S.pause(); const r = base.call(this, nW, nH); const mv = (o) => { if (o.x != null) { o.x += dx; o.y += dy; } }; if (w.war) { w.war.log.forEach(mv); w.war.battles.forEach(mv); } for (const m of W.armies(w)) (m.orders || []).forEach(mv); W.forget(); return r; });
 

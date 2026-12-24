@@ -68,7 +68,7 @@
     // the shoreline of the painted map: the land rises and the water lies exactly where the map shows it (js/water-places.js)
     const WA = MA.Water && MA.Water.shoreOf ? MA.Water : null, SHORE = WA && WA.shoreOf(world), wt = WA && WA.of(world); const wet = new Uint8Array(NX * NZ); // 1 sea, 2 lake or pond
     if (WA) WA.flows(world);
-    const bodyProps = new Map(); const propsOf = (id) => { if (!bodyProps.has(id)) { const b = wt.bodies[id]; bodyProps.set(id, b ? WA.props(b, world) : null); } return bodyProps.get(id); };
+    const CUT = WA && WA.cutsOf ? WA.cutsOf(world) : null; const bodyProps = new Map(); const propsOf = (id) => { if (!bodyProps.has(id)) { const b = wt.bodies[id]; bodyProps.set(id, b ? WA.props(b, world) : null); } return bodyProps.get(id); };
     // how far down the bed is: x runs from 0 at the shore to 1 where the water is deepest
     const bedAt = (p, x, most) => { const depth = U.clamp(p.depth * X.FT, 0.5, most); return depth * WA.profile(x, p.bank.style === 'wall' ? 0.06 : 0.12 + 0.88 * (1 - p.bank.slope)); };
     const G = { wet, world, CELL, SP, NX, NZ, sizeX, sizeZ, seed, nz, M };
@@ -131,7 +131,7 @@
           if (cl > 0.01) { const s = 10; const q = hh / s; const tq = Math.floor(q) * s + s * smooth(0.72, 1, q - Math.floor(q)); hh += (tq - hh) * cl * 0.85; hh += cl * 14 * smooth(0, 4, e); }
           if (hh < 0.15) hh = 0.15 + e * 0.02;
         } else { biome[k] = 255; hh = e * 0.45 - (e < -2 ? cb(cHill, fi, fj) * 3 * smooth(0, -20, e) : 0);
-          if (wt) { const p = propsOf(wt.mask[Math.min(H - 1, v | 0) * W + Math.min(W - 1, u | 0)]); if (p) { if (p.type !== 'sea') hh = -0.45 - bedAt(p, U.clamp(-e / 14, 0, 1), 40); else { if (p.depth !== 600) hh *= U.clamp(p.depth / 600, 0.05, 2.5); if (p.slope != null || p.bank.style === 'wall') hh -= bedAt(p, U.clamp(-e / 22, 0, 1), 12) * (p.bank.style === 'wall' ? 1 : p.bank.slope); } } } }
+          if (wt) { const wc = Math.min(H - 1, v | 0) * W + Math.min(W - 1, u | 0), p = propsOf(CUT ? WA.exact(world, u, v, wt.mask[wc], wc, CUT) : wt.mask[wc]); if (p) { if (p.type !== 'sea') hh = -0.45 - bedAt(p, U.clamp(-e / 14, 0, 1), 40); else { if (p.depth !== 600) hh *= U.clamp(p.depth / 600, 0.05, 2.5); if (p.slope != null || p.bank.style === 'wall') hh -= bedAt(p, U.clamp(-e / 22, 0, 1), 12) * (p.bank.style === 'wall' ? 1 : p.bank.slope); } } } }
         h[k] = hh;
       }
       if ((j & 127) === 0) { progress(0.04 + 0.4 * j / NZ, 'Raising mountains and valleys'); await tick(); }
