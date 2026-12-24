@@ -95,7 +95,7 @@
   }
 
   class InteriorEditor extends MA.SceneEditor {
-    constructor(app) { super(app); this.kind = 'interior'; this.view.maxZ = 120; this.objectPasses = [['furniture'], ['item', 'npc'], ['label']]; }
+    constructor(app) { super(app); this.kind = 'interior'; this.view.maxZ = 120; this.objectPasses = [['furniture'], ['item', 'npc'], ['label']]; this.ownFrame = true; }
     open(world, stl, town, b) { this.world = world; this.stl = stl; this.town = town; this.b = b; if (!b.interior) b.interior = MA.Interior.create(b); this.it = b.interior; this.it.cur = U.clamp(this.it.cur || 0, 0, this.it.floors.length - 1); this.sel = null; this.draft = null; this.history.clear(); }
     get floor() { return this.it.floors[this.it.cur]; }
     get scene() { const f = this.floor; return { W: this.it.W, H: this.it.H, objects: f.objects, lines: f.lines, polys: f.polys }; }
@@ -148,8 +148,15 @@
       else if (o.kind === 'item') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.55; ctx.translate(o.x, o.y); ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath(); ctx.fillStyle = '#fff3c4'; ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.12; ctx.strokeStyle = o.color || '#b8860b'; ctx.stroke(); MA.icon.draw(ctx, o.type, 0, 0, r * 1.2, '#5a3a0a'); ctx.restore(); if (z > 8) D.text(ctx, o.name, o.x, o.y + r + 0.9, { size: Math.max(0.8, 10 / z), font: 'IM Fell English', italic: true, color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); }
       else if (o.kind === 'label') D.text(ctx, o.text, o.x, o.y, { size: o.size, font: 'MedievalSharp', color: o.color || '#fff6e0', halo: 'rgba(20,14,8,0.75)', angle: o.rot || 0 });
     }
+    // the outer walls cover the furniture, but never the characters, objects or text: those are drawn after them,
+    // and free of the clip at the edge of the plan, so a name beside a wall can always be read
+    beforePass(ctx, pass, z) {
+      if (!pass.includes('npc')) return; const { W, H } = this.it;
+      ctx.strokeStyle = '#2e2620'; ctx.lineWidth = 1.2; ctx.strokeRect(0.6, 0.6, W - 1.2, H - 1.2); ctx.strokeStyle = '#5a4d40'; ctx.lineWidth = 0.4; ctx.strokeRect(1.4, 1.4, W - 2.8, H - 2.8);
+      ctx.strokeStyle = '#3a2817'; ctx.lineWidth = 2 / z; ctx.strokeRect(0, 0, W, H); ctx.restore(); ctx.save();
+    }
     drawOverlay(ctx, z) {
-      const { W, H } = this.it; ctx.save(); ctx.strokeStyle = '#2e2620'; ctx.lineWidth = 1.2; ctx.strokeRect(0.6, 0.6, W - 1.2, H - 1.2); ctx.strokeStyle = '#5a4d40'; ctx.lineWidth = 0.4; ctx.strokeRect(1.4, 1.4, W - 2.8, H - 2.8); ctx.restore();
+      const { W, H } = this.it; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
       if (this.app.night) { ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = '#3a3f66'; ctx.fillRect(0, 0, W, H); ctx.restore(); ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (const o of this.floor.objects) if (['fireplace', 'oven', 'forge', 'candelabra'].includes(o.type)) { const R = o.type === 'candelabra' ? 7 : 12; const g = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, R); g.addColorStop(0, 'rgba(255,170,70,0.55)'); g.addColorStop(1, 'rgba(255,120,40,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(o.x, o.y, R, 0, 7); ctx.fill(); } ctx.restore(); }
     }
     drawMinimap(ctx, mw, mh) { const { W, H } = this.it; const sc = Math.min(mw / W, mh / H); const ox = (mw - W * sc) / 2, oy = (mh - H * sc) / 2; ctx.save(); ctx.translate(ox, oy); ctx.scale(sc, sc); ctx.fillStyle = '#a8794a'; ctx.fillRect(0, 0, W, H); for (const o of this.floor.objects) { ctx.fillStyle = o.kind === 'npc' ? '#2f5f8a' : o.kind === 'item' ? '#e0b030' : (MA.FURNITURE[o.type] || {}).color || '#555'; ctx.fillRect(o.x - o.w / 2, o.y - o.h / 2, o.w, o.h); } ctx.restore(); return { sc, ox, oy }; }

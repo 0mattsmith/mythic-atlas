@@ -140,16 +140,17 @@
       const lineOrder = this.lineOrder || ((l) => 0); const ls = s.lines.slice().sort((a, b) => lineOrder(a) - lineOrder(b));
       for (const l of ls) if (this.layerOn(this.layerKeyForLine(l)) && this.layerShown('line', l)) this.withAlpha(ctx, 'line', l, () => this.drawLineFeature(ctx, l, z, opts));
       const passes = this.objectPasses || [['building', 'furniture'], ['decor'], ['npc', 'item', 'poi'], ['label']];
-      const cb = exporting ? null : v.cullBox(70 / z); for (const pass of passes) for (const o of s.objects) { if (!pass.includes(o.kind) || !this.layerOn(this.layerKeyForObj(o.kind))) continue; if (cb) { const r = o.kind === 'label' ? (o.size || 10) * String(o.text || '').length * 0.4 : Math.hypot(o.w || 0, o.h || 0) / 2; if (o.x + r < cb.x0 || o.x - r > cb.x1 || o.y + r < cb.y0 || o.y - r > cb.y1) continue; } if (o.hidden && (!this.app.dmMode || exporting && !this.app.dmMode)) continue; if (o.hidden && exporting && !opts.includeHidden) continue; if (!this.layerShown('obj', o)) continue; this.withAlpha(ctx, 'obj', o, () => this.drawObject(ctx, o, z, opts)); }
+      const cb = exporting ? null : v.cullBox(70 / z); for (const pass of passes) { this.beforePass(ctx, pass, z, opts); for (const o of s.objects) { if (!pass.includes(o.kind) || !this.layerOn(this.layerKeyForObj(o.kind))) continue; if (cb) { const r = o.kind === 'label' ? (o.size || 10) * String(o.text || '').length * 0.4 : Math.hypot(o.w || 0, o.h || 0) / 2; if (o.x + r < cb.x0 || o.x - r > cb.x1 || o.y + r < cb.y0 || o.y - r > cb.y1) continue; } if (o.hidden && (!this.app.dmMode || exporting && !this.app.dmMode)) continue; if (o.hidden && exporting && !opts.includeHidden) continue; if (!this.layerShown('obj', o)) continue; this.withAlpha(ctx, 'obj', o, () => this.drawObject(ctx, o, z, opts)); } }
       this.drawOverlay(ctx, z, opts);
       ctx.restore();
       if (this.settings.grid && this.layerOn('grid')) D.grid(ctx, v, this.settings.grid, 0, 0, s.W, s.H);
-      ctx.strokeStyle = '#3a2817'; ctx.lineWidth = 2 / z; ctx.strokeRect(0, 0, s.W, s.H);
+      if (!this.ownFrame) { ctx.strokeStyle = '#3a2817'; ctx.lineWidth = 2 / z; ctx.strokeRect(0, 0, s.W, s.H); }
     }
     // generous world box an object can paint into (roof overhang, badge, name label)
     objBox(o) { const z = this.view.cam.z; const r = Math.hypot(o.w || 0, o.h || 0) / 2 + 70 / z; return [o.x - r, o.y - r, o.x + r, o.y + r]; }
     renderOverlay(ctx) { this.view.apply(ctx); this.drawSelection(ctx, this.view.cam.z); this.drawLockHover(ctx); this.view.apply(ctx); }
     drawOverlay() {}
+    beforePass() {} // called before each group of objects is drawn
     drawSelection(ctx, z) {
       const o = this.getSel(); if (o) {
         ctx.save(); ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2 / z; ctx.setLineDash([6 / z, 4 / z]);

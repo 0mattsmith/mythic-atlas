@@ -505,7 +505,7 @@
     progress(0.78, 'Hiding caves and treasures'); await tick();
     G.landmarks = [];
     for (const s of world.settlements || []) if (MA.isCaveSettlement && MA.isCaveSettlement(s)) { const x = s.x * CELL, z = s.y * CELL; G.landmarks.push({ marker: s, type: 'dungeon', name: s.name || MA.SETTLEMENTS[s.type].name, notes: s.notes || '', x, z, y: hAt(x, z), hidden: !!s.hidden }); }
-    for (const mk of world.markers || []) { if (mk.type === 'volcano') continue; const x = mk.x * CELL, z = mk.y * CELL; G.landmarks.push({ marker: mk, type: mk.type, name: mk.name || (MA.MARKERS[mk.type] || {}).name || 'Landmark', notes: mk.notes || '', x, z, y: hAt(x, z), hidden: !!mk.hidden }); }
+    for (const mk of world.markers || []) { if (mk.type === 'volcano' || mk.type === 'being') continue; const x = mk.x * CELL, z = mk.y * CELL; G.landmarks.push({ marker: mk, type: mk.type, name: mk.name || (MA.MARKERS[mk.type] || {}).name || 'Landmark', notes: mk.notes || '', x, z, y: hAt(x, z), hidden: !!mk.hidden }); }
     G.caves = [];
     for (const lm of G.landmarks) if (lm.type === 'dungeon') { const c = X.placeCave(G, lm.x, lm.z, 60); if (c) { c.name = lm.name; c.notes = lm.notes; c.marker = lm.marker; lm.cave = c; G.caves.push(c); } }
     { // a few natural caves in the hills and mountains

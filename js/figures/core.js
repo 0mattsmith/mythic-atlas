@@ -47,7 +47,7 @@
       for (const m in mu) for (const w in we) { const x = mu[m] * we[w]; if (x) F.addMorph(P, `${g}-${a}-${m}muscle-${w}weight`, x * wg * wa); }
     }
     for (const k in s.face) F.addSigned(P, k, s.face[k]); for (const k in s.mood || {}) F.addMorph(P, 'x:' + k, s.mood[k]);
-    if (s.sculpt) s.sculpt(P, F);
+    if (s.sculpt) s.sculpt(P, F); if (s.beast) F.beastShape(P, s.beast);
     F.plainEars = P; if (s.ears) { F.plainEars = new Float32Array(P); F.addSigned(P, 'ear-shape-pointed', s.ears.point || 1); F.earLong(P, s.ears.long || 0, s.ears.back); } // hair is fitted to the head without its long ears
     return P;
   };

@@ -51,11 +51,11 @@
       h('button', { id: 'wb-play', type: 'button', onclick: S.toggle }),
       h('div', { id: 'wb-day', title: 'Time in this world' }),
       h('div', { class: 'wb-speeds' }, SPEEDS.map(([, t], i) => h('button', { type: 'button', class: 'wb-speed', title: t, 'aria-label': t, onclick: () => { S.speed = i; S.bar(); } }, '›'.repeat(i + 1)))),
-      h('button', { id: 'wb-skip', type: 'button', title: 'Skip ahead one day (Shift+click: a week)', 'aria-label': 'Skip ahead one day', html: icon.skip, onclick: (e) => S.skip(e.shiftKey ? 7 : 1) }),
-      h('button', { id: 'wb-open', type: 'button', title: 'War log and realms', html: MA.icon.svg('crossed-swords') + '<span>War</span>', onclick: () => (S.panel ? S.close() : S.open(S.tab)) }));
+      h('button', { id: 'wb-skip', type: 'button', title: 'Skip ahead one day (Shift+click: a week)', 'aria-label': 'Skip ahead one day', html: icon.skip, onclick: (e) => S.skip(e.shiftKey ? 7 : 1) }));
+    UI.worldBar().append(h('button', { id: 'wb-open', class: 'wbtn', type: 'button', title: 'War log and realms', html: MA.icon.svg('crossed-swords') + '<span>War</span>', onclick: () => (S.panel ? S.close() : S.open(S.tab)) })); // at the bottom, with the season
     st.appendChild(b); st.appendChild(h('div', { id: 'warhint', class: 'hidden' })); S.bar();
   };
-  // maps without armies show only the War button; the clock joins it once there is an army or time has run
+  // maps without armies have no clock; it appears once there is an army or time has run
   S.quiet = () => { const w = world(), s = w.war; return !S.running && !S.panel && !(s && s.hours) && !S.timely(w); };
   S.bar = () => {
     const p = $('#wb-play'); if (!p || !world()) return; const s = world().war; $('#warbar').classList.toggle('quiet', S.quiet()); const t = W.clock(s ? s.hours : 0); const d = $('#wb-day'); if (d.textContent !== t) d.textContent = t;

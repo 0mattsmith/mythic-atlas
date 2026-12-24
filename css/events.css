@@ -1,7 +1,5 @@
 /* Events: the panel beside the time bar, the editor for consequences and follow-ups, and the settlement section */
-#stage #warbar.quiet > #wb-events { display: inline-flex; }
-#warbar #wb-events { gap: 6px; position: relative; } #warbar #wb-events.on { background: linear-gradient(#e8c766, #c9a227); color: #2b1e14; }
-#wb-events i { font: 700 11px/16px var(--serif); font-style: normal; min-width: 16px; height: 16px; border-radius: 8px; background: #a8291f; color: #fff; text-align: center; padding: 0 3px; } #wb-events i:empty { display: none; }
+#worldbar #wb-events i { display: block; font: 700 11px/16px var(--serif); font-style: normal; min-width: 16px; height: 16px; border-radius: 8px; background: #a8291f; color: #fff; text-align: center; padding: 0 3px; } #worldbar #wb-events i:empty { display: none; }
 #evpanel { position: absolute; top: 62px; right: 12px; bottom: 176px; width: 336px; max-width: calc(100% - 24px); z-index: 5; display: flex; flex-direction: column; background: linear-gradient(#f4e8c9, #e7d6ac); border: 2px solid #5a3b22; border-radius: 6px; box-shadow: 0 10px 28px rgba(0,0,0,.5); overflow: hidden; color: var(--ink); }
 body:not([data-mode="world"]) #evpanel { display: none; }
 #evpanel select, #evpanel input, .ev-form select, .ev-form input[type=text], .ev-form input[type=number] { font: 14px var(--serif); padding: 4px 5px; background: #fbf1d6; border: 1px solid #b89a5e; border-radius: 3px; color: var(--ink); max-width: 100%; }

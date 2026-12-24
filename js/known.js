@@ -23,6 +23,7 @@
     for (const l of w.leaders || []) { put(l.name, l.known, l.name && l.name.length > 3); put(MA.Leaders.fullName(l), l.known); }
     for (const id in w.towns) { const t = w.towns[id]; for (const f of [t.folk, t.away && t.away.folk]) if (f) for (const p of Object.values(f.who)) put(p.name, p.known); for (const b of t.objects || []) if (b.kind === 'building') { if (b.owner && !names.has(b.owner)) put(b.owner); for (const f of (b.interior && b.interior.floors) || []) room(f.objects); } }
     for (const id in w.caves || {}) room(w.caves[id].objects);
+    room(w.markers.map((m) => (m.from ? null : m.who)).filter(Boolean)); for (const id in w.towns) room((w.towns[id].objects || []).filter((o) => o.spawned && !o.from)); // spawn.js
     const roads = (x, n) => { if (!x || typeof x !== 'object' || n > 6) return; if (Array.isArray(x.people)) for (const p of x.people) if (p && p.name) put(p.name, p.known); for (const k in x) if (typeof x[k] === 'object') roads(x[k], n + 1); }; roads(w.events, 0); for (const s of w.settlements) roads(s.newcomers, 0);
   };
   const ready = () => { if (!names || performance.now() - builtAt > 4000) build(); };

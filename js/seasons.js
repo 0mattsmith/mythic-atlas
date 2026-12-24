@@ -136,18 +136,33 @@ Object.assign(window.GAME_ICONS = window.GAME_ICONS || {}, {"maple-leaf":["M175.
   const redraw = () => { const a = app(), R = a.worldEd && a.worldEd.renderer; if (R) { R.applyTheme(); R.renderAll(); } a.changed(); a.updateTopbar(); UI.refreshPanel(); a.requestRender(); };
   // the message sits just above the season buttons, never over them, and a new one takes the place of the last
   let sayTimer = 0;
-  const say = (text) => { const bar = $('#seasonbar'), el = $('#seasonnote'); if (!bar || !el || !bar.offsetWidth) { MA.dom.toast(text); return; } el.textContent = text; el.style.left = bar.offsetLeft + 'px'; el.style.maxWidth = Math.max(220, bar.parentElement.clientWidth - bar.offsetLeft - 16) + 'px'; el.style.bottom = (bar.parentElement.clientHeight - bar.offsetTop + 8) + 'px'; el.classList.add('show'); clearTimeout(sayTimer); sayTimer = setTimeout(() => el.classList.remove('show'), 4500); };
+  const say = (text) => { const bar = $('#worldbar'), el = $('#seasonnote'); if (!bar || !el || !bar.offsetWidth) { MA.dom.toast(text); return; } el.textContent = text; const st = bar.parentElement, down = bar.classList.contains('down'); el.style.left = '0px'; el.style.maxWidth = Math.min(640, st.clientWidth - 24) + 'px'; el.style.left = Math.max(12, Math.min(bar.offsetLeft, st.clientWidth - el.offsetWidth - 12)) + 'px'; el.style.top = down ? bar.offsetTop + bar.offsetHeight + 8 + 'px' : ''; el.style.bottom = down ? '' : (st.clientHeight - bar.offsetTop + 8) + 'px'; el.classList.add('show'); clearTimeout(sayTimer); sayTimer = setTimeout(() => el.classList.remove('show'), 4500); };
   S.set = (season) => { const w = app().world; if (!w || !S.LIST[season] || S.of(w) === season) return; if (season === 'summer') delete w.settings.season; else w.settings.season = season; redraw(); say(S.note(w) || 'It is summer: the map as you painted it.'); };
   S.commands = (c) => Object.entries(S.LIST).map(([k, s]) => c('Season: ' + s.name.toLowerCase(), s.icon, () => S.set(k), '', 'weather snow year ' + k));
   const start = () => {
-    const a = app(), stage = $('#stage'), zoom = $('#zoombar'); if (!a || !stage || !zoom) return;
-    // four buttons on the map itself, beside the zoom bar; css/seasons.css shows them for worlds and towns only
-    const buttons = Object.entries(S.LIST).map(([k, s]) => h('button', { type: 'button', 'data-season': k, title: s.name + ': ' + s.about.charAt(0).toLowerCase() + s.about.slice(1), 'aria-label': s.name, onclick: () => S.set(k) }, h('i', { html: MA.icon.svg(s.icon) }), h('span', {}, s.name)));
-    const bar = h('div', { id: 'seasonbar', role: 'group', 'aria-label': 'Season' }, ...buttons); zoom.after(bar, h('div', { id: 'seasonnote', role: 'status' }));
-    // beside the zoom bar and clear of the small map while there is room, otherwise just above the zoom bar
-    const place = () => { const room = stage.clientWidth, left = zoom.offsetLeft + zoom.offsetWidth + 10, free = room - left - 244; bar.classList.remove('short', 'above'); if (bar.offsetWidth > free) bar.classList.add('short'); if (bar.offsetWidth > free) { bar.classList.remove('short'); bar.classList.add('above'); if (bar.offsetWidth > room - zoom.offsetLeft - 244) bar.classList.add('short'); } bar.style.left = (bar.classList.contains('above') ? zoom.offsetLeft : left) + 'px'; };
-    const seen = new ResizeObserver(place); seen.observe(stage); seen.observe(zoom);
-    wrap(a, 'updateTopbar', function (base) { const r = base(), s = this.world ? S.of(this.world) : ''; for (const b of buttons) { b.classList.toggle('on', b.dataset.season === s); b.setAttribute('aria-pressed', String(b.dataset.season === s)); } place(); return r; });
+    const a = app(); if (!a || !UI.worldBar()) return;
+    // one button on the bar at the bottom of the map, named after the season; the other three open above it
+    const bar = UI.worldBar(), name = h('span'), ico = h('i'), list = Object.entries(S.LIST);
+    const button = h('button', { id: 'btn-season', type: 'button', class: 'wbtn', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, ico, name);
+    const items = list.map(([k, s]) => h('button', { type: 'button', class: 'wbtn', role: 'menuitem', 'data-season': k, title: s.about, onclick: () => { close(true); S.set(k); } }, h('i', { html: MA.icon.svg(s.icon) }), h('span', {}, s.name)));
+    const menu = h('div', { class: 'season-menu', role: 'menu', 'aria-label': 'Change the season' }, h('div', { class: 'season-list' }, ...items)), pick = h('div', { id: 'seasonpick' }, button, menu);
+    let shutT = 0, hovered = false; const isOpen = () => pick.classList.contains('open');
+    const open = () => { clearTimeout(shutT); pick.classList.add('open'); button.setAttribute('aria-expanded', 'true'); };
+    const close = (focus) => { clearTimeout(shutT); hovered = false; if (!isOpen()) return; pick.classList.remove('open'); button.setAttribute('aria-expanded', 'false'); if (focus && pick.contains(document.activeElement)) button.focus(); };
+    pick.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { hovered = !isOpen() || hovered; open(); } });
+    pick.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { clearTimeout(shutT); shutT = setTimeout(close, 220); } }); // a moment, so the pointer can cut a corner
+    button.addEventListener('click', () => { if (isOpen() && !hovered) close(); else open(); }); // a mouse has already opened it by getting here
+    pick.addEventListener('focusout', (e) => { if (e.relatedTarget && !pick.contains(e.relatedTarget)) close(); });
+    document.addEventListener('pointerdown', (e) => { if (!pick.contains(e.target)) close(); }, true);
+    document.addEventListener('keydown', (e) => {
+      if (!isOpen() && !(document.activeElement === button && e.key === 'ArrowUp')) return; if (e.key === 'Escape') close(true);
+      else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && pick.contains(document.activeElement)) { open(); const all = items.filter((b) => !b.hidden), n = all.length, i = all.indexOf(document.activeElement); all[e.key === 'ArrowUp' ? (i < 0 ? n - 1 : (i - 1 + n) % n) : (i + 1) % n].focus(); } else return;
+      e.preventDefault(); e.stopPropagation();
+    }, true);
+    bar.querySelector('.wb-grip').after(pick); bar.after(h('div', { id: 'seasonnote', role: 'status' }));
+    wrap(a, 'updateTopbar', function (base) {
+      const r = base(), k = this.world ? S.of(this.world) : 'summer', s = S.LIST[k]; if (button.dataset.season !== k) { button.dataset.season = k; ico.innerHTML = MA.icon.svg(s.icon); name.textContent = s.name; button.title = s.name + ': ' + s.about.charAt(0).toLowerCase() + s.about.slice(1); button.setAttribute('aria-label', 'Season: ' + s.name); for (const b of items) b.hidden = b.dataset.season === k; } return r;
+    });
     // new desert or a new lake can change the snow and ice beyond the part of the map that was repainted
     const check = U.debounce(() => { const w = a.world, R = a.worldEd && a.worldEd.renderer; if (!w || !R || R.world !== w || S.of(w) !== 'winter') return; S.ice(w); const c = climate(w), key = Array.from(c.warm.a, (v) => Math.round(v * 12)).join('') + [...(c.iced || [])].join(); if (R._climate != null && R._climate !== key) { R.renderAll(); a.requestRender(); } R._climate = key; }, 700);
     wrap(a, 'changed', function (base, ...q) { const r = base(...q); if (this.world && S.of(this.world) === 'winter') check(); return r; }); a.updateTopbar();

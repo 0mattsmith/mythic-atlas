@@ -153,14 +153,19 @@
         wrap.appendChild(line('nr-icon', name, keysOf(icon), g.items[icon])); wrap.appendChild(kids);
       }
     }
-    wrap.repaint = () => paint.forEach((f) => f()); wrap.repaint(); return wrap;
+    const every = N.groups.flatMap((g) => Object.keys(g.items).flatMap(keysOf)); wrap.children[0].after(line('nr-all', h('b', {}, 'Everyone'), every, 'Everyone'));
+    wrap.repaint = () => paint.forEach((f) => f()); wrap.repaint();
+    wrap.all = (on) => { for (const c of cols) for (const k of every) if (!(c.off && c.off(k))) c.set(k, on); wrap.repaint(); };
+    return wrap;
   };
+
+  const allButtons = R.allButtons = (t) => UI.buttons([{ label: 'Select all', action: () => t.all(true) }, { label: 'Deselect all', action: () => t.all(false) }]);
 
   // ---------------------------------------------------------------- the NPC manager
   R.manager = async () => {
     const w = world(); if (!w) return; const draft = JSON.parse(JSON.stringify(changes()));
     const t = table(R.PLACES.map((p) => ({ name: p.name, get: (k) => allowedKey(p.key, k, null, draft), set: (k, on) => { const own = draft[p.key] = draft[p.key] || {}; if (usual(p.key, k) === on) delete own[k]; else own[k] = on; }, off: (k) => (LR.hasKey(k) ? '' : 'Not part of this world (see Lore)') })));
-    const body = h('div', {}, h('p', {}, 'Tick who may turn up in each kind of place, in every world. Click a character to choose between their roles.'), t,
+    const body = h('div', {}, h('p', {}, 'Tick who may turn up in each kind of place, in every world. Click a character to choose between their roles.'), allButtons(t), t,
       h('p', { class: 'hint' }, 'The people who run a place always stay, and you can still add anyone by hand. Sailors only turn up by the coast, and pirates only in a pirate cove. To keep someone out of just one building, select the building and use "Who turns up here".'),
       UI.buttons([{ label: 'Back to the usual rules', action: () => { for (const k in draft) delete draft[k]; t.repaint(); } }]));
     const ok = await MA.dom.modal({ title: 'NPC manager', body, wide: true, buttons: [{ label: 'Cancel', value: false }, { label: 'Save', primary: true, value: true }] }); if (!ok) return;
@@ -172,7 +177,7 @@
   R.buildingDialog = async (ed, b) => {
     const place = R.placeOf(b.type), block = new Set(b.npcBlock || []), name = b.name || MA.BUILDINGS[b.type].name, rules = changes(); const why = place && 'Kept out of all ' + placeName(place).toLowerCase() + ' in the NPC manager';
     const t = table([{ name: 'May turn up', get: (k) => !block.has(k), set: (k, on) => { if (on) block.delete(k); else block.add(k); }, off: (k) => (!LR.hasKey(k) ? 'Not part of this world (see Lore)' : keptOut(k, b) ? 'Kept out of this settlement' : allowedKey(place, k, null, rules) ? '' : why) }]);
-    const body = h('div', {}, h('p', {}, 'Untick anyone who should never turn up here.'), t, place ? h('p', { class: 'hint' }, 'Greyed out: ' + why.charAt(0).toLowerCase() + why.slice(1) + '.') : null);
+    const body = h('div', {}, h('p', {}, 'Untick anyone who should never turn up here.'), allButtons(t), t, place ? h('p', { class: 'hint' }, 'Greyed out: ' + why.charAt(0).toLowerCase() + why.slice(1) + '.') : null);
     const ok = await MA.dom.modal({ title: 'Who turns up at ' + name, body, wide: true, buttons: [{ label: 'Cancel', value: false }, { label: 'Save', primary: true, value: true }] }); if (!ok) return;
     ed.checkpoint(); if (block.size) b.npcBlock = [...block]; else delete b.npcBlock; MA.app.changed(); UI.refreshPanel(); await review(b, 'Saved for ' + name + '.');
   };
@@ -181,7 +186,7 @@
   const review = R.review = async (only, done) => {
     const w = world(), ls = R.misfits(w, only); if (!ls.length) { MA.dom.toast(done); return; }
     const row = (x, i) => h('label', { class: 'nr-who' }, h('input', { type: 'checkbox', 'data-i': i, checked: !x.mine }), h('span', { html: MA.Faces ? MA.Faces.pic(x.o) : MA.icon.svg(N.byIcon[x.o.type] ? x.o.type : 'meeple') }), h('span', {}, h('b', {}, x.o.name || 'Someone'), h('small', {}, [x.o.role, (x.b.name || MA.BUILDINGS[x.b.type].name) + ', ' + x.s.name, x.mine ? 'added or changed by you' : ''].filter(Boolean).join(' · '))));
-    const body = h('div', {}, h('p', {}, `${done} ${ls.length === 1 ? 'One character is' : ls.length + ' characters are'} already somewhere they no longer fit. Tick who should leave.`), h('div', { class: 'nr-list' }, ls.map(row)));
+    const body = h('div', {}, h('p', {}, `${done} ${ls.length === 1 ? 'One character is' : ls.length + ' characters are'} already somewhere they no longer fit. Tick who should leave.`), ls.length > 3 ? UI.buttons([true, false].map((on) => ({ label: on ? 'Select all' : 'Deselect all', action: () => body.querySelectorAll('.nr-list input').forEach((q) => { q.checked = on; }) }))) : null, h('div', { class: 'nr-list' }, ls.map(row)));
     const gone = await MA.dom.modal({ title: 'Already in this world', body, buttons: [{ label: 'Leave everyone', value: null }, { label: 'Remove ticked', primary: true, value: (box) => [...box.querySelectorAll('input:checked')].map((q) => ls[+q.dataset.i]) }] });
     if (!gone || !gone.length) return; const ed = MA.app.ed; ed.checkpoint(); gone.forEach(remove); if (ed.sel && !ed.getSel()) ed.sel = null; MA.app.changed(); UI.refreshPanel(); MA.dom.toast(gone.length === 1 ? 'One character left.' : gone.length + ' characters left.');
   };

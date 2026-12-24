@@ -17,7 +17,7 @@
     const A = get(base), ma = mean(A), B = over && get(over), mb = B && mean(B), k = B ? clamp((old - 0.3) / 0.6, 0, 1) : 0;
     const c = canvas(w, h), x = c.getContext('2d'), out = x.createImageData(w, h), o = out.data; const human = r > gg && gg > b && r - b > 20; const con = (s.detail || 1) * (human ? (dark ? 1.05 : L0 < 0.6 ? 1.15 : 1.35) : 1.4);
     for (let i = 0; i < A.length; i += 4) {
-      const q = [0, 0, 0]; for (let j = 0; j < 3; j++) { let v = A[i + j] / ma[j]; if (k) v = v * (1 - k) + (B[i + j] / mb[j]) * k; q[j] = v; }
+      const q = [0, 0, 0]; for (let j = 0; j < 3; j++) { let v = A[i + j] / ma[j]; if (k) v = v * (1 - k) + (B[i + j] / mb[j]) * k; q[j] = s.plain ? 1 + (v - 1) * (1 - s.plain) : v; }
       const l = lum(q[0], q[1], q[2]); for (let j = 0; j < 3; j++) { let v = human ? q[j] : l + (q[j] - l) * 0.55; v = Math.pow(Math.max(v, 0.02), con); o[i + j] = clamp([r, gg, b][j] * v, 0, 255); } o[i + 3] = 255;
     }
     x.putImageData(out, 0, 0); if (s.paint) s.paint(x, w, h, part); return c;
@@ -35,10 +35,10 @@
   // a bump map from the map's own light and dark, plus fine pores
   F.bumpFrom = function (c, scale) { const w = c.width, h = c.height; const x = c.getContext('2d').getImageData(0, 0, w, h).data; const o = canvas(w, h), oc = o.getContext('2d'), d = oc.createImageData(w, h); let s = 7; for (let i = 0; i < x.length; i += 4) { s = (s * 16807) % 2147483647; const v = lum(x[i], x[i + 1], x[i + 2]) * scale + (s / 2147483647 - 0.5) * 9; d.data[i] = d.data[i + 1] = d.data[i + 2] = clamp(v, 0, 255); d.data[i + 3] = 255; } oc.putImageData(d, 0, 0); return o; };
 
-  F.eyeCanvas = function (color, slit, sclera) {
+  F.eyeCanvas = function (color, slit, sclera, wide = 1) {
     const im = F.D.img.eye, w = im.width; const c = canvas(w, w), x = c.getContext('2d'); x.drawImage(im, 0, 0); const d = x.getImageData(0, 0, w, w), a = d.data; const [r, g, b] = hex(color); const S = sclera ? hex(sclera) : null;
     const eyes = [[0.7285, 0.214], [0.293, 0.7]].map(([u, v]) => [u * w, v * w]); const R = 0.1185 * w;
-    for (let y = 0; y < w; y++) for (let q = 0; q < w; q++) { const i = (y * w + q) * 4; let t = 9, dx = 0, dy = 0; for (const [ex, ey] of eyes) { const e = Math.hypot(q - ex, y - ey) / R; if (e < t) { t = e; dx = (q - ex) / R; dy = (y - ey) / R; } }
+    for (let y = 0; y < w; y++) for (let q = 0; q < w; q++) { const i = (y * w + q) * 4; let t = 9, dx = 0, dy = 0; for (const [ex, ey] of eyes) { const e = Math.hypot(q - ex, y - ey) / R / wide; if (e < t) { t = e; dx = (q - ex) / R / wide; dy = (y - ey) / R / wide; } }
       const f = clamp((1.04 - t) / 0.08, 0, 1); const l = lum(a[i], a[i + 1], a[i + 2]) / 255;
       if (S) for (let j = 0; j < 3; j++) a[i + j] = a[i + j] * (1 - 0.85) + S[j] * 0.85;
       if (f > 0) { const pupil = slit ? clamp((Math.abs(slit === 'x' ? dy : dx) * 3.4 + Math.abs(slit === 'x' ? dx : dy) * 0.62 - 0.5) * 9, 0, 1) : clamp((t - 0.36) / 0.07, 0, 1); const ring = 1 - 0.72 * clamp((t - 0.74) / 0.26, 0, 1); const n = 0.62 + l * 2.6 + 0.55 * clamp((dy + 0.1), 0, 1); const p = [r, g, b]; for (let j = 0; j < 3; j++) a[i + j] = clamp(a[i + j] * (1 - f) + f * p[j] * n * ring * pupil, 0, 255); } }

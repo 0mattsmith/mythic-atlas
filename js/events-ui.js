@@ -125,7 +125,7 @@
     P.append(h('div', { class: 'wp-head' }, tab('now', 'Now'), tab('start', 'Start one'), tab('kinds', 'Kinds'), h('button', { type: 'button', class: 'wp-x', title: 'Close', 'aria-label': 'Close', onclick: E.close }, '✕')), body); ({ now: nowBody, start: startBody, kinds: kindsBody })[E.tab](body, w); body.scrollTop = top;
   };
   const badge = () => { const b = $('#wb-events'); if (!b || !world()) return; const n = app().dmMode ? (EV.read(world()).asks || []).length : 0, on = !!E.panel, k = n + '|' + on; if (b._k === k) return; b._k = k; b.classList.toggle('on', on); b.querySelector('i').textContent = n || ''; b.title = n ? EV.count(n, 'event waits', 'events wait') + ' for your word' : 'Storms, plagues, festivals and other events'; };
-  wrap(S, 'build', function (base) { base.call(this); const o = $('#wb-open'); if (o && !$('#wb-events')) o.after(h('button', { id: 'wb-events', type: 'button', html: icon('lightning-storm') + '<span>Events</span><i></i>', onclick: () => (E.panel ? E.close() : E.open(E.tab)) })); });
+  wrap(S, 'build', function (base) { base.call(this); const o = $('#wb-open'); if (o && !$('#wb-events')) o.after(h('button', { id: 'wb-events', class: 'wbtn', type: 'button', html: icon('lightning-storm') + '<span>Events</span><i></i>', onclick: () => (E.panel ? E.close() : E.open(E.tab)) })); });
   wrap(S, 'open', function (base, ...a) { if (E.panel) E.close(); return base.apply(this, a); }); wrap(S, 'refresh', function (base, ...a) { const r = base.apply(this, a); E.refresh(a[0]); return r; }); wrap(S, 'bar', function (base) { const r = base.call(this); badge(); return r; });
   if ($('#warbar') && !$('#wb-events')) S.build();
 
@@ -187,7 +187,7 @@
   EV.listeners.push((type, s) => {
     const a = app(); if (!a) return; if (/wreck|found|healed|grow|map|end/.test(type)) { S.redraw = true; if (!S.running) a.requestRender(); }
     if (type === 'plan' && a.mode === 'town' && a.townEd && s && a.townEd.stl && a.townEd.stl.id === s.id) { const e = a.townEd; if (e.sel && !e.getSel()) e.sel = null; a.requestRender(); }
-    if (type === 'ask') MA.dom.toast('An event waits for your word. See Events, next to the time bar.', 'info', 5000); else if (type === 'wreck' && seen(s)) MA.dom.toast(`${s.name} is lost. Its families flee.`, 'info', 5000); else if (type === 'start' && s && !s.small && EV.read(world()).auto && s.gen === 0) { const p = EV.read(world()).past; if (p.length) MA.dom.toast(p[p.length - 1].text, 'info', 4000); } else if (type === 'found' && seen(s)) MA.dom.toast(`${s.name}: a new campfire in the wild.`, 'info', 4500);
+    if (type === 'ask') MA.dom.toast('An event waits for your word. See Events, at the bottom of the map.', 'info', 5000); else if (type === 'wreck' && seen(s)) MA.dom.toast(`${s.name} is lost. Its families flee.`, 'info', 5000); else if (type === 'start' && s && !s.small && EV.read(world()).auto && s.gen === 0) { const p = EV.read(world()).past; if (p.length) MA.dom.toast(p[p.length - 1].text, 'info', 4000); } else if (type === 'found' && seen(s)) MA.dom.toast(`${s.name}: a new campfire in the wild.`, 'info', 4500);
   });
   const boot = () => {
     const a = app(); if (!a) return; wrap(a, 'setWorld', function (base, ...x) { st.at = ''; st.x = st.y = null; st.own = null; const r = base.apply(this, x); E.refresh(true); return r; });

@@ -66,7 +66,7 @@
       const k = (j * S + i) * 4; d.data[k] = clamp(h) * 255; d.data[k + 1] = m * 255; d.data[k + 3] = 255; }
     x.putImageData(d, 0, 0); const t = F.util.tex(c, { linear: true, repeat: true }); return (pats[kind] = t);
   };
-  const KIND = { linen: { scale: 1.5, bump: 0.025, rough: 0.92, sheen: 0.4 }, wool: { scale: 1.1, bump: 0.045, rough: 0.97, sheen: 0.7 }, velvet: { pat: 'wool', scale: 0.9, bump: 0.02, rough: 0.8, sheen: 1 }, silk: { pat: 'damask', scale: 0.7, bump: 0.02, rough: 0.5, sheen: 0.5 }, leather: { scale: 0.55, bump: 0.03, rough: 0.6, sheen: 0 }, steel: { pat: 'metal', scale: 0.16, bump: 0.05, rough: 0.34, metal: 1, lo: 0.75 }, gold: { pat: 'metal', scale: 0.3, bump: 0.03, rough: 0.3, metal: 1, lo: 0.8 }, horn: { pat: 'wool', scale: 0.5, bump: 0.04, rough: 0.45 }, bone: { pat: 'wool', scale: 0.9, bump: 0.01, rough: 0.35, lo: 0.92 }, hairy: { pat: 'wool', scale: 1.4, bump: 0.05, rough: 0.6, lo: 0.75 }, mail: { scale: 0.62, bump: 0.12, rough: 0.42, metal: 0.95, lo: 0.12 } };
+  const KIND = { linen: { scale: 1.5, bump: 0.025, rough: 0.92, sheen: 0.4 }, wool: { scale: 1.1, bump: 0.045, rough: 0.97, sheen: 0.7 }, velvet: { pat: 'wool', scale: 0.9, bump: 0.02, rough: 0.8, sheen: 1 }, silk: { pat: 'damask', scale: 0.7, bump: 0.02, rough: 0.5, sheen: 0.5 }, leather: { scale: 0.55, bump: 0.03, rough: 0.6, sheen: 0 }, steel: { pat: 'metal', scale: 0.16, bump: 0.05, rough: 0.34, metal: 1, lo: 0.75 }, gold: { pat: 'metal', scale: 0.3, bump: 0.03, rough: 0.3, metal: 1, lo: 0.8 }, hide: { pat: 'leather', scale: 0.4, bump: 0.012, rough: 0.78, sheen: 0.25, lo: 0.86 }, horn: { pat: 'wool', scale: 0.5, bump: 0.04, rough: 0.45 }, bone: { pat: 'wool', scale: 0.9, bump: 0.01, rough: 0.35, lo: 0.92 }, hairy: { pat: 'wool', scale: 1.4, bump: 0.05, rough: 0.6, lo: 0.75 }, mail: { scale: 0.62, bump: 0.12, rough: 0.42, metal: 0.95, lo: 0.12 } };
   F.clothMat = function (kind, color, color2) {
     const T = F.THREE, k = KIND[kind]; const m = new T.MeshPhysicalMaterial({ color, roughness: k.rough, metalness: k.metal || 0, side: T.DoubleSide, envMapIntensity: k.metal ? 1.5 : 0.7 }); if (k.sheen) { m.sheen = k.sheen; m.sheenRoughness = 0.5; m.sheenColor = new T.Color(color).lerp(new T.Color('#ffffff'), 0.25).multiplyScalar(0.5); }
     const U = { uPat: { value: pattern(k.pat || kind) }, uC2: { value: new T.Color(color2 || color) }, uS: { value: k.scale }, uB: { value: k.bump }, uLo: { value: k.lo || 0.62 } };
@@ -96,7 +96,8 @@
     const sh = W.shirt || {}, tr = W.legs || {}, bo = W.boots || {}; const fit = sh.fit === undefined ? 0.16 : sh.fit;
     const shirt = made(both(neck(sh.neck === undefined ? 0.05 : sh.neck), sleeve(1.93), (p, w) => (aw(w) > 0.5 ? 1 : p[1] - (hip + 0.2)))); shirt.puff((p, w) => 0.07 + (aw(w) > 0.3 ? fit * ss(0.1, 1.3, armT(p)) * (1 - 0.75 * ss(1.72, 1.93, armT(p))) : 0.03)); fold(shirt, crease(0.15)); put('shirt', shirt, sh.kind || 'linen', sh.color || '#d8ccb0'); put('shirt-hem', shirt.hem(0.1, 0.07), sh.kind || 'linen', sh.trim || sh.color || '#c8bb9c');
     const part = !!s.portrait; // a head-and-shoulders picture: nothing below the chest is made, clothes or body
-    if (!part) {
+    if (!part && W.horse) F.horse(fig, W.horse);
+    if (!part && !W.horse) {
     const legs = made((p, w) => Math.min(belt + 0.5 - p[1], 0.5 - aw(w), p[1] - ank)); legs.puff((p) => 0.1 + 0.14 * ss(hip, knee, p[1]) * (tr.loose || 0.5)); fold(legs, crease(0.13)); put('legs', legs, tr.kind || 'wool', tr.color || '#4a4036');
     const top = mix(ank, knee, bo.high === undefined ? 0.72 : bo.high); const boots = made((p, w) => Math.min(top - p[1], 0.5 - aw(w)), { pre: 6 }); boots.puff((p) => 0.13 + 0.17 * ss(ank + 0.4, top, p[1])); fold(boots, (p, w) => crease(0.13)(p, w) * ss(ank - 0.6, ank + 0.2, p[1])); put('boots', boots, 'leather', bo.color || '#3a2a1c');
     const cuff = boots.clip((p) => p[1] - (top - 0.75)); cuff.puff(0.09); put('boot-cuff', cuff, 'leather', bo.cuff || bo.color || '#4a3626'); put('boot-hem', cuff.hem(0.12, 0.09), 'leather', bo.cuff || bo.color || '#4a3626');
@@ -118,6 +119,7 @@
     };
     if (W.under) drape('under', Object.assign({ gap: 0.12 }, W.under)); if (W.tunic) drape('tunic', W.tunic); const gone = W.tunic ? (W.tunic.gap || 0.2) : 0.05;
     if (W.collar) { const o = W.collar, up = o.up || 0.55; const c = made(both(neck(up), (p) => -neck(-0.35)(p) - 0.42 * (p[0] / 1.15) ** 2, bare), { pre: 3 }); c.puff((p) => gone + 0.05 + (o.flare || 0.1) * ss(nq - 0.35, nq + up, p[1] + 0.6 * p[2])); const q = o.open ? c.clip((p) => (p[2] < nk[2] ? 1 : Math.abs(p[0]) - o.open)) : c; put('collar', q, o.kind || 'wool', o.color, o.color2); put('collar-hem', q.hem(0.1, 0.08), o.trimKind || 'gold', o.trim || o.color); }
+    if (W.apron) F.apron(fig, W.apron, gone);
     // ---- mail, plate, leather
     if (W.mail) { const o = W.mail; const c = made(both(neck(0), sleeve(o.sleeve || 0.85), (p, w) => (aw(w) > 0.5 ? 1 : p[1] - (hip - 0.6)))); c.puff(gone * 0.4 + 0.12); fold(c, crease(0.08)); put('mail', c, 'mail', o.color || '#9a9a9c'); }
     if (W.plate) {

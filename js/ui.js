@@ -8,6 +8,35 @@
   const toolPrefs = JSON.parse(localStorage.getItem('ma:toolPrefs') || '{}'); // per editor: { favSecs, hidden: [section titles], favTools: [tool ids] }
   UI.tab = 'props';
 
+  // ---------- the bar at the bottom of the map ----------
+  // One place for what acts on the living world: the season, War, Events and so on. Files add their own buttons (class wbtn, with
+  // an icon and a span) to it. It sits beside the zoom bar and clear of the small map while there is room, otherwise just above
+  // the zoom bar, and drops its words (class short) only when even that is too narrow. The grip on its side drags it anywhere on the
+  // map (class free). Its place is kept as a share of the free room, so it stays on screen at every window size. Class down means
+  // there is little room above it, so menus open below. It sends a 'moved' event whenever its place changes.
+  UI.worldBar = () => {
+    let bar = $('#worldbar'); if (bar) return bar; const stage = $('#stage'), zoom = $('#zoombar'); if (!stage || !zoom) return null;
+    bar = h('div', { id: 'worldbar', role: 'toolbar', 'aria-label': 'World' }); zoom.after(bar); const MINIMAP = 244, EDGE = 4, KEY = 'ma:worldBarAt';
+    let at = null; try { const q = JSON.parse(localStorage.getItem(KEY)); if (q && q.every(Number.isFinite)) at = q; } catch (e) { /* its usual place */ }
+    const free = () => [Math.max(1, stage.clientWidth - bar.offsetWidth - EDGE * 2), Math.max(1, stage.clientHeight - bar.offsetHeight - EDGE * 2)];
+    const keep = (q) => { at = q; if (q) localStorage.setItem(KEY, JSON.stringify(q)); else localStorage.removeItem(KEY); place(); };
+    const moveTo = (x, y) => { const [w, t] = free(); at = [U.clamp((x - EDGE) / w, 0, 1), U.clamp((y - EDGE) / t, 0, 1)]; place(); };
+    const grip = h('button', { type: 'button', class: 'wb-grip', title: 'Drag to move this bar. Double-click to put it back.', 'aria-label': 'Move this bar with the arrow keys. Home puts it back.' }); bar.append(grip);
+    let drag = null;
+    grip.addEventListener('pointerdown', (e) => { if (e.button) return; drag = { x: e.clientX, y: e.clientY, l: bar.offsetLeft, t: bar.offsetTop, on: false }; grip.setPointerCapture(e.pointerId); });
+    grip.addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.on && Math.hypot(dx, dy) < 4) return; drag.on = true; bar.classList.add('dragging'); moveTo(drag.l + dx, drag.t + dy); });
+    const drop = () => { if (drag && drag.on) keep(at); drag = null; bar.classList.remove('dragging'); }; grip.addEventListener('pointerup', drop); grip.addEventListener('pointercancel', drop);
+    grip.addEventListener('dblclick', () => keep(null));
+    grip.addEventListener('keydown', (e) => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], n = e.shiftKey ? 64 : 16; if (d) { moveTo(bar.offsetLeft + d[0] * n, bar.offsetTop + d[1] * n); keep(at); } else if (e.key === 'Home') keep(null); else return; e.preventDefault(); e.stopPropagation(); });
+    UI.resetWorldBar = () => keep(null);
+    const place = () => {
+      if (!bar.offsetWidth) return; const room = stage.clientWidth, left = zoom.offsetLeft + zoom.offsetWidth + 10; bar.classList.remove('short', 'above', 'down'); bar.classList.toggle('free', !!at); bar.style.top = '';
+      if (at) { if (bar.offsetWidth > room - EDGE * 2) bar.classList.add('short'); const [w, t] = free(), y = Math.round(EDGE + at[1] * t); bar.style.left = Math.round(EDGE + at[0] * w) + 'px'; bar.style.top = y + 'px'; bar.classList.toggle('down', y < 150); bar.dispatchEvent(new Event('moved')); return; }
+      const above = bar.offsetWidth > room - left - MINIMAP; bar.classList.toggle('above', above); if (above && bar.offsetWidth > room - zoom.offsetLeft - MINIMAP) bar.classList.add('short'); bar.style.left = (above ? zoom.offsetLeft : left) + 'px'; bar.dispatchEvent(new Event('moved'));
+    };
+    const seen = new ResizeObserver(place); seen.observe(stage); seen.observe(zoom); seen.observe(bar); new MutationObserver(place).observe(bar, { childList: true, subtree: true, characterData: true }); return bar;
+  };
+
   // ---------- left toolbar ----------
   // the user's order first; a section that is new since then stays after the one it normally follows
   // two sections can share a title (a town has two called Military), so each gets a key of its own

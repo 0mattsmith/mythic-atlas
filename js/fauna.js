@@ -45,6 +45,7 @@
   // 'sea', 'coast', 'lake' or 'river' for water, or the key of the terrain
   FA.placeAt = (w, x, y) => { const i = cell(w, x, y); if (!wet(w, i)) return MA.TERRAIN[w.terrain[i]].key; const wt = WT && WT.of(w), b = wt && wt.bodies[wt.mask[i]], t = b ? b.type : w.elev[i] <= 0 ? 'sea' : 'lake'; return t === 'sea' ? (nearShore(w, x, y) ? 'coast' : 'sea') : /river|stream/.test(t) ? 'river' : 'lake'; };
   const flies = (q) => q.group === 'birds' || (q.group === 'wonders' && !/bulette|cockatrice|unicorn/.test(q.icon + q.one));
+  FA.flies = flies; FA.wet = (w, x, y) => wet(w, cell(w, x, y)); // for roam.js
   // how well a place suits a kind: 0 = not at all
   FA.suits = (w, q, x, y) => { const at = FA.placeAt(w, x, y), v = ((q.water || {})[at] || 0) + ((q.land || {})[at] || 0); if (!v || !q.near) return v; const d = EV.water(w, { x, y }); return (q.near === 2 ? d.sea : d.d) < 2.2 ? v : 0; };
   // a handful of cells that stand for the whole map, sorted by what they are
@@ -70,6 +71,7 @@
     const q = FA.kind(w, key), [a, b] = q.size || [2, 8], full = Math.max(1, Math.round(a + (b - a) * Math.pow(rand(w), 1.4))), p = { id: U.uid('pk'), kind: key, n: Math.max(1, Math.round(full * (0.8 + 0.2 * rand(w)))), full, x: +P.x.toFixed(2), y: +P.y.toFixed(2), hunger: +(0.1 + 0.3 * rand(w)).toFixed(2), h0: Math.floor(hours(w) - 24 * 20 * rand(w)), hidden: false };
     if (P.river) { p.river = P.river; p.u = +P.u.toFixed(3); } if (full < 60 && rand(w) < 0.07) p.stars = [star(w, q)]; of(w).packs.push(p); return p;
   };
+  FA.alongRiver = alongRiver;
   // the best free place for one more pack of a kind, or null
   const spot = (w, q, S) => {
     let best = null, bv = 0; const f = of(w), places = Object.assign({}, q.land, q.water), life = w.water && w.water.life, want = q.life && WT && life && life.length ? WT.kindIndex('life', q.life) : 0;
@@ -114,12 +116,12 @@
   const ease = (t) => (t < 0.35 ? 0 : (t = (t - 0.35) / 0.65) * t * (3 - 2 * t)); // they rest first and then walk on
   FA.asleep = (w, p) => { const q = FA.kind(w, p.kind); return !!(q && q.sleeps && winter(w)); };
   FA.pos = (w, p) => {
-    const q = FA.kind(w, p.kind), h = hours(w); if (!q) return [p.x, p.y]; if (p.river) { const l = w.lines.find((o) => o.id === p.river), P = l && alongRiver(l, p.u + 0.07 * Math.sin((h - (p.h0 || 0)) / 24 / 5)); return P || [p.x, p.y]; } if (FA.asleep(w, p)) return [p.x, p.y];
-    const O = loop(w, p, q); let x = p.x, y = p.y; if (O.len > 0.3) { const d = (((h - (p.h0 || 0)) / 24 / O.days) % 1 + 1) % 1 * O.len; let i = 1; while (i < O.at.length - 1 && O.at[i] < d) i++; const f = ease(clamp((d - O.at[i - 1]) / Math.max(1e-6, O.at[i] - O.at[i - 1]), 0, 1)), a = O.pts[i - 1], b = O.pts[i]; x = a[0] + (b[0] - a[0]) * f; y = a[1] + (b[1] - a[1]) * f; }
+    const q = FA.kind(w, p.kind), h = hours(w); if (!q) return [p.x, p.y]; if (p.river && !p.area) { const l = w.lines.find((o) => o.id === p.river), P = l && alongRiver(l, p.u + 0.07 * Math.sin((h - (p.h0 || 0)) / 24 / 5)); return P || [p.x, p.y]; } if (FA.asleep(w, p)) return [p.x, p.y];
+    let x = p.x, y = p.y; const O = p.area ? { len: 0 } : loop(w, p, q); if (p.area) [x, y] = MA.Roam.packAt(w, p, h); /* the user gave it an area: roam.js */ if (O.len > 0.3) { const d = (((h - (p.h0 || 0)) / 24 / O.days) % 1 + 1) % 1 * O.len; let i = 1; while (i < O.at.length - 1 && O.at[i] < d) i++; const f = ease(clamp((d - O.at[i - 1]) / Math.max(1e-6, O.at[i] - O.at[i - 1]), 0, 1)), a = O.pts[i - 1], b = O.pts[i]; x = a[0] + (b[0] - a[0]) * f; y = a[1] + (b[1] - a[1]) * f; }
     if (p.raid && h < p.raid.h1) { const s = EV.byId(w, p.raid.s); if (s) { const k = Math.sin(clamp((h - p.raid.h0) / (p.raid.h1 - p.raid.h0), 0, 1) * Math.PI), d = Math.max(0.01, Math.hypot(s.x - x, s.y - y)), m = Math.max(0, 1 - 0.8 / d); x += (s.x - x) * m * k; y += (s.y - y) * m * k; } } return [x, y];
   };
   // packs whose range touches a place, nearest first
-  FA.near = (w, s, more) => { if (!FA.on(w)) return []; const out = []; for (const p of w.fauna.packs) { const q = FA.kind(w, p.kind); if (!q) continue; const d = dist(p, s); if (d <= FA.reach(w, q) + (more == null ? 2 : more)) out.push([d, p, q]); } return out.sort((a, b) => a[0] - b[0]); };
+  FA.near = (w, s, more) => { if (!FA.on(w)) return []; const out = []; for (const p of w.fauna.packs) { const q = FA.kind(w, p.kind); if (!q) continue; const d = p.area ? MA.Roam.away(p.area, s.x, s.y) : dist(p, s); if (d <= (p.area ? 0 : FA.reach(w, q)) + (more == null ? 2 : more)) out.push([d, p, q]); } return out.sort((a, b) => a[0] - b[0]); };
 
   // ---------------------------------------------------------------- livestock
   const FARMS = { farming: 6, market_town: 5, town: 4, city: 6, fortified: 4, castle: 2, port: 3, harbour_city: 4, lake_town: 3, village: 3, hamlet: 2, mining: 1, fishing_village: 1, pirate_cove: 1, monastery: 2, frontier_fort: 1, nomad_camp: 2, caravanserai: 2, wild_camp: 1 };
@@ -186,7 +188,7 @@
     else {
       const prey = String(q.prey || '').split(' '), R = FA.reach(w, q) + 5, near = f.packs.filter((x) => x !== p && x.n > x.full * 0.45 && prey.includes((FA.kind(w, x.kind) || {}).group) && dist(x, p) < R + FA.reach(w, FA.kind(w, x.kind)) * 0.5), easy = 0.2 + Math.min(0.34, near.length * 0.13) + (q.eats === 'both' && !cold ? 0.3 : 0) + (q.danger < 1 ? 0.15 : 0) - (cold ? 0.08 : 0);
       if (rand(w) < easy) { p.hunger = Math.max(0, p.hunger - 0.3); if (near.length && rand(w) < 0.5) { const x = near[Math.floor(rand(w) * near.length)]; lose(w, x, x.full > 200 ? x.full * 0.005 : 1); } } else p.hunger = Math.min(1, p.hunger + 0.09);
-      if (!f.noRaids && q.stock && p.hunger > 0.7 && !p.raid && rand(w) < 0.22) { const s = w.settlements.filter((x) => lives(x) && dist(x, p) < FA.reach(w, q) + 4 && FA.herds(w, x).length && straight(w, [p.x, p.y], [x.x, x.y], q)).sort((a, b) => dist(a, p) - dist(b, p))[0]; if (s) p.raid = { s: s.id, h0: h, h1: h + 72 }; }
+      if (!f.noRaids && q.stock && p.hunger > 0.7 && !p.raid && rand(w) < 0.22) { const s = w.settlements.filter((x) => lives(x) && (!p.area || MA.Roam.contains(p.area, x.x, x.y)) && dist(x, p) < FA.reach(w, q) + 4 && FA.herds(w, x).length && straight(w, [p.x, p.y], [x.x, x.y], q)).sort((a, b) => dist(a, p) - dist(b, p))[0]; if (s) p.raid = { s: s.id, h0: h, h1: h + 72 }; }
     }
     if (p.raid && !p.raid.done && h >= p.raid.h0 + 24) { p.raid.done = 1; const s = EV.byId(w, p.raid.s); if (s && lives(s)) raid(w, p, s); }
     if (p.n < p.full && p.hunger < 0.6) p.n = Math.min(p.full, p.n + add(w, Math.max(1, p.full * 0.5) * (GROW[q.group] || 0.005) * 2)); else if (p.hunger > 0.95 && p.n > Math.max(1, p.full * 0.4) && rand(w) < 0.12) lose(w, p, Math.max(1, p.full * 0.03)); p.hunger = +p.hunger.toFixed(3);

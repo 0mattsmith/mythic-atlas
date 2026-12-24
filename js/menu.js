@@ -110,6 +110,7 @@
         const head = t.closest('.form-fold'); if (head) items.push({ title: head.textContent.trim() }, { label: head.classList.contains('shut') ? 'Open this section' : 'Close this section', action: () => press(head) }, 'sep');
         for (const [k, label] of [['props', 'Properties'], ['layers', 'Layers'], ['map', 'Settings']]) items.push({ label, check: (MA.ui.tab || 'props') === k, action: () => MA.ui.setTab(k) }); items.push('sep');
       }
+      if (t.closest('#worldbar.free')) items.push({ label: 'Put this bar back', icon: 'anticlockwise-rotation', action: () => MA.ui.resetWorldBar() }, 'sep');
       if (t.closest('#minimap-wrap')) items.push({ label: $('#minimap-wrap').classList.contains('hidden') ? 'Show the minimap' : 'Hide the minimap', action: () => press('#btn-minimap') }, 'sep');
       this.open(x, y, items.concat(this.generalItems()));
     },
