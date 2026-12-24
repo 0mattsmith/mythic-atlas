@@ -87,6 +87,13 @@
     }
     return { cells: touched, box: [Math.max(0, Math.floor(wx - R - A)), Math.max(0, Math.floor(wy - R - A)), Math.min(w.W, Math.ceil(wx + R + A)), Math.min(w.H, Math.ceil(wy + R + A))] };
   };
+  // change the edge of water by hand (js/water-reshape.js). keep: cells to copy as they are first, so nothing around moves; whole: [cell, wet]
+  // near the edge every sample is asked: at(x, y, f, cell) gives its new distance from the edge in cells (below 0 wet), or null to leave it
+  W.fineReshape = (w, keep, whole, near, at, o) => {
+    ready(w); const d = storeOf(w); for (const i of keep) bake(w, i); for (const i of near) bake(w, i);
+    for (const [i, wet] of whole) { const had = blockAt(w, i); if (wet ? had ? had.wet === KK : W.wet(w, i) : had ? !had.wet : !W.wet(w, i)) continue; const g = groundNear(w, i); if (wet) { if (o.sea) { w.elev[i] = Math.min(w.elev[i], -Math.round(Math.max(9, o.deep(i)))); if (w.terrain[i] === LAKE) w.terrain[i] = g; } else if (w.elev[i] > 0) w.terrain[i] = LAKE; } else { if (w.elev[i] < 9) w.elev[i] = 12; w.terrain[i] = g; } if (had) { const u = uniform(wet ? -FAR : FAR, g); put(d, i, { f: u.f, t: u.t, sea: w.elev[i] <= 0, key: keyOf(w, i), wet: wet ? KK : 0, gen: -1 }); } }
+    for (const i of near) { let b = blockAt(w, i) || bake(w, i), mine = false; const X = i % w.W, Y = (i / w.W) | 0, n0 = b.wet; for (let q = 0; q < KK; q++) { const v = at(X + (q % K + 0.5) / K, Y + (((q / K) | 0) + 0.5) / K, b.f[q] / 100, i); if (v == null) continue; const r = U.clamp(Math.round(v * 100) || (v > 0 ? 1 : 0), -FAR, FAR); if (r === b.f[q]) continue; if (!mine) { b = own(d, i, b); mine = true; } b.f[q] = r; } if (!mine) continue; count(b); if (b.wet > n0 && (n0 === 0 || b.wet > n0 * 2)) b.sea = !!o.sea; settleCell(w, i, b, o.deep(i)); }
+  };
   // drop the blocks that only repeat what the plain map shows
   W.fineTidy = (w) => { const d = w.water && w.water._fine; if (!d) return; for (const i of [...d.map.keys()]) { const b = blockAt(w, i); if (!b) continue; if (b.wet !== 0 && b.wet !== KK) continue; const p = plain(w, i); if (!p || (p === 1) !== (b.wet === 0)) continue; if (p === 1) { const t = w.terrain[i]; let same = true; for (let q = 0; q < KK && same; q++) if (b.t[q] !== t) same = false; if (!same) continue; } drop(d, i); } };
   // a cell that becomes land or water as a whole
