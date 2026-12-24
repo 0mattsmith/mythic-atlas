@@ -2,6 +2,7 @@
    A body of water can be of type 'swamp' or 'marsh' (js/water.js). A river stays one river, but its look follows the land it runs
    through: dark green in swamps, yellowish with long grass in marshland, and ice where js/seasons.js says it is frozen.
    line.water.look  missing = follows the land, 'clear' | 'swamp' | 'marsh' = the same from end to end (picked in the sidebar)
+   line.water.still ['swamp', 'marsh'] = kinds of land the river does not react to (missing = it reacts to all)
    line.water.ice   missing = left to chance, 'always' = whenever the land is cold enough, 'never'
    Nothing about the stretches is saved: W.stretches works them out from the terrain. */
 'use strict';
@@ -10,7 +11,7 @@
   const rgb = (c) => U.hexToRgb(c), hex = (c) => '#' + c.map((v) => Math.round(U.clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
   const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), sat = (c) => (Math.max(...c) - Math.min(...c)) / Math.max(1, ...c);
   W.LOOKS = { '': 'Follows the land', clear: 'Clear all the way', swamp: 'Swamp water all the way', marsh: 'Marsh water all the way' };
-  W.ICES = { '': 'Leave it to chance', always: 'Always, where it is cold', never: 'Never' };
+  W.ICES = { '': 'Leave it to chance', always: 'Always, where it is cold' }; // 'never' is the tick for snow and ice taken away
 
   // the colours come from the map style, so a style with little colour gets little here too
   W.wetRgb = (world, kind, th) => { th = th || MA.World.theme(world); const land = rgb(th.terrain[kind]), k = U.clamp(sat(rgb(th.terrain.marsh)) / 0.3, 0, 1); return kind === 'swamp' ? mix(mix(land, [38, 62, 34], 0.42 * (0.4 + 0.6 * k)), rgb(th.deep), 0.12) : mix(mix(land, [204, 180, 70], 0.74 * k), rgb(th.deep), 0.1 + 0.1 * (1 - k)); };
@@ -29,7 +30,7 @@
   // { any, swamp, marsh, ice }: how much of each there is, 0 to 1, at every point of the drawn river (W.geom)
   W.stretches = (world, ln) => {
     if (!ln || !ln.points || ln.points.length < 2) return NONE; const g = W.geom(ln), P = g.P, n = P.length, r = W.rec(ln), look = W.LOOKS[r.look] ? r.look : W.props(ln, world).tint || ln.color ? 'clear' : ''; const ice = MA.Seasons && MA.Seasons.riverIce ? MA.Seasons.riverIce(world, ln) : [];
-    let sig = look + '|' + ice.join() + '|' + g.L, code = 7; const raw = new Uint8Array(n); if (!look) { let last = 0; for (let i = 0; i < n; i++) { const x = Math.floor(P[i][0]), y = Math.floor(P[i][1]); if (x >= 0 && y >= 0 && x < world.W && y < world.H) { const c = y * world.W + x, t = world.terrain[c]; if (world.elev[c] > 0 && t !== T.lake) last = t === T.swamp ? 1 : t === T.marsh ? 2 : 0; } raw[i] = last; code = (Math.imul(code, 31) + last) | 0; } sig += '|' + code; }
+    let sig = look + '|' + ice.join() + '|' + g.L, code = 7; const raw = new Uint8Array(n); if (!look) { const still = r.still || [], SW = still.includes('swamp') ? -1 : T.swamp, MR = still.includes('marsh') ? -1 : T.marsh; let last = 0; for (let i = 0; i < n; i++) { const x = Math.floor(P[i][0]), y = Math.floor(P[i][1]); if (x >= 0 && y >= 0 && x < world.W && y < world.H) { const c = y * world.W + x, t = world.terrain[c]; if (world.elev[c] > 0 && t !== T.lake) last = t === SW ? 1 : t === MR ? 2 : 0; } raw[i] = last; code = (Math.imul(code, 31) + last) | 0; } sig += '|' + code; }
     const had = KEPT.get(ln); if (had && had.P === P && had.sig === sig) return had.v; let v = NONE; const some = look ? (look === 'clear' ? 0 : 1) : raw.some((q) => q);
     if (some || ice.length) {
       const part = (k) => (look ? new Float32Array(n).fill(look === KINDS[k - 1] ? 1 : 0) : blur(blur(Float32Array.from(raw, (q) => (q === k ? 1 : 0)), g.cum, 0.7), g.cum, 0.5)); const zero = new Float32Array(n); v = { any: true, swamp: some ? part(1) : zero, marsh: some ? part(2) : zero, ice: zero };
@@ -76,6 +77,13 @@
 
   // ---------------------------------------------------------------- the river's own settings in the sidebar
   W.lookForm = (ed, o, done) => { const set = (k) => (_, v) => { const r = W.rec(o, true); if (v) r[k] = v; else delete r[k]; done(); }, v = W.stretches(ed.world, o), long = (A) => { if (!v.any) return 0; const g = W.geom(o); let s = 0; for (let i = 1; i < g.P.length; i++) if (A[i] > 0.5) s += g.cum[i] - g.cum[i - 1]; return s * ed.world.settings.milesPerCell; }; const say = [[v.swamp, 'swamp water'], [v.marsh, 'marsh water'], [v.ice, 'ice']].map(([A, t]) => [long(A || []), t]).filter(([d]) => d >= 0.05).map(([d, t]) => `${d < 10 ? +d.toFixed(1) : Math.round(d)} miles of ${t}`);
-    const opts = (L) => Object.entries(L), box = h('div', {}, UI.form(o, [{ label: 'Colour of the water', type: 'select', opts: opts(W.LOOKS), get: () => W.rec(o).look || '', set: set('look'), refresh: true }, { label: 'Freezes over', type: 'select', opts: opts(W.ICES), get: () => W.rec(o).ice || '', set: set('ice'), refresh: true }], () => MA.app.requestRender()));
-    box.appendChild(h('p', { class: 'hint' }, (say.length ? 'Now: ' + say.join(', ') + '. ' : '') + 'It can turn green in swamps, yellow with long grass in marshland, and freeze in snow and tundra. Boats cannot pass ice.')); return box; };
+    // what the river reacts to. A colour picked for the whole river leaves nothing for swamp and marsh to change
+    const r = () => W.rec(o), on = (k) => (k === 'ice' ? r().ice !== 'never' : !(r().still || []).includes(k)), put = (k, v) => { const q = W.rec(o, true); if (k === 'ice') { if (!v) q.ice = 'never'; else if (q.ice === 'never') delete q.ice; } else { const a = KINDS.filter((x) => (x === k ? !v : !on(x))); if (a.length) q.still = a; else delete q.still; } };
+    const ALL = ['swamp', 'marsh', 'ice'], any = ALL.some(on), own = !r().look && !!(W.props(o, ed.world).tint || o.color), fixed = !!r().look || own; const tick = (k, label) => ({ label, type: 'checkbox', get: () => on(k), set: (_, v) => { put(k, v); done(); }, refresh: true });
+    const F = [{ type: 'heading', label: 'The land around it' }, { label: 'React to the land', type: 'checkbox', get: () => any, set: (_, v) => { for (const k of ALL) put(k, v); done(); }, refresh: true }];
+    if (any) { if (!fixed) F.push(tick('swamp', 'Swamp: turns dark green'), tick('marsh', 'Marshland: turns yellow, with long grass')); F.push(tick('ice', 'Snow and ice: can freeze')); }
+    if (on('ice')) F.push({ label: 'Freezes over', type: 'select', opts: Object.entries(W.ICES), get: () => r().ice || '', set: set('ice'), refresh: true });
+    F.push({ label: 'Colour of the water', type: 'select', opts: Object.entries(W.LOOKS).map(([k, t]) => [k, k || on('swamp') || on('marsh') ? t : 'Its usual colour']), get: () => r().look || '', set: set('look'), refresh: true });
+    const box = h('div', {}, UI.form(o, F, () => MA.app.requestRender())), hint = [say.length ? 'Now: ' + say.join(', ') + '.' : '', own ? 'It has a colour of its own, so swamp and marshland do not change it.' : '', on('ice') ? 'Boats cannot pass ice.' : ''].filter(Boolean).join(' ');
+    if (hint) box.appendChild(h('p', { class: 'hint' }, hint)); return box; };
 })(window.MA);
