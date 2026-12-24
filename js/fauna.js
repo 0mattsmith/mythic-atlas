@@ -8,7 +8,7 @@
                     packs[]: { id, kind, n, full, x, y (home), river? (line id), u? (0-1 along it), name?, lore, secrets, notes, hidden, lock,
                                hunger 0-1, h0? (the hour it left home), raid?: { s, h0, h1, done }, stars[], mine? (made or changed by the user) }
                     herds: { settlement id: [{ id, kind, n, full, f (farm 0, 1, 2..., 's' for the stables or 'h' for the households), b? (its building), stars[],
-                                             t? (kind of farm, farms.js), m? (breeding males, if the user set them), cap? (most the farm can hold) }] }
+                                             t? (kind of farm, farms.js), own? (1 = on a farm the user added), m? (breeding males, if the user set them), cap? (most the farm can hold) }] }
                     raids: { settlement id: pack id }     who did it last, for the hunters }
      a star       { id, name, what, text }     an animal with a name of its own
    Time is the clock of the war simulation. Once a day everything eats, grows, hunts or starves a little. */
@@ -125,7 +125,7 @@
   FA.near = (w, s, more) => { if (!FA.on(w)) return []; const out = []; for (const p of w.fauna.packs) { const q = FA.kind(w, p.kind); if (!q) continue; const d = p.area ? MA.Roam.away(p.area, s.x, s.y) : dist(p, s); if (d <= (p.area ? 0 : FA.reach(w, q)) + (more == null ? 2 : more)) out.push([d, p, q]); } return out.sort((a, b) => a[0] - b[0]); };
 
   // ---------------------------------------------------------------- livestock
-  const FARMS = { farming: 6, market_town: 5, town: 4, city: 6, fortified: 4, castle: 2, port: 3, harbour_city: 4, lake_town: 3, village: 3, hamlet: 2, mining: 1, fishing_village: 1, pirate_cove: 1, monastery: 2, frontier_fort: 1, nomad_camp: 2, caravanserai: 2, wild_camp: 1 };
+  const FARMS = FA.FARMS = { farming: 6, market_town: 5, town: 4, city: 6, fortified: 4, castle: 2, port: 3, harbour_city: 4, lake_town: 3, village: 3, hamlet: 2, mining: 1, fishing_village: 1, pirate_cove: 1, monastery: 2, frontier_fort: 1, nomad_camp: 2, caravanserai: 2, wild_camp: 1 };
   FA.farmsIn = (w, s) => { const t = s.townId && w.towns[s.townId]; return t ? t.objects.filter((b) => b.kind === 'building' && b.type === 'farm' && b.style !== 'ruined') : null; };
   const stablesIn = (w, s) => { const t = s.townId && w.towns[s.townId]; return t ? t.objects.find((b) => b.kind === 'building' && b.type === 'stables') : null; };
   const lives = (s) => !isCave(s) && !s.wreck && s.type !== 'ruins' && (!SF || SF.habitable(s)) && !(s.camp && s.camp.step < 14); // a camp has its first pen on day 75
@@ -151,7 +151,7 @@
     } return list;
   };
   FA.farmHerds = (w, s, b) => FA.herds(w, s).filter((e) => e.b === b.id);
-  FA.addHerd = (w, s, key, b) => { const list = FA.herds(w, s), F = of(w), same = b && list.find((e) => e.b === b.id), at = b || !MA.Farms ? null : MA.Farms.homeFor(w, s, key), e = newHerd(w, key, same ? same.f : b && b.type === 'stables' ? 's' : at ? at.f : Math.max(-1, ...list.map((q) => (q.f >= 0 ? q.f : -1))) + 1, U.rng((rand(w) * 1e9) | 0), 1); if (b) e.b = b.id; if (at && at.b) e.b = at.b; if (at && at.t) e.t = at.t; if (!F.herds[s.id]) F.herds[s.id] = list; F.herds[s.id].push(e); return e; };
+  FA.addHerd = (w, s, key, b) => { const list = FA.herds(w, s), F = of(w), same = b && list.find((e) => e.b === b.id), at = b || !MA.Farms ? null : MA.Farms.homeFor(w, s, key), e = newHerd(w, key, same ? same.f : b && b.type === 'stables' ? 's' : at ? at.f : Math.max(-1, ...list.map((q) => (q.f >= 0 ? q.f : -1))) + 1, U.rng((rand(w) * 1e9) | 0), 1); if (b) e.b = b.id; if (at && at.b) e.b = at.b; if (at && at.t) e.t = at.t; if (at && at.own) e.own = 1; if (!F.herds[s.id]) F.herds[s.id] = list; F.herds[s.id].push(e); return e; };
   FA.farmName = (w, s, e) => { const t = s.townId && w.towns[s.townId], b = t && e.b && t.objects.find((o) => o.id === e.b); return e.f === 's' ? (b && b.name) || 'the stables' : e.f === 'h' ? 'the households of ' + s.name : b && b.owner ? 'the ' + sur(b.owner) + ' farm' : b && b.name ? b.name : t && !b ? 'a farm outside ' + s.name : 'farm ' + ((e.f | 0) + 1); };
   // "the Miller farm near Ashstead"
   const farmAt = (w, s, e) => { const n = FA.farmName(w, s, e); return n.endsWith(s.name) ? n : n + ' near ' + s.name; };
