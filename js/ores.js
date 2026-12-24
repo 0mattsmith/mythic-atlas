@@ -1,6 +1,8 @@
 /* D&D Map Builder - what a mine holds: ores, gems and treasures for the whole mine, and for sections of it.
-   Saved: marker.finds = { kinds: { copper: 3 }, rich: 2, hide: false } on the mine (settlement, settlement.mine or marker),
+   Saved: marker.finds = { kinds: { copper: 3 }, rich: 2, hide: false } on the mine (settlement, settlement.mine or marker); the number is its
+   abundance (see LEVEL; an ore that is not listed is impossible) and `due` means the mine still has to follow a change made on the world map.
    cave.sections = [{ id, n, name, color, kinds, rich }] (kinds null = same as the whole mine) and cave.zones = the section number of every cell.
+   What is impossible in the mine is impossible in all of its sections, whatever their own list says.
    A vein is a normal cave feature: { kind: 'decor', type: 'ore', ore: 'copper', color }. `laid` marks what the app put down and nobody has touched since. */
 'use strict';
 (function (MA) {
@@ -12,8 +14,9 @@
     coins: { name: 'Lost coins', color: '#d4a017', g: 'loot', items: [['coins-pile', 'Dropped Purse', 'A miner\'s purse, split along the seam.'], ['coins-pile', 'Buried Wages', 'A month of wages, wrapped in oilcloth.'], ['coins-pile', 'Old Coins', 'Coins with a face nobody remembers.']] },
     relics: { name: 'Relics', color: '#8a5a9e', g: 'loot', items: [['ring', 'Tarnished Ring', 'A heavy ring, too wide for a human hand.'], ['battle-axe', 'Notched Axe', 'Older than the mine it was found in.'], ['tied-scroll', 'Sealed Letter', 'The wax is unbroken. The name on it has faded.'], ['key', 'Iron Key', 'It fits nothing in this mine.']] },
   };
-  const GROUPS = [['ore', 'Ores'], ['gem', 'Gems'], ['loot', 'Treasures']], LEVEL = [[3, 'Mainly this'], [2, 'Some'], [1, 'A little']], WEIGHT = { 3: 9, 2: 3, 1: 1 };
-  const RICH = [[1, 'Few'], [2, 'Normal'], [3, 'Rich']], AREA = { 1: 60, 2: 32, 3: 17 }; // floor squares for each vein
+  const GROUPS = [['ore', 'Ores'], ['gem', 'Gems'], ['loot', 'Treasures']], LEVEL = [[0, 'Impossible'], [1, 'Rare'], [1.5, 'Uncommon'], [2, 'Common'], [3, 'Plentiful']], WEIGHT = { 1: 1, 1.5: 2, 2: 4, 3: 9 };
+  const FULL = { 1: 0.3, 1.5: 0.5, 2: 0.75, 3: 1 }, LOOT = { 1: 1, 1.5: 2, 2: 3, 3: 4 }; // how full of veins a place gets by its commonest ore; how many of a treasure
+  const RICH = [[1, 'Few'], [2, 'Normal'], [3, 'Many']], AREA = { 1: 60, 2: 32, 3: 17 }; // floor squares for each vein
   const USUAL = { copper: 3, iron: 2, coal: 2, silver: 1, gold: 1 }, TINT = ['#c0562b', '#2f7d8c', '#7b5ea7', '#6d8a2f', '#b8862b', '#a83f62', '#3f64a8', '#4f8f63'];
   const OLD = { '#b87333': 'copper', '#c9a227': 'gold', '#8c99a6': 'silver', '#7d4e9e': 'amethyst', '#a33': 'ruby' }; // the colours veins had before they had names
   const app = () => MA.app, clone = (o) => JSON.parse(JSON.stringify(o)), vein = (k) => KINDS[k] && KINDS[k].g !== 'loot';
@@ -32,36 +35,54 @@
   const zonesOf = (c) => MA.Cave.dec(c.zones, c.cols * c.rows), cellOf = (c, o) => U.clamp(Math.floor(o.y / CS), 0, c.rows - 1) * c.cols + U.clamp(Math.floor(o.x / CS), 0, c.cols - 1);
   O.sectionAt = (c, x, y) => { if (!c.sections || !c.sections.length || x < 0 || y < 0 || x >= c.W || y >= c.H) return null; const n = zonesOf(c)[cellOf(c, { x, y })]; return n ? c.sections.find((s) => s.n === n) || null : null; };
   const ranked = (kinds) => Object.keys(kinds).filter((k) => KINDS[k] && kinds[k]).sort((a, b) => kinds[b] - kinds[a]);
-  const say = (kinds) => { const l = ranked(kinds); if (!l.length) return 'Nothing'; const top = l.filter((k) => kinds[k] === 3), rest = l.filter((k) => kinds[k] !== 3), names = (a) => a.map((k) => KINDS[k].name.toLowerCase()).join(', '); return top.length ? 'Mainly ' + names(top) + (rest.length ? ', with ' + names(rest) : '') : names(l).replace(/^./, (c) => c.toUpperCase()); };
+  const possible = (kinds, base) => { const out = {}; for (const k in kinds) if (kinds[k] && base[k]) out[k] = kinds[k]; return out; }, allowed = (s, base) => { if (!s || !s.kinds) return base; const own = possible(s.kinds, base); return Object.keys(own).length || !Object.keys(s.kinds).length ? own : base; }; // a section that has lost all of its own ores gets what the mine has
+  const say = (kinds) => { const l = ranked(kinds); return l.length ? LEVEL.slice(1).reverse().map(([v, word]) => { const q = l.filter((k) => kinds[k] === v).map((k) => KINDS[k].name.replace(/^A /, '').toLowerCase()); return q.length ? word.toLowerCase() + ' ' + q.join(', ') : ''; }).filter(Boolean).join('; ').replace(/^./, (c) => c.toUpperCase()) : 'Nothing at all'; };
 
   // ---------------------------------------------------------------- putting them in the rock
   const print = (o) => String(U.hashStr([o.type, o.ore, o.x, o.y, o.w, o.h, o.rot, o.color, o.name, o.description, o.value, o.notes, o.lore, o.secrets, o.hidden, o.layer, o.lock, o.group].join('|')));
-  const ours = (o) => (o.laid ? o.laid === print(o) : o.type === 'ore' && !o.ore && !!OLD[o.color] && !o.name && !o.notes && !o.lore && !o.secrets && !o.hidden && !o.layer && !o.lock && !o.group && o.w === 6 && o.h === 4);
+  O.print = print;
+  const ours = (o) => (o.find ? false : o.laid ? o.laid === print(o) : o.type === 'ore' && !o.ore && !!OLD[o.color] && !o.name && !o.notes && !o.lore && !o.secrets && !o.hidden && !o.layer && !o.lock && !o.group && o.w === 6 && o.h === 4);
   // n veins shared out by weight, so the main one is always the main one
-  const share = (kinds, n) => { const l = ranked(kinds).filter(vein); if (!l.length) return []; n = Math.max(n, l.length); const sum = l.reduce((s, k) => s + WEIGHT[kinds[k]], 0), part = l.map((k) => { const v = (n - l.length) * WEIGHT[kinds[k]] / sum; return { k, n: 1 + Math.floor(v), r: v % 1 }; }); let left = n - part.reduce((s, p) => s + p.n, 0); for (const p of part.slice().sort((a, b) => b.r - a.r)) if (left-- > 0) p.n++; return part.flatMap((p) => Array(p.n).fill(p.k)); };
-  // fills one section, or the whole mine; replaces only what the app put there itself
-  O.lay = (cave, m, only) => {
+  const share = (kinds, n) => { const l = ranked(kinds).filter(vein); if (!l.length) return []; n = Math.max(Math.round(n * FULL[kinds[l[0]]]), l.length); const sum = l.reduce((s, k) => s + WEIGHT[kinds[k]], 0), part = l.map((k) => { const v = (n - l.length) * WEIGHT[kinds[k]] / sum; return { k, n: 1 + Math.floor(v), r: v % 1 }; }); let left = n - part.reduce((s, p) => s + p.n, 0); for (const p of part.slice().sort((a, b) => b.r - a.r)) if (left-- > 0) p.n++; return part.map((p) => [p.k, p.n]); };
+  const kindOf = (o) => O.of(o) || (o.kind === 'item' ? (o.type === 'coins-pile' ? 'coins' : 'relics') : Object.keys(KINDS).find((k) => KINDS[k].decor === o.type));
+  // fills one section, or the whole mine; replaces only what the app put there itself. keep: what fits the settings stays where it is, the rest goes and what is missing is added
+  O.lay = (cave, m, only, keep) => {
     const { cols, rows } = cave, g = MA.Cave.dec(cave.grid, cols * rows), z = zonesOf(cave), secs = cave.sections || [], base = O.finds(m, cave), r = U.rng((Math.random() * 1e9) | 0);
-    const known = new Set(secs.map((s) => s.n)), zone = (i) => (known.has(z[i]) ? z[i] : 0);
-    cave.objects = cave.objects.filter((o) => !(ours(o) && (!only || zone(cellOf(cave, o)) === only.n)));
-    const taken = cave.objects.map((o) => [o.x, o.y, o.kind === 'poi' ? 9 : o.type === 'timber' ? 2 : Math.max(o.w || 3, o.h || 3) / 2]), tracks = cave.lines.filter((l) => l.points.length > 1), out = { veins: 0, loot: 0 };
-    const isFloor = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows && g[y * cols + x] === 1;
-    const free = (x, y, rad) => !taken.some((t) => Math.hypot(t[0] - x, t[1] - y) < t[2] + rad) && !tracks.some((l) => MA.geom.distToPolyline(x, y, l.points, l.closed) < (l.width || 3) / 2 + 2);
-    for (const s of only ? [only] : [null, ...secs]) {
-      const n = s ? s.n : 0, kinds = (s && s.kinds) || base.kinds, rich = (s && s.kinds && s.rich) || base.rich || 2, wall = [], open = []; let area = 0;
+    const known = new Set(secs.map((s) => s.n)), zone = (i) => (known.has(z[i]) ? z[i] : 0), isFloor = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows && g[y * cols + x] === 1, out = { veins: 0, loot: 0 }, drop = new Set();
+    const plans = (only ? [only] : [null, ...secs]).map((s) => {
+      const n = s ? s.n : 0, kinds = allowed(s, base.kinds), rich = (s && s.kinds && s.rich) || base.rich || 2, wall = [], open = []; let area = 0;
       for (let y = 1; y < rows - 1; y++) for (let x = 1; x < cols - 1; x++) { const i = y * cols + x; if (zone(i) !== n || !isFloor(x, y)) continue; area++;
         let nx = 0, ny = 0, wide = 0; for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) { const f = isFloor(x + a, y + b); if (f) wide++; else if (Math.abs(a) < 2 && Math.abs(b) < 2) { nx += a; ny += b; } }
         const q = { x: (x + 0.5) * CS, y: (y + 0.5) * CS, a: Math.atan2(ny, nx), key: r() * (wide > 26 ? 1 : 3) }; ((nx || ny) ? wall : open).push(q); }
-      if (!area) continue; wall.sort((a, b) => a.key - b.key); open.sort((a, b) => a.key - b.key);
+      wall.sort((a, b) => a.key - b.key); open.sort((a, b) => a.key - b.key);
+      const want = !area ? {} : Object.fromEntries(share(kinds, area / AREA[rich]).concat(ranked(kinds).filter((k) => !vein(k)).map((k) => [k, k === 'hoard' ? 1 : Math.max(1, Math.round(LOOT[kinds[k]] * { 1: 0.6, 2: 1, 3: 1.6 }[rich]))])));
+      for (const o of cave.objects) if (ours(o) && zone(cellOf(cave, o)) === n) { const k = kindOf(o); if (keep && want[k] > 0) { want[k]--; if (!vein(k) && !!o.hidden !== !!base.hide) { o.hidden = !!base.hide; o.laid = print(o); } } else drop.add(o); }
+      return { want, wall, open };
+    });
+    cave.objects = cave.objects.filter((o) => !drop.has(o));
+    const taken = cave.objects.map((o) => [o.x, o.y, o.kind === 'poi' ? 9 : o.type === 'timber' ? 2 : Math.max(o.w || 3, o.h || 3) / 2]), tracks = cave.lines.filter((l) => l.points.length > 1);
+    const free = (x, y, rad) => !taken.some((t) => Math.hypot(t[0] - x, t[1] - y) < t[2] + rad) && !tracks.some((l) => MA.geom.distToPolyline(x, y, l.points, l.closed) < (l.width || 3) / 2 + 2);
+    for (const { want, wall, open } of plans) {
       const put = (list, rad, make) => { for (const q of list) { if (!free(q.x, q.y, rad)) continue; const o = make(q); o.laid = print(o); cave.objects.push(o); taken.push([o.x, o.y, rad]); return true; } return false; };
       const decor = (type, q, rot) => { const d = MA.CAVE_FEATURES[type]; return { id: U.uid('ob'), kind: 'decor', type, x: q.x, y: q.y, w: d.w, h: d.h, rot, color: '', name: '', notes: '' }; };
-      const veins = share(kinds, Math.round(area / AREA[rich])); for (const k of veins.sort(() => r() - 0.5)) if (put(wall.concat(open), 3, (q) => { const o = decor('ore', { x: q.x + Math.cos(q.a) * 0.8, y: q.y + Math.sin(q.a) * 0.8 }, q.a + Math.PI / 2 + (r() - 0.5) * 0.4); o.ore = k; o.color = KINDS[k].color; return o; })) out.veins++;
-      for (const k of ranked(kinds).filter((q) => !vein(q))) { const d = KINDS[k], many = k === 'hoard' ? 1 : Math.max(1, Math.round(kinds[k] * { 1: 0.6, 2: 1, 3: 1.6 }[rich])); for (let i = 0; i < many; i++) if (put(open.concat(wall), k === 'hoard' ? 6 : 3, (q) => { let o; if (d.decor) o = decor(d.decor, q, d.decor === 'chest' ? 0 : r() * 6.283); else { const [icon, name, text] = r.pick(d.items); o = { id: U.uid('ob'), kind: 'item', type: icon, x: q.x, y: q.y, w: 3, h: 3, rot: 0, name, description: text, value: '', notes: '', hidden: false, color: '#b8860b' }; } if (base.hide) o.hidden = true; return o; })) out.loot++; }
+      const veins = Object.keys(want).filter(vein).flatMap((k) => Array(want[k]).fill(k)); for (const k of veins.sort(() => r() - 0.5)) if (put(wall.concat(open), 3, (q) => { const o = decor('ore', { x: q.x + Math.cos(q.a) * 0.8, y: q.y + Math.sin(q.a) * 0.8 }, q.a + Math.PI / 2 + (r() - 0.5) * 0.4); o.ore = k; o.color = KINDS[k].color; return o; })) out.veins++;
+      for (const k of Object.keys(want).filter((q) => !vein(q))) { const d = KINDS[k]; for (let i = 0; i < want[k]; i++) if (put(open.concat(wall), k === 'hoard' ? 6 : 3, (q) => { let o; if (d.decor) o = decor(d.decor, q, d.decor === 'chest' ? 0 : r() * 6.283); else { const [icon, name, text] = r.pick(d.items); o = { id: U.uid('ob'), kind: 'item', type: icon, x: q.x, y: q.y, w: 3, h: 3, rot: 0, name, description: text, value: '', notes: '', hidden: false, color: '#b8860b' }; } if (base.hide) o.hidden = true; return o; })) out.loot++; }
     }
-    const now = wishes(cave, m); cave.laidFor = only ? Object.assign({}, cave.laidFor, { [only.n]: now[only.n] }) : now; return out;
+    if (!only && m.finds) { delete m.finds.due; delete m.finds.was; } const now = wishes(cave, m); cave.laidFor = only ? Object.assign({}, cave.laidFor, { [only.n]: now[only.n] }) : now; return out;
   };
+  // a slider moved for the whole mine moves the sections with their own amounts by as many steps; an ore that becomes possible is possible in them too
+  const step = (v) => Math.max(0, LEVEL.findIndex((q) => q[0] === (v || 0)));
+  const shift = (cave, was, now) => { for (const s of cave.sections || []) if (s.kinds) for (const k in now) { if (!was[k]) s.kinds[k] = s.kinds[k] || now[k]; else if (s.kinds[k] && now[k] !== was[k]) s.kinds[k] = LEVEL[U.clamp(step(s.kinds[k]) + step(now[k]) - step(was[k]), 1, LEVEL.length - 1)][0]; } };
+  // makes the mine follow its settings; a section named after an ore that has become impossible is named after what it has now
+  O.settle = (cave, m, only) => {
+    const base = O.finds(m, cave).kinds, word = (k) => (KINDS[k].one || KINDS[k].name) + ' Workings';
+    for (const s of cave.sections || []) { const k = Object.keys(KINDS).find((q) => vein(q) && s.name.includes(word(q))); if (!k || !s.kinds || allowed(s, base)[k]) continue; const top = ranked(allowed(s, base)).find(vein), want = s.name.replace(word(k), top ? word(top) : 'Old Workings').replace(/ \d+$/, ''); let name = want; for (let i = 2; cave.sections.some((q) => q !== s && q.name === name); i++) name = want + ' ' + i; s.name = name; if (top) s.color = KINDS[top].color; }
+    return O.lay(cave, m, only, true);
+  };
+  // veins the user placed or changed, of an ore that is impossible here
+  O.strays = (cave, m) => { const base = O.finds(m, cave).kinds, secs = cave.sections || [], z = zonesOf(cave); return cave.objects.filter((o) => { const k = O.of(o), n = k && z[cellOf(cave, o)]; return k && !allowed(n ? secs.find((s) => s.n === n) : null, base)[k]; }); };
   // what each section (0 = the rest of the mine) should hold, to tell when the map is behind the settings
-  const wishes = (cave, m) => { const f = O.finds(m, cave), n = {}; for (const v of zonesOf(cave)) n[v] = (n[v] || 0) + 1; const out = {}; for (const s of [null, ...(cave.sections || [])]) { const k = s ? s.n : 0; out[k] = String(U.hashStr(JSON.stringify([(s && s.kinds) || f.kinds, (s && s.kinds && s.rich) || f.rich, !!f.hide, n[k] || 0]))); } return out; };
+  const wishes = (cave, m) => { const f = O.finds(m, cave), n = {}; for (const v of zonesOf(cave)) n[v] = (n[v] || 0) + 1; const out = {}; for (const s of [null, ...(cave.sections || [])]) { const k = s ? s.n : 0; out[k] = String(U.hashStr(JSON.stringify([allowed(s, f.kinds), (s && s.kinds && s.rich) || f.rich, !!f.hide, n[k] || 0]))); } return out; };
 
   // ---------------------------------------------------------------- cutting a mine into sections
   O.split = (cave, m, count) => {
@@ -74,11 +95,11 @@
     // floor cut off from every seed joins the nearest section, and each section reaches a little into the rock around it
     for (const i of floor) if (who[i] < 0) who[i] = seeds.reduce((b, s, k) => { const dist = (q) => Math.hypot(q % cols - i % cols, ((q / cols) | 0) - ((i / cols) | 0)); return dist(s) < dist(seeds[b]) ? k : b; }, 0);
     for (let t = 0; t < 2; t++) { const w = who.slice(); for (let i = 0; i < N; i++) if (who[i] < 0) { const j = near(i, true).find((q) => who[q] >= 0); if (j != null) w[i] = who[j]; } who = w; }
-    const kinds = O.finds(m, cave).kinds, veins = ranked(kinds).filter(vein), loot = ranked(kinds).filter((k) => !vein(k)), deep = seeds.map((s, k) => k).sort((a, b) => from[seeds[b]] - from[seeds[a]]), names = new Set();
+    const kinds = O.finds(m, cave).kinds, veins = ranked(kinds).filter(vein), loot = ranked(kinds).filter((k) => !vein(k)), mains = veins.filter((k) => kinds[k] >= 2).length ? veins.filter((k) => kinds[k] >= 2) : veins.slice(0, 1), minor = veins.filter((k) => !mains.includes(k)), deep = seeds.map((s, k) => k).sort((a, b) => from[seeds[b]] - from[seeds[a]]), names = new Set();
     cave.sections = seeds.map((s, k) => {
-      const main = veins[k % veins.length], next = veins[(k + 1) % veins.length], own = {}; if (next && next !== main) own[next] = 1; if (main) own[main] = 3; loot.forEach((q, i) => { if (deep[i % deep.length] === k) own[q] = kinds[q]; });
+      const main = mains[k % mains.length], next = mains[(k + 1) % mains.length], own = {}; if (next && next !== main) own[next] = 1; minor.forEach((q, i) => { if (i % seeds.length === k) own[q] = kinds[q]; }); if (main) own[main] = 3; loot.forEach((q, i) => { if (deep[i % deep.length] === k) own[q] = kinds[q]; });
       const what = main ? (KINDS[main].one || KINDS[main].name) + ' Workings' : 'Workings', dx = s % cols / cols, dy = ((s / cols) | 0) / rows, way = (dy < 0.4 ? 'North' : dy > 0.6 ? 'South' : '') + (dx < 0.35 ? (dy < 0.4 || dy > 0.6 ? ' West' : 'West') : dx > 0.65 ? (dy < 0.4 || dy > 0.6 ? ' East' : 'East') : ''); let name = what; if (names.has(name) && way) name = way + ' ' + what; for (let i = 2; names.has(name); i++) name = what + ' ' + i; names.add(name);
-      const again = Math.floor(k / Math.max(1, veins.length)); return { id: U.uid('sec'), n: k + 1, name, color: main ? U.shade(KINDS[main].color, -0.3 * (again % 3)) : TINT[k % TINT.length], kinds: own, rich: null }; // tinted like its ore, darker the second time
+      const again = Math.floor(k / Math.max(1, mains.length)); return { id: U.uid('sec'), n: k + 1, name, color: main ? U.shade(KINDS[main].color, -0.3 * (again % 3)) : TINT[k % TINT.length], kinds: own, rich: null }; // tinted like its ore, darker the second time
     });
     const z = new Uint8Array(N); for (let i = 0; i < N; i++) z[i] = who[i] + 1; cave.zones = MA.Cave.enc(z); return count;
   };
@@ -112,7 +133,7 @@
   wrap(E, 'layerList', function (base) { const l = base.call(this); if (O.isMine(this.marker) && app().dmMode) l.splice(1, 0, ['sections', 'Mine sections']); return l; });
 
   // ---------------------------------------------------------------- tools: place one ore, paint a section
-  wrap(E, 'open', function (base, ...a) { this.zoneAt = null; return base.apply(this, a); });
+  wrap(E, 'open', function (base, w, m, c) { this.zoneAt = null; if (O.isMine(m) && m.finds && m.finds.due) { if (/1/.test(c.grid || '')) { if (m.finds.was) { shift(c, m.finds.was, m.finds.kinds); delete m.finds.was; } O.settle(c, m); app().changed(); } else delete m.finds.due; } return base.call(this, w, m, c); });
   wrap(E, 'toolSections', function (base) {
     const l = base.call(this), at = l.findIndex((s) => s.title === 'Camp & Mining') + 1, place = Object.entries(KINDS).filter(([k]) => vein(k)).map(([k, q]) => ({ id: 'place:decor:ore-' + k, label: q.one || q.name, icon: q.g === 'gem' ? 'gems' : 'ore', swatch: q.color, draggable: true, hint: `Click to place a vein of ${q.name.toLowerCase()}. Hold Shift while dragging to place many.` }));
     l.splice(at, 0, { title: 'Ores & Gems', items: place }); if (O.isMine(this.marker) && app().dmMode) l.splice(2, 0, { title: 'Mine Sections', items: [{ id: 'zone:paint', label: 'Paint section', icon: 'treasure-map', hint: 'Drag over the tunnels that belong to the open section. [ and ] change the brush size.' }, { id: 'zone:rub', label: 'Rub out', icon: 'trash-can', hint: 'Drag to take tunnels out of any section. Nothing in the mine is deleted.' }] }); return l;
@@ -128,43 +149,54 @@
     for (let y = Math.max(0, Math.round(cy - r)); y <= Math.min(c.rows - 1, Math.round(cy + r)); y++) for (let x = Math.max(0, Math.round(cx - r)); x <= Math.min(c.cols - 1, Math.round(cx + r)); x++) if ((r === 0 || Math.hypot(x - cx, y - cy) <= r + 0.25) && z[y * c.cols + x] !== v) { z[y * c.cols + x] = v; ch = true; }
     if (ch) { c.zones = MA.Cave.enc(z); app().requestRender(); }
   });
-  wrap(E, 'pointerUp', function (base, ...a) { const zone = this.drag && this.drag.kind === 'paint' && this.tool.startsWith('zone:'); base.apply(this, a); if (zone) UI.refreshPanel(); });
+  wrap(E, 'pointerUp', function (base, ...a) { const zone = this.drag && this.drag.kind === 'paint' && this.tool.startsWith('zone:'); base.apply(this, a); if (zone) { if (this.g.some((v) => v === 1)) O.settle(this.cave, this.marker); app().requestRender(); UI.refreshPanel(); } });
 
   // ---------------------------------------------------------------- the right panel
   const icon = (n) => MA.icon.svg(n), btn = (label, action, o) => h('button', Object.assign({ type: 'button', class: 'btn' + (o && o.primary ? ' primary' : ''), onclick: action }, o && o.disabled ? { disabled: true } : {}), label);
   const select = (label, opts, v, set) => { const s = h('select', { 'aria-label': label }, opts.map(([k, n]) => h('option', { value: k, selected: String(k) === String(v) }, n))); s.addEventListener('change', () => set(s.value)); return s; };
-  // tick what is found, then say how much of each
-  const picker = (kinds, change) => {
-    const box = h('div', { class: 'or-pick' }); for (const [g, title] of GROUPS) box.append(h('div', { class: 'or-g' }, title), h('div', { class: 'or-chips' }, Object.entries(KINDS).filter(([, q]) => q.g === g).map(([k, q]) => h('button', { type: 'button', class: 'or-chip' + (kinds[k] ? ' on' : ''), 'aria-pressed': String(!!kinds[k]), onclick: () => change((l) => { if (l[k]) delete l[k]; else l[k] = Object.values(l).includes(3) || !vein(k) ? 2 : 3; }) }, h('i', { style: { background: q.color } }), q.name))));
-    const list = ranked(kinds); if (list.length) box.appendChild(h('div', { class: 'or-rows' }, list.map((k) => h('div', { class: 'or-row' }, h('i', { style: { background: KINDS[k].color } }), h('span', {}, KINDS[k].name), select('How much ' + KINDS[k].name, vein(k) ? LEVEL : [[3, 'Plenty'], [2, 'Some'], [1, 'A little']], kinds[k], (v) => change((l) => { l[k] = +v; })))))); return box;
+  // one slider for each ore, gem and treasure; `list` leaves out what is impossible in the whole mine
+  const picker = (kinds, change, list, where) => {
+    const box = h('div', { class: 'or-pick' }); for (const [g, title] of GROUPS) { const rows = Object.entries(KINDS).filter(([k, q]) => q.g === g && (!list || list[k])); if (!rows.length) continue; box.append(h('div', { class: 'or-g' }, title), ...rows.map(([k, q]) => {
+      const word = h('output', {}, LEVEL[step(kinds[k])][1]), key = where + k, s = h('input', { type: 'range', min: 0, max: LEVEL.length - 1, step: 1, value: step(kinds[k]), 'aria-label': 'Abundance of ' + q.name.toLowerCase(), 'aria-valuetext': word.textContent, 'data-or': key }), row = h('label', { class: 'or-row' + (kinds[k] ? '' : ' none') }, h('i', { style: { background: q.color } }), h('span', {}, q.name), s, word);
+      s.addEventListener('input', () => { const v = LEVEL[+s.value]; word.textContent = v[1]; s.setAttribute('aria-valuetext', v[1]); row.classList.toggle('none', !v[0]); });
+      s.addEventListener('change', () => { const v = LEVEL[+s.value][0]; change((l) => { if (v) l[k] = v; else delete l[k]; }, k, v); const el = document.querySelector(`#panel [data-or="${key}"]`); if (el) el.focus({ preventScroll: true }); }); return row; })); }
+    return box;
   };
   const line = (label, el) => h('div', { class: 'or-line' }, h('span', {}, label), el), sum = (r) => `${r.veins} vein${r.veins === 1 ? '' : 's'}${r.loot ? ` and ${r.loot} treasure${r.loot === 1 ? '' : 's'}` : ''}`;
   const finds = (ed, m, cave, title) => {
-    const f = O.finds(m, cave), edit = (fn) => { ed.checkpoint(); fn(own(m, cave)); app().changed(); UI.refreshPanel(); };
-    return h('div', { class: 'or-sec' }, h('div', { class: 'form-h' }, title), h('p', { class: 'hint' }, say(f.kinds) + '.'), picker(f.kinds, (fn) => edit((q) => fn(q.kinds))), line('How rich it is', select('How rich the mine is', RICH, f.rich || 2, (v) => edit((q) => { q.rich = +v; }))), ranked(f.kinds).some((k) => !vein(k)) ? h('label', { class: 'fld chk' }, h('input', { type: 'checkbox', checked: !!f.hide, onchange: (e) => edit((q) => { q.hide = e.target.checked; }) }), h('span', {}, 'Hide the treasures from players')) : null);
+    // in the mine it changes at once; from the world map it changes when the mine is next entered
+    const f = O.finds(m, cave), edit = (fn) => { ed.checkpoint(); const q = own(m, cave); fn(q); if (ed.kind === 'cave') { if (cave.grid && ed.g.some((v) => v === 1)) O.settle(cave, m); app().requestRender(); } else q.due = true; app().changed(); UI.refreshPanel(); };
+    const slide = (fn) => edit((q) => { const was = clone(q.kinds); fn(q.kinds); if (ed.kind === 'cave') shift(cave, was, q.kinds); else if (!q.was) q.was = was; });
+    return h('div', { class: 'or-sec' }, h('div', { class: 'form-h' }, title), h('p', { class: 'hint' }, say(f.kinds) + '.'), picker(f.kinds, slide, null, 'm:'), h('div', { class: 'btn-row' }, btn('Set all to Impossible', () => edit((q) => { q.kinds = {}; }), { disabled: !ranked(f.kinds).length })), line('Veins in the mine', select('How many veins the mine has', RICH, f.rich || 2, (v) => edit((q) => { q.rich = +v; }))), ranked(f.kinds).some((k) => !vein(k)) ? h('label', { class: 'fld chk' }, h('input', { type: 'checkbox', checked: !!f.hide, onchange: (e) => edit((q) => { q.hide = e.target.checked; }) }), h('span', {}, 'Hide the treasures from players')) : null);
   };
   let parts = 4;
   O.panel = (ed) => {
-    const m = ed.marker, c = ed.cave; if (!O.isMine(m) || !app().dmMode) return null; const secs = c.sections || [], box = finds(ed, m, c, 'Found in this mine'), dug = ed.g.some((v) => v === 1), edit = (fn) => { ed.checkpoint(); const r = fn(); ed.sel = null; app().changed(); app().requestRender(); UI.refreshPanel(); return r; };
+    const m = ed.marker, c = ed.cave; if (!O.isMine(m) || !app().dmMode) return null; const secs = c.sections || [], box = finds(ed, m, c, 'Found in this mine'), dug = ed.g.some((v) => v === 1), base = O.finds(m, c).kinds, stray = dug ? O.strays(c, m) : [], edit = (fn) => { ed.checkpoint(); const r = fn(); ed.sel = null; app().changed(); app().requestRender(); UI.refreshPanel(); return r; };
     const now = wishes(c, m), late = (n) => dug && !!(m.finds || secs.length) && (c.laidFor || {})[n] !== now[n], stale = Object.keys(now).some(late);
-    box.append(h('div', { class: 'btn-row' }, btn('Spawn them in the mine', () => MA.dom.toast(sum(edit(() => O.lay(c, m))) + ' spawned.'), { primary: stale, disabled: !dug })), h('p', { class: 'hint' }, dug ? 'Replaces the veins and treasures the app put here. Anything you placed or changed yourself stays.' : 'Dig some tunnels first, then spawn them.'));
+    box.append(h('div', { class: 'btn-row' }, btn('Spawn them in the mine', () => MA.dom.toast(sum(edit(() => O.lay(c, m))) + ' spawned.'), { primary: stale, disabled: !dug })), h('p', { class: 'hint' }, !dug ? 'Dig some tunnels first, then spawn them.' : stale ? 'What is in the mine does not match these settings yet. Move a slider or press this button to bring it in line.' : 'The mine follows the sliders straight away. This button puts everything in new places. Anything you placed or changed yourself stays.'));
+    if (stray.length && !stale) box.append(h('p', { class: 'hint or-stray' }, `You placed or changed ${stray.length === 1 ? 'a vein' : stray.length + ' veins'} here of an ore that is Impossible: ${[...new Set(stray.map((o) => KINDS[O.of(o)].name.toLowerCase()))].join(', ')}.`), h('div', { class: 'btn-row' }, btn(stray.length === 1 ? 'Remove it' : 'Remove them', () => edit(() => { const gone = new Set(stray); c.objects = c.objects.filter((o) => !gone.has(o)); }))));
     box.appendChild(h('div', { class: 'form-h' }, 'Sections of the mine'));
-    if (!secs.length) box.appendChild(h('p', { class: 'hint' }, 'Give each part of the mine its own ores, such as copper in the north and iron in the south.'));
-    for (const s of secs) { const on = ed.zoneAt === s.id, row = h('div', { class: 'or-part' + (on ? ' on' : '') }, h('button', { type: 'button', class: 'or-head', 'aria-expanded': String(on), onclick: () => { ed.zoneAt = on ? null : s.id; app().requestRender(); UI.refreshPanel(); } }, h('i', { style: { background: s.color } }), h('span', {}, h('b', {}, s.name), h('small', {}, s.kinds ? say(s.kinds) : 'Same as the whole mine')))); box.appendChild(row); if (!on) continue;
+    if (!secs.length) box.appendChild(h('p', { class: 'hint' }, 'Give each part of the mine its own ores, such as copper in the north and iron in the south.')); else if (secs.some((s) => s.kinds)) box.appendChild(h('p', { class: 'hint' }, 'A section can have its own amounts, and the sliders above turn every section up or down together. What is Impossible in the mine is Impossible everywhere in it.'));
+    for (const s of secs) { const on = ed.zoneAt === s.id, row = h('div', { class: 'or-part' + (on ? ' on' : '') }, h('button', { type: 'button', class: 'or-head', 'aria-expanded': String(on), onclick: () => { ed.zoneAt = on ? null : s.id; app().requestRender(); UI.refreshPanel(); } }, h('i', { style: { background: s.color } }), h('span', {}, h('b', {}, s.name), h('small', {}, s.kinds ? say(allowed(s, base)) : 'Same as the whole mine')))); box.appendChild(row); if (!on) continue;
       row.appendChild(h('div', { class: 'or-body' }, UI.form(s, [{ k: 'name', label: 'Name' }, { k: 'color', label: 'Colour on the map', type: 'color' }], () => app().requestRender()),
         h('div', { class: 'btn-row' }, btn(ed.tool === 'zone:paint' ? 'Stop painting' : 'Paint its tunnels', () => { app().setTool(ed.tool === 'zone:paint' ? 'select' : 'zone:paint'); UI.refreshPanel(); }), btn('Rub out', () => { app().setTool('zone:rub'); UI.refreshPanel(); })),
-        h('label', { class: 'fld chk' }, h('input', { type: 'checkbox', checked: !s.kinds, onchange: (e) => edit(() => { s.kinds = e.target.checked ? null : clone(O.finds(m, c).kinds); }) }), h('span', {}, 'Same as the whole mine')),
-        s.kinds ? picker(s.kinds, (fn) => edit(() => fn(s.kinds))) : null, s.kinds ? line('How rich it is', select('How rich this section is', [['', 'Same as the mine'], ...RICH], s.rich || '', (v) => edit(() => { s.rich = +v || null; }))) : null,
-        h('div', { class: 'btn-row' }, btn('Spawn in this section', () => { const r = edit(() => O.lay(c, m, s)); MA.dom.toast(r.veins + r.loot ? `${sum(r)} spawned in ${s.name}.` : 'Nothing fits here yet. Paint some tunnels into this section first.'); }, { primary: late(s.n), disabled: !dug }), btn('Remove section', () => edit(() => { const z = zonesOf(c); for (let i = 0; i < z.length; i++) if (z[i] === s.n) z[i] = 0; c.zones = MA.Cave.enc(z); c.sections = secs.filter((q) => q !== s); ed.zoneAt = null; })))));
+        h('label', { class: 'fld chk' }, h('input', { type: 'checkbox', checked: !s.kinds, onchange: (e) => edit(() => { s.kinds = e.target.checked ? null : clone(base); O.settle(c, m, s); }) }), h('span', {}, 'Same as the whole mine')),
+        s.kinds ? (ranked(base).length ? picker(s.kinds, (fn) => edit(() => { s.kinds = clone(allowed(s, base)); fn(s.kinds); O.settle(c, m, s); }), base, s.id + ':') : h('p', { class: 'hint' }, 'Everything is Impossible in this mine. Raise a slider for the whole mine first.')) : null, s.kinds ? line('Veins here', select('How many veins this section has', [['', 'Same as the mine'], ...RICH], s.rich || '', (v) => edit(() => { s.rich = +v || null; O.settle(c, m, s); }))) : null,
+        h('div', { class: 'btn-row' }, btn('Spawn in this section', () => { const r = edit(() => O.lay(c, m, s)); MA.dom.toast(r.veins + r.loot ? `${sum(r)} spawned in ${s.name}.` : 'Nothing fits here yet. Paint some tunnels into this section first.'); }, { primary: late(s.n), disabled: !dug }), btn('Remove section', () => edit(() => { const z = zonesOf(c); for (let i = 0; i < z.length; i++) if (z[i] === s.n) z[i] = 0; c.zones = MA.Cave.enc(z); c.sections = secs.filter((q) => q !== s); ed.zoneAt = null; O.settle(c, m); })))));
     }
     box.appendChild(h('div', { class: 'btn-row' }, btn('Add a section', () => { edit(() => addSection(ed)); app().setTool('zone:paint'); UI.refreshPanel(); }), h('span', { class: 'or-split' }, btn('Split it for me', async () => {
       if (secs.length && !(await MA.dom.confirm('Split the mine again?', 'This replaces the sections you have now. You can undo it with Ctrl+Z.'))) return; const r = edit(() => { ed.zoneAt = null; return O.split(c, m, parts) ? O.lay(c, m) : null; }); MA.dom.toast(r ? `Split into ${parts} sections. ${sum(r)} spawned.` : 'There is not enough dug out to split.'); }, { disabled: !dug }), select('How many sections', [2, 3, 4, 5, 6, 7, 8].map((n) => [n, 'into ' + n]), parts, (v) => { parts = +v; })))); return box;
   };
+  // the same sliders in the dialog that makes the mine
+  O.setup = (m) => {
+    const f = clone(m.finds || { kinds: USUAL, rich: 2, hide: false }), sum = h('p', { class: 'hint' }), pick = h('div', { class: 'or-two' }); let split = 0; const show = () => { sum.textContent = say(f.kinds) + '.'; }, draw = () => { pick.replaceChildren(picker(f.kinds, (fn) => { fn(f.kinds); show(); }, null, 'd:')); show(); }; draw();
+    return { el: h('div', { class: 'or-sec' }, h('div', { class: 'ts-opts-t' }, 'WHAT CAN BE FOUND HERE'), sum, pick, h('div', { class: 'btn-row' }, btn('Set all to Impossible', () => { f.kinds = {}; draw(); })), line('Veins in the mine', select('How many veins the mine has', RICH, f.rich || 2, (v) => { f.rich = +v; })), line('Sections with their own main ore', select('How many sections', [[0, 'None'], ...[2, 3, 4, 5, 6, 7, 8].map((n) => [n, String(n)])], 0, (v) => { split = +v; }))), read: () => { delete f.due; delete f.was; return { finds: f, parts: split }; } };
+  };
   // on the world map: a mine, or the mine of a mining town
   wrap(UI, 'propsPanel', function (base, ed, ...a) {
     const el = base.call(this, ed, ...a); try {
-      if (!ed || ed.kind !== 'world' || !app().dmMode || !ed.sel || ed.sel.type !== 'settlement' || (ed.multiList && ed.multiList()) || el.classList.contains('ld-panel')) return el; const s = ed.getSel(), m = O.isMine(s) ? s : MA.hasMine(s) ? s.mine || MA.mineOf(s) : null; if (!m) return el;
-      const cave = m.caveId && ed.world.caves && ed.world.caves[m.caveId], box = finds(ed, m, cave, m === s ? 'Found in this mine' : 'Found in its mine'); box.appendChild(h('p', { class: 'hint' }, cave ? 'Enter the mine to spawn them, or to give its sections their own ores.' : 'The mine is filled with these when you first enter it and have its tunnels generated.'));
+      if (!ed || ed.kind !== 'world' || !app().dmMode || !ed.sel || !['settlement', 'marker'].includes(ed.sel.type) || (ed.multiList && ed.multiList()) || el.classList.contains('ld-panel')) return el; const s = ed.getSel(), m = O.isMine(s) ? s : ed.sel.type === 'settlement' && MA.hasMine(s) ? s.mine || MA.mineOf(s) : null; if (!m) return el;
+      const cave = m.caveId && ed.world.caves && ed.world.caves[m.caveId], box = finds(ed, m, cave, m === s ? 'Found in this mine' : 'Found in its mine'); box.appendChild(h('p', { class: 'hint' }, cave ? 'The mine follows these when you next enter it. Its sections can have their own amounts.' : 'The mine is filled with these when you first enter it and have its tunnels generated.'));
       const at = [...el.children].find((q) => q.classList.contains('form')); if (at && at.nextSibling) el.insertBefore(box, at.nextSibling); else el.appendChild(box);
     } catch (e) { console.error(e); } return el;
   });

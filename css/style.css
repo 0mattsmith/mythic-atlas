@@ -23,6 +23,8 @@ svg.gi { width: 1.25em; height: 1.25em; fill: currentColor; vertical-align: -0.2
   background: linear-gradient(#f6ebcf, #e2cf9f); border: 1px solid #6b4e33; outline: 1px solid rgba(201,162,39,.7); outline-offset: -4px; border-radius: 6px; padding: 5px 7px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
 .crumb { display: flex; align-items: center; gap: 6px; background: transparent; border: 1px solid transparent; color: var(--ink); border-radius: 4px; padding: 4px 9px; cursor: pointer; font-family: var(--hand); font-size: 15px; white-space: nowrap; max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
 .crumb span { overflow: hidden; text-overflow: ellipsis; }
+.crumb.crumb-set { cursor: pointer; } .crumb.crumb-set:hover { background: rgba(139,42,42,.2); } .crumb.crumb-set svg:last-child { width: 15px; height: 15px; margin-left: 1px; opacity: .8; transition: transform .3s; } .crumb.crumb-set:hover svg:last-child { transform: rotate(60deg); opacity: 1; }
+.this-world.flash { animation: head-flash 1.3s ease-out; } @keyframes head-flash { 0%, 45% { background: rgba(212,160,23,.45); } }
 .crumb.current { background: rgba(139,42,42,.1); border-color: rgba(139,42,42,.35); color: #5a1414; cursor: default; }
 .crumb:not(.current):hover { background: #fff6dc; border-color: #a88a50; }
 .crumb svg { fill: #6b2a1a; width: 20px; height: 20px; }

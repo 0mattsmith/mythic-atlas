@@ -125,7 +125,9 @@
     P.append(h('div', { class: 'wp-head' }, tab('now', 'Now'), tab('start', 'Start one'), tab('kinds', 'Kinds'), h('button', { type: 'button', class: 'wp-x', title: 'Close', 'aria-label': 'Close', onclick: E.close }, '✕')), body); ({ now: nowBody, start: startBody, kinds: kindsBody })[E.tab](body, w); body.scrollTop = top;
   };
   const badge = () => { const b = $('#wb-events'); if (!b || !world()) return; const n = app().dmMode ? (EV.read(world()).asks || []).length : 0, on = !!E.panel, k = n + '|' + on; if (b._k === k) return; b._k = k; b.classList.toggle('on', on); b.querySelector('i').textContent = n || ''; b.title = n ? EV.count(n, 'event waits', 'events wait') + ' for your word' : 'Storms, plagues, festivals and other events'; };
-  wrap(S, 'build', function (base) { base.call(this); const o = $('#wb-open'); if (o && !$('#wb-events')) o.after(h('button', { id: 'wb-events', class: 'wbtn', type: 'button', html: icon('lightning-storm') + '<span>Events</span><i></i>', onclick: () => (E.panel ? E.close() : E.open(E.tab)) })); });
+  // a storm cloud that stays clear at this size, when the bar shows icons only
+  const STORM = '<svg viewBox="0 0 24 24"><path d="M6.5 14a4.8 4.8 0 0 1-.6-9.5A6.3 6.3 0 0 1 17.9 5.600 4.300 4.300 0 0 1 18.300 14H15l1.300-3.200h-5L8.900 14z"/><path d="M12.300 11.800h3.500L13.900 15.600h3.300L10 23.500l1.900-5.600H8.700z"/></svg>';
+  wrap(S, 'build', function (base) { base.call(this); const o = $('#wb-open'); if (o && !$('#wb-events')) o.after(h('button', { id: 'wb-events', class: 'wbtn', type: 'button', html: STORM + '<span>Events</span><i></i>', onclick: () => (E.panel ? E.close() : E.open(E.tab)) })); });
   wrap(S, 'open', function (base, ...a) { if (E.panel) E.close(); return base.apply(this, a); }); wrap(S, 'refresh', function (base, ...a) { const r = base.apply(this, a); E.refresh(a[0]); return r; }); wrap(S, 'bar', function (base) { const r = base.call(this); badge(); return r; });
   if ($('#warbar') && !$('#wb-events')) S.build();
 

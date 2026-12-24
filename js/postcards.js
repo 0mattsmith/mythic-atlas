@@ -20,7 +20,7 @@
   const { h } = MA.dom, U = MA.util, UI = MA.ui, P = MA.Postcards = {};
   const N = P.NAME = { one: 'Vista', many: 'Vistas', a: 'vista', all: 'vistas' }; // what the app calls them, everywhere
   const VERSION = 2; // raise it when the painter changes, so that old pictures are painted again
-  const NEAR = 34, KEEP = 300, STORE = 600, AHEAD = 120, VIEWS = 8, FILES = ['js/vendor/three.min.js', 'js/postcard/models.js', 'js/postcard/things.js', 'js/postcard/land.js', 'js/postcard/paint.js', 'js/postcard/soft.js', 'js/postcard/worker.js'];
+  const NEAR = 34, KEEP = 300, STORE = 600, AHEAD = 120, VIEWS = 8, FILES = ['js/vendor/three.min.js', 'js/postcard/models.js', 'js/postcard/things.js', 'js/postcard/land.js', 'js/postcard/grand.js', 'js/postcard/paint.js', 'js/postcard/soft.js', 'js/postcard/worker.js'];
   const world = () => MA.app && MA.app.world;
 
   // everything that is not a settlement (realms, waters, caves…) is described by js/vistas.js. Such a subject has .vista

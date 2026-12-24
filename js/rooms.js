@@ -1,7 +1,7 @@
 /* D&D Map Builder - exploring interiors: the way in.
    Adds "Explore inside" to the Building View and the Cave View, and the setting for how interiors are explored
    (walking, clicking through, or both). Everything heavy, js/rooms/*.js and the 3D models, is only loaded the
-   first time somebody goes inside. Exploring never changes the world.
+   first time somebody goes inside. Exploring never changes the world, except that climbing out of an abandoned mineshaft puts it on the map.
    Part of the main app: it does not need the 3D Explore or 3D Workshop add-ons.
    Preferences (MA.Prefs): interiorStyle 'both' | 'walk' | 'scenes'; interiorLast, the style used last. */
 'use strict';
@@ -30,7 +30,7 @@
       const a = MA.app; if (!R.canOpen() || a.transitioning || R.busy || (MA.RM && MA.RM.View && MA.RM.View.on)) return;
       R.busy = true; btn.disabled = true; btn.classList.add('wait');
       try {
-        await load(); if (!R.canOpen()) return; const o = { dm: a.dmMode, night: a.night }; let place, floor = 0;
+        await load(); if (!R.canOpen()) return; const o = { dm: a.dmMode, night: a.night }, ce = a.caveEd; if (a.mode === 'cave') { o.go = MA.Shafts.ways(ce); const up = MA.Shafts.linked(ce.marker) && !ce.via && ce.cave.objects.find((q) => q.way); o.begin = ce.begin || (up && up.id); } let place, floor = 0;
         if (a.mode === 'interior') { place = MA.RM.building(a.intEd.b, a.intEd.it, o); floor = a.intEd.it.cur || 0; } else place = MA.RM.cave(a.caveEd.cave, a.caveEd.marker, o);
         if (!place) { MA.dom.toast('There is nothing to walk on yet. Dig out some floor first.'); return; }
         await MA.RM.View.open(place, floor);

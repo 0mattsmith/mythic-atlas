@@ -8,63 +8,6 @@
   const toolPrefs = JSON.parse(localStorage.getItem('ma:toolPrefs') || '{}'); // per editor: { favSecs, hidden: [section titles], favTools: [tool ids] }
   UI.tab = 'props';
 
-  // ---------- the bars over the map ----------
-  // The grip on a bar's side drags it anywhere on the map (class free). The place is kept as a share of the free room, so the bar
-  // stays on screen at every window size. place() puts the bar where it belongs; o.width and o.left say how wide it is and where it
-  // starts when that differs from what is drawn. A bar sends a 'moved' event whenever its place changes.
-  const EDGE = 4, MINIMAP = 244; // the room the small map takes at the bottom right
-  const movable = (bar, KEY, place, o = {}) => {
-    const stage = $('#stage'), m = { at: null }, width = o.width || (() => bar.offsetWidth), left = o.left || (() => bar.offsetLeft);
-    try { const q = JSON.parse(localStorage.getItem(KEY)); if (q && q.every(Number.isFinite)) m.at = q; } catch (e) { /* its usual place */ }
-    const free = () => [Math.max(1, stage.clientWidth - width() - EDGE * 2), Math.max(1, stage.clientHeight - bar.offsetHeight - EDGE * 2)];
-    const keep = (q) => { m.at = q; if (q) localStorage.setItem(KEY, JSON.stringify(q)); else localStorage.removeItem(KEY); place(); };
-    const moveTo = (x, y) => { const [w, t] = free(); m.at = [U.clamp((x - EDGE) / w, 0, 1), U.clamp((y - EDGE) / t, 0, 1)]; place(); };
-    m.spot = () => { const [w, t] = free(); return [Math.round(EDGE + m.at[0] * w), Math.round(EDGE + m.at[1] * t)]; };
-    const grip = h('button', { type: 'button', class: 'wb-grip', title: 'Drag to move this bar. Double-click to put it back.', 'aria-label': 'Move this bar with the arrow keys. Home puts it back.' }); bar.prepend(grip);
-    let drag = null;
-    grip.addEventListener('pointerdown', (e) => { if (e.button) return; drag = { x: e.clientX, y: e.clientY, l: left(), t: bar.offsetTop, on: false }; grip.setPointerCapture(e.pointerId); });
-    grip.addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.on && Math.hypot(dx, dy) < 4) return; drag.on = true; bar.classList.add('dragging'); moveTo(drag.l + dx, drag.t + dy); });
-    const drop = () => { if (drag && drag.on) keep(m.at); drag = null; bar.classList.remove('dragging'); }; grip.addEventListener('pointerup', drop); grip.addEventListener('pointercancel', drop);
-    grip.addEventListener('dblclick', () => keep(null));
-    grip.addEventListener('keydown', (e) => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], n = e.shiftKey ? 64 : 16; if (d) { moveTo(left() + d[0] * n, bar.offsetTop + d[1] * n); keep(m.at); } else if (e.key === 'Home') keep(null); else return; e.preventDefault(); e.stopPropagation(); });
-    bar.putBack = () => keep(null); return m;
-  };
-
-  // The zoom bar: a magnifying glass that rolls the slider out and back up. The glass stays where it is: near the right edge of the
-  // map the slider rolls out to the left instead (class left).
-  const zoomBar = () => {
-    const bar = $('#zoombar'), stage = $('#stage'); if (!bar || !stage) return; const KEY = 'ma:zoomOpen'; let open = localStorage.getItem(KEY) === '1', x = 12;
-    const inner = h('div', { class: 'zb-in' }), roll = h('div', { class: 'zb-roll', id: 'zb-roll' }, inner); inner.append(...bar.childNodes); bar.removeAttribute('title');
-    const glass = h('button', { id: 'zb-glass', type: 'button', 'aria-controls': 'zb-roll', html: MA.icon.svg('magnifying-glass'), onclick: () => { open = !open; localStorage.setItem(KEY, open ? '1' : '0'); place(); } }); bar.append(glass, roll);
-    const base = () => bar.offsetWidth - roll.offsetWidth;
-    const place = () => {
-      const text = open ? 'Hide the zoom slider' : 'Show the zoom slider'; glass.title = text; glass.setAttribute('aria-label', text); glass.setAttribute('aria-expanded', String(open)); bar.classList.toggle('open', open);
-      if (!bar.offsetWidth) return; const range = $('#zb-range'); range.style.width = ''; const over = m.at ? 0 : 12 + base() + inner.offsetWidth + MINIMAP - stage.clientWidth; if (over > 0) range.style.width = Math.max(50, range.offsetWidth - over) + 'px'; const full = inner.offsetWidth; roll.style.width = (open ? full : 0) + 'px'; bar.classList.toggle('free', !!m.at);
-      if (m.at) { const room = stage.clientWidth - EDGE, [l, t] = m.spot(), w = base(), toLeft = l + w + full > room && l - full >= EDGE; x = l; bar.classList.toggle('left', toLeft); bar.style.left = (toLeft ? l + w - bar.offsetWidth : Math.max(EDGE, Math.min(l, room - bar.offsetWidth))) + 'px'; bar.style.top = t + 'px'; }
-      else { bar.classList.remove('left'); bar.style.left = bar.style.top = ''; x = bar.offsetLeft; }
-      bar.dispatchEvent(new Event('moved'));
-    };
-    const m = movable(bar, 'ma:zoomBarAt', () => place(), { width: base, left: () => x });
-    const seen = new ResizeObserver(place); seen.observe(stage); seen.observe(bar); seen.observe(inner); place();
-  };
-  zoomBar();
-
-  // The world bar: one place for what acts on the living world: the season, War, Events and so on. Files add their own buttons (class
-  // wbtn, with an icon and a span) to it. It sits beside the zoom bar and clear of the small map while there is room, otherwise just
-  // above the zoom bar, and drops its words (class short) only when even that is too narrow. Class down means there is little room
-  // above it, so menus open below.
-  UI.worldBar = () => {
-    let bar = $('#worldbar'); if (bar) return bar; const stage = $('#stage'), zoom = $('#zoombar'); if (!stage || !zoom) return null;
-    bar = h('div', { id: 'worldbar', role: 'toolbar', 'aria-label': 'World' }); zoom.after(bar); const HOME = 12;
-    const m = movable(bar, 'ma:worldBarAt', () => place());
-    const place = () => {
-      if (!bar.offsetWidth) return; const room = stage.clientWidth, left = zoom.classList.contains('free') ? HOME : zoom.offsetLeft + zoom.offsetWidth + 10; bar.classList.remove('short', 'above', 'down'); bar.classList.toggle('free', !!m.at); bar.style.top = '';
-      if (m.at) { if (bar.offsetWidth > room - EDGE * 2) bar.classList.add('short'); const [x, y] = m.spot(); bar.style.left = x + 'px'; bar.style.top = y + 'px'; bar.classList.toggle('down', y < 150); bar.dispatchEvent(new Event('moved')); return; }
-      const above = left > HOME && bar.offsetWidth > room - left - MINIMAP; bar.classList.toggle('above', above); if (bar.offsetWidth > room - (above ? HOME : left) - MINIMAP) bar.classList.add('short'); bar.style.left = (above ? HOME : left) + 'px'; bar.dispatchEvent(new Event('moved'));
-    };
-    const seen = new ResizeObserver(place); seen.observe(stage); seen.observe(bar); zoom.addEventListener('moved', place); new MutationObserver(place).observe(bar, { childList: true, subtree: true, characterData: true }); return bar;
-  };
-
   // ---------- left toolbar ----------
   // the user's order first; a section that is new since then stays after the one it normally follows
   // two sections can share a title (a town has two called Military), so each gets a key of its own
@@ -233,7 +176,7 @@
           if (ed.tool.startsWith('terrain:')) flds.push({ label: 'Terrain brushes may create new land over water', type: 'checkbox', get: () => ed.createLand, set: (_, v) => { ed.createLand = v; }, noHistory: true });
           wrap.appendChild(UI.form({}, flds, () => app.requestRender())); wrap.appendChild(h('p', { class: 'hint' }, 'Tip: [ and ] change brush size. The smallest sizes paint inside a single map square, so zoom in for fine detail. Hold Space or use the middle mouse button to pan while painting.')); }
         if (ed.tool === 'label') wrap.appendChild(UI.form({}, [{ label: 'Label style', type: 'select', opts: [['region', 'Kingdom / region'], ['water', 'Sea / water'], ['place', 'Place name']], get: () => ed.labelStyle, set: (_, v) => { ed.labelStyle = v; }, noHistory: true }]));
-        wrap.appendChild(h('div', { class: 'form-h' }, 'This World'));
+        wrap.appendChild(h('div', { class: 'form-h this-world' }, 'This World'));
         wrap.appendChild(UI.form(w, [{ k: 'name', label: 'World name', noHistory: true }], () => UI.updateBreadcrumb()));
         wrap.appendChild(h('div', { class: 'stats' }, h('div', {}, h('b', {}, w.W + ' × ' + w.H), ' cells'), h('div', {}, h('b', {}, String(w.settlements.length)), ' settlements'), h('div', {}, h('b', {}, String(Object.keys(w.towns).length)), ' towns designed'), h('div', {}, h('b', {}, String(w.lines.filter((l) => l.kind === 'river').length)), ' rivers')));
         wrap.appendChild(UI.buttons([{ label: 'Random world…', icon: 'perspective-dice-six-faces-random', action: () => app.newWorldDialog(true) }]));
@@ -346,13 +289,19 @@
   // ---------- breadcrumb ----------
   UI.updateBreadcrumb = () => {
     const app = MA.app; const bc = $('#crumbs'); if (!bc || !app.world) return; bc.innerHTML = '';
-    const crumb = (icon, label, onclick, cur) => h('button', { class: 'crumb' + (cur ? ' current' : ''), onclick, title: cur && app.mode === 'world' ? 'Click to rename this world' : label, html: MA.icon.svg(icon) + '<span>' + U.esc(label) + '</span>' });
-    if (app.mode !== 'world') bc.appendChild(h('button', { class: 'crumb-back', title: 'Go up a level', onclick: () => (app.mode === 'interior' ? app.exitToTown() : app.exitToWorld()) }, '◂ Back'));
-    bc.appendChild(crumb('treasure-map', app.world.name, app.mode === 'world' ? () => UI.renameWorld() : () => app.exitToWorld(), app.mode === 'world'));
-    if (app.mode === 'cave') { const m = app.caveEd.marker; bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb((MA.MARKERS[m.type] || {}).icon || 'cave-entrance', m.name || 'Cave', null, true)); }
+    const crumb = (icon, label, onclick, cur) => h('button', { class: 'crumb' + (cur ? ' current' : ''), onclick, title: label, html: MA.icon.svg(icon) + '<span>' + U.esc(label) + '</span>' });
+    if (app.mode !== 'world') bc.appendChild(h('button', { class: 'crumb-back', title: 'Go up a level', onclick: () => (app.mode === 'interior' ? app.exitToTown() : app.mode === 'cave' && app.caveEd.via === 'cave' ? MA.Shafts.back() : app.exitToWorld()) }, '◂ Back'));
+    const name = crumb('treasure-map', app.world.name, app.mode === 'world' ? () => UI.worldSettings() : () => app.exitToWorld(), app.mode === 'world'); bc.appendChild(name);
+    if (app.mode === 'world') { name.classList.add('crumb-set'); name.title = 'Settings of this world: ' + app.world.name; name.insertAdjacentHTML('beforeend', MA.icon.svg('cog')); }
+    if (app.mode === 'cave') { const m = app.caveEd.marker, up = app.caveEd.via === 'cave' && MA.Shafts.owner(app.world, m.from); if (up) { bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb('cave-entrance', up.name || 'Cave', () => MA.Shafts.back())); } bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb((MA.MARKERS[m.type] || {}).icon || 'cave-entrance', m.name || 'Cave', null, true)); }
     else if (app.mode !== 'world' && app.townEd.stl) { bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.SETTLEMENTS[app.townEd.stl.type].icon, app.townEd.stl.name, app.mode === 'interior' ? () => app.exitToTown() : null, app.mode === 'town')); }
     if (app.mode === 'interior') { const b = app.intEd.b; bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.BUILDINGS[b.type].icon, (b.name || MA.BUILDINGS[b.type].name) + ' — ' + app.intEd.floor.name, null, true)); }
     document.title = (app.mode === 'world' ? app.world.name : app.mode === 'cave' ? (app.caveEd.marker.name || 'Cave') : app.mode === 'town' ? app.townEd.stl.name : (app.intEd.b.name || 'Interior')) + ' · D&D Map Builder';
+  };
+  // the sidebar of the world itself, which shows while nothing is selected
+  UI.worldSettings = () => {
+    const app = MA.app; if (app.mode !== 'world' || app.transitioning) return; app.setTool('select'); app.worldEd.select(null); UI.setTab('props');
+    const head = $('#panel .this-world'); if (!head) return; if (head.classList.contains('shut')) head.click(); head.scrollIntoView({ block: 'nearest' }); head.classList.add('flash'); setTimeout(() => head.classList.remove('flash'), 1300);
   };
   UI.renameWorld = async () => { const n = await MA.dom.prompt('Rename world', 'World name', MA.app.world.name); if (n && n.trim()) { MA.app.world.name = n.trim(); MA.app.changed(); UI.refreshPanel(); } };
 

@@ -76,7 +76,7 @@
 
   MA.MARKERS = {
     pin: { name: 'Location Pin', icon: 'position-marker' }, dungeon: { name: 'Dungeon / Cave', icon: 'cave-entrance' }, cave: { name: 'Cave', icon: 'mountain-cave' }, treasure: { name: 'Treasure', icon: 'open-treasure-chest' },
-    danger: { name: 'Danger', icon: 'skull-crossed-bones' }, dragon: { name: 'Dragon Lair', icon: 'dragon-head' }, camp: { name: 'Camp', icon: 'camping-tent' },
+    danger: { name: 'Danger', icon: 'skull-crossed-bones' }, dragon: { name: 'Dragon Lair', icon: 'dragon-head' }, mineshaft: { name: 'Abandoned Mineshaft', icon: 'mine-wagon', cave: 'mine', caveDefaults: { mine: true, formations: false, crystals: false, oldcamp: true, cavein: true } }, camp: { name: 'Camp', icon: 'camping-tent' },
     battle: { name: 'Battlefield', icon: 'crossed-swords' }, portal: { name: 'Portal', icon: 'magic-portal' }, quest: { name: 'Quest', icon: 'scroll-unfurled' },
     tower: { name: 'Tower', icon: 'white-tower' }, waterfall: { name: 'Waterfall', icon: 'waterfall' }, monster: { name: 'Monster', icon: 'goblin-head' },
     shrine: { name: 'Standing Stones', icon: 'rune-stone' }, wreck: { name: 'Shipwreck', icon: 'sailboat' }, lighthouse: { name: 'Lighthouse', icon: 'lighthouse' }, volcano: { name: 'Volcano', icon: 'smoking-volcano' },

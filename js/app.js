@@ -67,19 +67,19 @@
     // ---------- cave view (caves, dungeons and lairs on the world map) ----------
     // a mining town's own mine opens in Cave View too
     enterMine(stl) { return stl ? this.enterCave(MA.mineOf(stl)) : undefined; },
-    async enterCave(m) { this.hoverTip(null);
+    async enterCave(m, how = {}) { this.hoverTip(null); // how: { via: 'cave' when it is reached from inside another cave, at: the way in there, begin: where Explore inside starts, auto: no questions }
       if (!m || this.transitioning || !this.caveEd) return; this.transitioning = true; const w = this.world; if (!w.caves) w.caves = {};
       let cave = m.caveId && w.caves[m.caveId];
-      if (!cave) { const opt = await MA.CaveSetup.open(m); if (!opt) { this.transitioning = false; return; } cave = MA.Cave.create(m, U.hashStr(m.id) ^ (w.seed >>> 0), opt); m.caveId = cave.id; w.caves[cave.id] = cave; this.changed(); }
-      const wv = this.worldEd.view; this.worldReturn = { ...wv.cam };
-      const p = this.animateCam(wv, { x: m.x, y: m.y, z: Math.min(wv.maxZ, Math.max(wv.cam.z * 4, 40)) }, 480); setTimeout(() => this.fade(true), 250); await p; await this.fade(true);
-      const ce = this.caveEd; ce.open(w, m, cave); this.mode = 'cave'; this.ed = ce; ce.tool = 'select';
+      if (!cave) { const opt = how.auto && MA.Shafts.is(m) ? MA.Shafts.auto(m) : await MA.CaveSetup.open(m); if (!opt) { this.transitioning = false; return; } cave = MA.Cave.create(m, U.hashStr(m.id) ^ (w.seed >>> 0), opt); m.caveId = cave.id; w.caves[cave.id] = cave; this.changed(); }
+      MA.Shafts.dress(cave, m); const wv = this.worldEd.view, inner = this.mode === 'cave' && this.caveEd.view, from = how.at || (inner ? inner.cam : m); if (!inner) this.worldReturn = { ...wv.cam };
+      const v = inner || wv, p = this.animateCam(v, { x: from.x, y: from.y, z: Math.min(v.maxZ, Math.max(v.cam.z * 4, inner ? 0 : 40)) }, 480); setTimeout(() => this.fade(true), 250); await p; await this.fade(true);
+      const ce = this.caveEd; ce.open(w, m, cave); ce.via = how.via || ''; ce.begin = how.begin || null; this.mode = 'cave'; this.ed = ce; ce.tool = 'select';
       const fz = ce.view.fitZ(cave.W, cave.H, 0.94); Object.assign(ce.view.cam, { x: cave.W / 2, y: cave.H / 2, z: fz * 3 });
       UI.buildToolbar(); UI.refreshPanel(); this.updateTopbar(); this.updateUndoButtons(); this.requestRender(); await this.fade(false);
       await this.animateCam(ce.view, { x: cave.W / 2, y: cave.H / 2, z: fz }, 450); this.transitioning = false;
     },
     async exitCave() {
-      if (this.transitioning) return; this.transitioning = true; const m = this.caveEd.marker; const cv = this.caveEd.view;
+      if (this.transitioning) return; this.transitioning = true; const m = MA.Shafts.top(this.world, this.caveEd.marker); const cv = this.caveEd.view;
       const p = this.animateCam(cv, { x: cv.cam.x, y: cv.cam.y, z: cv.cam.z * 0.3 }, 350); setTimeout(() => this.fade(true), 150); await p; await this.fade(true);
       this.mode = 'world'; this.ed = this.worldEd; const wv = this.worldEd.view; const ret = this.worldReturn || { x: m.x, y: m.y, z: wv.cam.z };
       Object.assign(wv.cam, { x: m.x, y: m.y, z: Math.min(wv.maxZ, ret.z * 4) }); const owner = (this.world.settlements || []).find((s) => s === m || s.mine === m); this.worldEd.sel = owner ? { type: 'settlement', id: owner.id } : { type: 'marker', id: m.id };

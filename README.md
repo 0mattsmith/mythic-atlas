@@ -141,7 +141,8 @@ Besides village, town, city, castle, port, mining and ruins, you can pick a haml
 - **Map styles**: Traditional Parchment, Colourful Fantasy, Ink & Wash, Monochrome Sketch, Sea Chart (with rhumb lines) and Old Vellum. Switch with the style button in the top bar or under Settings.
 - **Zoom**: click the magnifying glass at the bottom left of the map to roll the zoom slider out, and again to roll it up. Its dotted handle moves it, like the bottom bar's.
 - **Clock**: the red hourglass at the end of the bottom bar opens the time controls: play, speed, skip a day, and back to Day 1. It glows and turns while time runs.
-- **Bottom bar**: drag the dotted handle on its left to move the season, War, Events and Spawn buttons anywhere on the map. Double-click the handle, or right-click the bar, to put it back.
+- **Bottom bars**: drag the dotted handle on the left of a bar to move it anywhere on the map. Drag one beside the other until both glow, and let go to join them. The arrow at the end of a bar folds it down to icons. Right-click a bar to join, split or fold it, to put it back, or to **Dock to top bar**, which turns it into a drop-down menu there. **Return to map** brings it back.
+- **World settings**: click the name of your world at the top left of the map (the one with the cog) to open the world's own sidebar.
 - **Seasons**: the season button at the bottom of the map names the season, and hovering over it (or clicking it) offers the other three. Your terrain is never changed. Winter brings snow (none in deserts), frozen rivers and lakes and slow roads; spring brings mud and flooded fords. Travel times, boats and armies follow the season. Settings has the amount of snow, and switches for ice and floods. Town plans and Explore 3D follow the season too: snowy roofs, bare or coloured trees, and in 3D you can walk on the ice.
 
 ## Editing
@@ -164,7 +165,7 @@ Besides village, town, city, castle, port, mining and ruins, you can pick a haml
 
 - `index.html` — the app
 - `css/` — styles (fonts are embedded in `fonts.css`)
-- `js/` — `world-*` (world map), `town*` (town editor and generator), `interior.js` (building view), `room-plans.js` (room layouts for new interiors), `ores.js` (what a mine holds, and its sections), `rooms.js` + `rooms/` (exploring interiors, loaded when first used), `scene.js` (shared editor for towns/interiors), `storage.js` (saving, PNG/PDF), `ui.js` and `app.js` (interface), `explore/` (3D explore mode), `vendor/three.min.js` (Three.js)
+- `js/` — `world-*` (world map), `town*` (town editor and generator), `interior.js` (building view), `room-plans.js` (room layouts for new interiors), `ores.js` (what a mine holds, and its sections), `cave-layouts.js` (ready-made mines, caves and dungeons), `cave-finds.js` (what else is found in them), `mineshafts.js` (abandoned mineshafts a cave leads to), `rooms.js` + `rooms/` (exploring interiors, loaded when first used), `scene.js` (shared editor for towns/interiors), `storage.js` (saving, PNG/PDF), `ui.js` and `app.js` (interface), `explore/` (3D explore mode), `vendor/three.min.js` (Three.js)
 - `assets/3d/` — source 3D models; `tools/build-explore-assets.js` packs them into `js/explore/assets.js`
 
 See `CREDITS.md` for icon, font and 3D model licences.

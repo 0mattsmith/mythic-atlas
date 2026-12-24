@@ -35,10 +35,10 @@
     // ---------- captions ----------
     talking: () => $('.rm-say').classList.contains('on'),
     hush() { $('.rm-say').classList.remove('on'); this.cur = null; },
-    lines(a) { return a.kind === 'exit' ? [].concat(this.place.out) : a.say; },
+    lines(a) { return a.kind === 'exit' && a.go ? [a.go.say] : a.kind === 'exit' ? [].concat(this.place.out) : a.say; },
     act(a) { if (this.cur === a) { if (!this.more(a)) this.hush(); return; } this.cur = a; this.page = 0; this.write(a); },
     more(a) { if (this.cur !== a || this.page >= this.lines(a).length - 1) return false; this.page++; this.write(a); return true; },
-    write(a) { const l = this.lines(a), s = $('.rm-say'); s.querySelector('h2').textContent = a.kind === 'exit' ? a.name || 'The way out' : a.name; s.querySelector('.rm-sub').textContent = a.role || ''; s.querySelector('p').textContent = l[this.page]; $('.rm-more').textContent = this.page < l.length - 1 ? 'More' : a.kind === 'exit' ? 'Stay' : 'Close'; $('.rm-leave').hidden = a.kind !== 'exit'; s.classList.add('on'); },
+    write(a) { const l = this.lines(a), s = $('.rm-say'); s.querySelector('h2').textContent = a.kind === 'exit' ? a.name || 'The way out' : a.name; s.querySelector('.rm-sub').textContent = a.role || ''; s.querySelector('p').textContent = l[this.page]; $('.rm-more').textContent = this.page < l.length - 1 ? 'More' : a.kind === 'exit' ? 'Stay' : 'Close'; $('.rm-leave').hidden = a.kind !== 'exit' && !a.go; $('.rm-leave').textContent = a.go ? a.go.label : 'Leave'; s.classList.add('on'); },
     arrive(r) { const e = $('.rm-where'); e.classList.remove('on'); void e.offsetWidth; e.querySelector('b').textContent = r.name; e.querySelector('i').textContent = r.say || ''; e.classList.add('on'); },
     tag(v, a, near) { const e = $('.rm-tag'); if (!v) { e.hidden = true; return; } e.hidden = false; const w = cv.clientWidth, h = cv.clientHeight; e.style.transform = `translate(${Math.max(90, Math.min(w - 90, (v.x + 1) / 2 * w))}px,${Math.max(100, Math.min(h - 40, (1 - v.y) / 2 * h))}px) translate(-50%,-100%)`; const s = (a.kind === 'person' ? 'Talk to ' : '') + a.name; if (e.dataset.s !== s + near) { e.dataset.s = s + near; e.textContent = s; if (near && matchMedia('(hover:hover)').matches) { const k = document.createElement('kbd'); k.textContent = 'E'; e.prepend(k); } } },
     canTurn(y) { el.classList.toggle('turns', y && this.mode === 'scenes'); }, closer(y) { el.classList.toggle('near', y); },
@@ -99,7 +99,7 @@
   for (const b of el.querySelectorAll('[data-mode]')) b.addEventListener('click', () => { if (!live() || b.dataset.mode === V.mode) return; const w = V.view.where(); Prefs.set('interiorLast', b.dataset.mode); V.fade(() => V.set(b.dataset.mode, w.floor, w)); });
   $('.rm-floors select').addEventListener('change', (e) => { const f = +e.target.value; e.target.blur(); if (live() && f !== V.view.floor) V.fade(() => { V.hush(); V.view.enter(f); }, 'steps'); else V.floors(); });
   $('.rm-close').addEventListener('click', () => V.close()); $('.rm-left').addEventListener('click', () => scenes.turn(-1)); $('.rm-right').addEventListener('click', () => scenes.turn(1)); $('.rm-back').addEventListener('click', () => scenes.back());
-  $('.rm-leave').addEventListener('click', (e) => { e.stopPropagation(); V.close(); }); $('.rm-say').addEventListener('click', () => { const a = V.cur; if (a && !V.more(a)) { V.hush(); if (V.mode === 'scenes') scenes.back(); } });
+  $('.rm-leave').addEventListener('click', (e) => { e.stopPropagation(); const go = V.cur && V.cur.go; V.close(); if (go) go.run(); }); $('.rm-say').addEventListener('click', () => { const a = V.cur; if (a && !V.more(a)) { V.hush(); if (V.mode === 'scenes') scenes.back(); } });
   $('.rm-pixel').addEventListener('click', (e) => { V.pixel = !V.pixel; e.currentTarget.setAttribute('aria-pressed', V.pixel); V.size(); });
   $('.rm-mute').addEventListener('click', (e) => { sound.on = !sound.on; e.currentTarget.setAttribute('aria-pressed', sound.on); if (sound.c) sound.out.gain.value = sound.on ? 0.5 : 0; else sound.start(); });
 })(window.MA = window.MA || {});

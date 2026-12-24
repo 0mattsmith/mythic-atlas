@@ -110,7 +110,7 @@
         const head = t.closest('.form-fold'); if (head) items.push({ title: head.textContent.trim() }, { label: head.classList.contains('shut') ? 'Open this section' : 'Close this section', action: () => press(head) }, 'sep');
         for (const [k, label] of [['props', 'Properties'], ['layers', 'Layers'], ['map', 'Settings']]) items.push({ label, check: (MA.ui.tab || 'props') === k, action: () => MA.ui.setTab(k) }); items.push('sep');
       }
-      const moved = t.closest('#worldbar.free, #zoombar.free'); if (moved) items.push({ label: 'Put this bar back', icon: 'anticlockwise-rotation', action: () => moved.putBack() }, 'sep');
+      items.push(...MA.ui.barMenu(t));
       if (t.closest('#minimap-wrap')) items.push({ label: $('#minimap-wrap').classList.contains('hidden') ? 'Show the minimap' : 'Hide the minimap', action: () => press('#btn-minimap') }, 'sep');
       this.open(x, y, items.concat(this.generalItems()));
     },
@@ -146,6 +146,7 @@
       // what you can open
       if (ed.kind === 'world' && type === 'settlement') { items.push({ label: MA.isCaveSettlement && MA.isCaveSettlement(o) ? 'Enter cave' : 'Enter town', icon: MA.isCaveSettlement && MA.isCaveSettlement(o) ? 'cave-entrance' : 'medieval-village-01', kbd: 'Enter', action: () => app.enterTown(o) }); if (MA.hasMine && MA.hasMine(o)) items.push({ label: 'Enter the mine', icon: 'mining', action: () => app.enterMine(o) }); if (MA.Explore) items.push({ label: 'Explore in 3D', icon: 'mountain-road', action: () => MA.Explore.open(app.world, { at: o.id }) }); }
       if (ed.kind === 'world' && type === 'marker' && MA.CAVE_MARKERS && MA.CAVE_MARKERS.includes(o.type)) items.push({ label: 'Enter cave', icon: 'cave-entrance', action: () => app.enterCave(o) });
+      if (app.mode === 'cave' && type === 'obj' && o.type === 'mineshaft') items.push({ label: 'Go into the mineshaft', icon: 'mine-wagon', action: () => MA.Shafts.enter(o) });
       if (app.mode === 'town' && type === 'obj' && o.kind === 'building' && !(MA.NO_INTERIOR || []).includes(o.type)) items.push({ label: 'Open interior', icon: 'wooden-door', action: () => app.enterBuilding(o) });
       items.push('sep');
       items.push({ label: 'Edit details', icon: 'pencil', action: () => { selectIt(); UI.setTab('props'); } });

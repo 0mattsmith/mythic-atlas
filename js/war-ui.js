@@ -64,7 +64,8 @@
   const inTown = () => app().mode === 'town', running = () => S.running || !!(MA.Life && MA.Life.time && MA.Life.time.running);
   // the controls open above the button, or below it when the bar has been moved near the top. A settlement has its own (life-town.js)
   const placeClock = () => {
-    const el = $(inTown() ? '#lifebar' : '#warbar'), b = $('#btn-clock'), st = $('#stage'), bar = $('#worldbar'); if (!clockOpen || !el || !b || !el.offsetWidth || !b.offsetWidth) return;
+    const el = $(inTown() ? '#lifebar' : '#warbar'), b = $('#btn-clock'), st = $('#stage'), bar = $('#worldbar'); if (!clockOpen || !el || !b || !el.offsetWidth) return;
+    if (UI.barDocked(b)) { const [x, y] = UI.underDock(b, el.offsetWidth); el.style.setProperty('--x', x + 'px'); el.style.setProperty('--t', y + 'px'); el.style.setProperty('--b', 'auto'); return; } if (!b.offsetWidth) return;
     const down = bar.classList.contains('down'), right = bar.offsetLeft + b.offsetLeft + b.offsetWidth + 10; el.style.setProperty('--x', Math.max(8, Math.min(right, st.clientWidth - 8) - el.offsetWidth) + 'px');
     el.style.setProperty('--t', down ? bar.offsetTop + bar.offsetHeight + 8 + 'px' : 'auto'); el.style.setProperty('--b', down ? 'auto' : st.clientHeight - bar.offsetTop + 8 + 'px');
   };

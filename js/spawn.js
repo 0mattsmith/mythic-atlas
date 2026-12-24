@@ -153,7 +153,7 @@
     for (const [g, ls] of groups) out.push(g ? h('div', { class: 'sw-h' }, g) : null, h('div', { class: 'sw-grid' }, ls.map(tile))); if (!items.length) out.push(h('p', { class: 'hint' }, q ? 'Nothing by that name.' : tab === 'known' ? 'Open a settlement, and its people appear here.' : 'Nothing here yet.')); if (items.length > MOST) out.push(h('p', { class: 'hint' }, `And ${items.length - MOST} more. Search to find them.`)); box.replaceChildren(...out.filter(Boolean));
     win.note.textContent = (SP.spot ? 'Appears at the spot you clicked. ' : 'Pick one, then click the map. ') + ((!q && NOTE[tab]) || '');
   };
-  const place = () => { const b = $('#btn-spawn'), st = $('#stage'); if (!win || !b || !st) return; const s = st.getBoundingClientRect(), r = b.getBoundingClientRect(), W = win.el.offsetWidth, up = Math.max(60, s.bottom - r.top + 10); let x = U.clamp(r.left - s.left + r.width / 2 - W / 2, 8, Math.max(8, s.width - W - 8)); if (SP.spot) { const [q] = app().ed.view.w2s(SP.spot.x, SP.spot.y); if (q > x - 20 && q < x + W + 20) { if (q + 28 + W < s.width - 8) x = q + 28; else if (q - 28 - W > 8) x = q - 28 - W; } } /* beside the spot, not on top of it */ const top = r.bottom - s.top + 10, below = s.height - top > s.height - up; /* the bar has been moved near the top */ win.el.style.left = x + 'px'; win.el.style.top = below ? top + 'px' : ''; win.el.style.bottom = below ? '' : up + 'px'; win.el.style.maxHeight = Math.max(220, Math.min(560, s.height - (below ? top : up) - 12)) + 'px'; };
+  const place = () => { const b = $('#btn-spawn'), st = $('#stage'); if (!win || !b || !st) return; const s = st.getBoundingClientRect(), r = UI.barAnchor(b).getBoundingClientRect(), W = win.el.offsetWidth, up = Math.max(60, s.bottom - r.top + 10); let x = U.clamp(r.left - s.left + r.width / 2 - W / 2, 8, Math.max(8, s.width - W - 8)); if (SP.spot) { const [q] = app().ed.view.w2s(SP.spot.x, SP.spot.y); if (q > x - 20 && q < x + W + 20) { if (q + 28 + W < s.width - 8) x = q + 28; else if (q - 28 - W > 8) x = q - 28 - W; } } /* beside the spot, not on top of it */ const top = Math.max(8, r.bottom - s.top + 10), below = s.height - top > s.height - up; /* the bar has been moved near the top */ win.el.style.left = x + 'px'; win.el.style.top = below ? top + 'px' : ''; win.el.style.bottom = below ? '' : up + 'px'; win.el.style.maxHeight = Math.max(220, Math.min(560, s.height - (below ? top : up) - 12)) + 'px'; };
   const open = SP.open = () => {
     if (win) return; disarm(); const find = h('input', { type: 'search', placeholder: 'Search everyone and everything', 'aria-label': 'Search', autocomplete: 'off' }), num = h('input', { type: 'number', min: 1, max: 100000, placeholder: 'usual', value: many, 'aria-label': 'How many' }); find.addEventListener('input', () => { text = find.value; parent = null; fill(); }); num.addEventListener('input', () => { many = num.value; });
     find.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const b = win.list.querySelector('.sw-it'); if (text && b) b.click(); } }); text = ''; parent = null; many = ''; num.value = '';
@@ -164,13 +164,15 @@
   const disarm = () => { if (!SP.armed) return; SP.armed = null; app().canvas.style.cursor = ''; show(); app().requestOverlay(); };
 
   // ---------------------------------------------------------------- the button, and the line that says what to do next
+  // somebody with a plus: it has to be clear without its name, when the bar shows icons only
+  const ICON = '<svg viewBox="0 0 24 24"><circle cx="9" cy="6.2" r="4.2"/><path d="M1 21c0-5.6 3.2-9 8-9 1.9 0 3.5.5 4.8 1.4A7 7 0 0 0 12.6 21z"/><path d="M17.4 12.5h3v3.4h3.4v3h-3.4v3.4h-3v-3.4H14v-3h3.4z"/></svg>';
   let btn = null, hint = null;
   const show = () => {
     if (!btn) return; btn.classList.toggle('on', !!(win || SP.armed)); btn.classList.toggle('spot', !!SP.spot && !SP.armed); btn.setAttribute('aria-expanded', String(!!win)); btn.title = SP.spot ? 'Spawn a character, species, animal or monster at the spot you clicked' : 'Spawn a character, species, animal or monster';
     hint.hidden = !SP.armed; if (SP.armed) { hint.firstChild.textContent = `Click the map to place: ${SP.armed.label}. Hold Shift to place more than one.`; } if (win) { fill(); place(); }
   };
   const start = () => {
-    const a = app(); btn = h('button', { id: 'btn-spawn', type: 'button', class: 'wbtn', 'aria-haspopup': 'dialog', onclick: () => (win ? close() : SP.armed ? disarm() : open()), html: MA.icon.svg('magic-portal') + '<span>Spawn</span>' });
+    const a = app(); btn = h('button', { id: 'btn-spawn', type: 'button', class: 'wbtn', 'aria-haspopup': 'dialog', onclick: () => (win ? close() : SP.armed ? disarm() : open()), html: ICON + '<span>Spawn</span>' });
     UI.worldBar().append(btn); hint = h('div', { id: 'spawnhint', role: 'status', hidden: true }, h('span'), h('button', { type: 'button', onclick: () => disarm() }, 'Cancel')); $('#stage').appendChild(hint); show(); a.updateTopbar();
     new ResizeObserver(place).observe($('#stage')); UI.worldBar().addEventListener('moved', place);
     // a click beside the list closes it, except on the map: that chooses another spot
