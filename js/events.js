@@ -56,7 +56,7 @@
     const hid = at && at.hidden ? { hid: 1 } : {}, e = of(w); e.past.push(Object.assign({ h: Math.floor(now(w)), icon, text }, at ? { x: +at.x.toFixed(2), y: +at.y.toFixed(2) } : {}, hid)); if (e.past.length > 200) e.past.splice(0, e.past.length - 200);
     const C = MA.Chronicle, n = big && C ? C.of(w).entries : null, had = n ? n.length : 0; W.log(w, icon, text, at, hid); if (big && C && !(n && n.length > had)) { const c = C.of(w), Y = 8640; C.add(w, c.start + Math.floor(now(w) / Y), text, Object.assign({ icon, day: Math.floor((now(w) % Y) / 24) + 1 }, at && at.hidden ? { secret: true } : {})); }
   };
-  EV.listeners = []; const changed = (w, s, type) => { for (const f of EV.listeners) f(type, s); };
+  EV.tell = tell; EV.listeners = []; const changed = (w, s, type) => { for (const f of EV.listeners) f(type, s); };
   // is there anything that needs time to run?
   EV.lively = (w) => { const e = EV.read(w); return !!(e.auto || e.active.length || e.parties.length || (e.due || []).length || (e.gone || []).length || w.settlements.some((s) => s.harm || (s.camp && !EV.campDone(s)))); };
 
@@ -169,7 +169,7 @@
     const d = EV.def(w, o.def); if (!d) return null; const S = of(w), str = o.str || 2, k = EV.scaled(d, str), mi = miles(w), h = now(w), sudden = !!d.sudden, days = sudden ? HOUR : o.days || k.days, a = rand(w) * 6.283, speed = d.drift ? Math.min(7 * [0.8, 1, 1.35, 1.8][str - 1], 40 / Math.max(1, days)) / mi : 0;
     const s = byId(w, o.at) || nearest(w, o, 1e9), x = o.x != null ? o.x : s ? s.x : w.W / 2, y = o.y != null ? o.y : s ? s.y : w.H / 2;
     const e = { id: U.uid('ev'), def: o.def, name: EV.nameOf(w, o.def, str), icon: d.icon, look: d.look || 'none', where: d.where || 'place', at: s ? s.id : '', x, y, r: d.where === 'area' ? Math.max(2.5, (o.r || k.r) / mi) : 2.2, str, start: h, end: h + Math.max(1, Math.round(days * 24)), dx: +(Math.cos(a) * speed).toFixed(4), dy: +(Math.sin(a) * speed).toFixed(4), fx: o.fx ? copy(o.fx) : k.fx, next: o.next ? copy(o.next) : k.next, gen: o.gen || 0, seen: {} };
-    if (d.near) e.near = d.near; if (sudden) e.sudden = 1; if (e.where === 'realm' && s) e.realm = key(s.owner); if (S.gentle) e.gentle = 1; if (s) e.seen[s.id] = 1; if (d.small) { e.small = 1; if (s) cast(w, e, d, s); } S.active.push(e);
+    if (d.near) e.near = d.near; if (o.hand) e.hand = 1; if (sudden) e.sudden = 1; if (e.where === 'realm' && s) e.realm = key(s.owner); if (S.gentle) e.gentle = 1; if (s) e.seen[s.id] = 1; if (d.small) { e.small = 1; if (s) cast(w, e, d, s); } S.active.push(e);
     const say = (d.begins || (sudden ? '' : `{event} begins in {place}.`)); if (say && !sudden) tell(w, e.icon, cap(fill(w, say, e, s)), e); moment(w, e, 'start'); changed(w, e, 'start'); return e;
   };
   EV.stop = (w, id) => { const S = of(w), e = S.active.find((q) => q.id === id); if (e) finish(w, e, true); };

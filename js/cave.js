@@ -157,10 +157,8 @@
     const w = o.w, h = o.h; const seed = U.hashStr(o.id) % 997; const INK = pal.ink; ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.5; ctx.translate(o.x, o.y); ctx.rotate(o.rot || 0); ctx.lineWidth = lw(z, 0.9); ctx.strokeStyle = INK; const col = o.color;
     const circ = (x, y, r, f) => { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); if (f) { ctx.fillStyle = f; ctx.fill(); } ctx.stroke(); };
     const rnd = (k, s) => U.hash2(k, seed, s);
+    if (MA.CaveLook.feature(ctx, o, z, INK)) { ctx.restore(); return; } // rubble, boulders, stalagmites and pillars: cave-look.js
     switch (o.type) {
-      case 'stalagmites': for (let k = 0; k < 5; k++) { const x = (rnd(k, 1) - 0.5) * w * 0.7, y = (rnd(k, 2) - 0.5) * h * 0.7, r = Math.min(w, h) * (0.12 + rnd(k, 3) * 0.12); circ(x, y, r, col || '#9c9184'); ctx.fillStyle = '#d6cfc2'; ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.25, r * 0.35, 0, 7); ctx.fill(); } break;
-      case 'rubble': for (let k = 0; k < 7; k++) { const x = (rnd(k, 1) - 0.5) * w * 0.8, y = (rnd(k, 2) - 0.5) * h * 0.8, r = Math.min(w, h) * (0.07 + rnd(k, 3) * 0.1); ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; ctx.lineTo(x + Math.cos(a) * r * (0.7 + rnd(k * 7 + i, 4) * 0.5), y + Math.sin(a) * r * (0.7 + rnd(k * 7 + i, 5) * 0.5)); } ctx.closePath(); ctx.fillStyle = col || '#a39887'; ctx.fill(); ctx.stroke(); } break;
-      case 'boulder': case 'pillar': { const r = Math.min(w, h) / 2; ctx.beginPath(); for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; const k = o.type === 'pillar' ? 0.92 + rnd(i, 1) * 0.08 : 0.75 + rnd(i, 1) * 0.25; ctx.lineTo(Math.cos(a) * r * k, Math.sin(a) * r * k); } ctx.closePath(); ctx.fillStyle = col || (o.type === 'pillar' ? '#857a6c' : '#9a8f80'); ctx.fill(); ctx.stroke(); ctx.strokeStyle = 'rgba(40,30,20,0.4)'; ctx.beginPath(); ctx.moveTo(-r * 0.4, -r * 0.1); ctx.lineTo(r * 0.1, r * 0.3); ctx.stroke(); if (o.type === 'pillar') { ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.3, r * 0.3, 0, 7); ctx.fill(); } break; }
       case 'crystals': { const c = col || '#7fc8e8'; for (let k = 0; k < 5; k++) { ctx.save(); ctx.rotate(k / 5 * 6.283 + rnd(k, 1)); const L = Math.min(w, h) * (0.3 + rnd(k, 2) * 0.2); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(L * 0.25, -L * 0.2); ctx.lineTo(L, 0); ctx.lineTo(L * 0.25, L * 0.2); ctx.closePath(); ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 8; ctx.fill(); ctx.shadowBlur = 0; ctx.stroke(); ctx.restore(); } break; }
       case 'mushrooms': { const c = col || '#9be27a'; for (let k = 0; k < 6; k++) { const x = (rnd(k, 1) - 0.5) * w * 0.75, y = (rnd(k, 2) - 0.5) * h * 0.75, r = Math.min(w, h) * (0.09 + rnd(k, 3) * 0.1); ctx.shadowColor = c; ctx.shadowBlur = 6; circ(x, y, r, c); ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.25, 0, 7); ctx.fill(); } break; }
       case 'web': { const r = Math.min(w, h) / 2; ctx.strokeStyle = col || 'rgba(235,235,235,0.85)'; ctx.lineWidth = lw(z, 0.7); ctx.beginPath(); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } for (let k = 1; k <= 4; k++) { for (let i = 0; i <= 8; i++) { const a = i / 8 * 6.283; const rr = r * k / 4.2; i ? ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } } ctx.stroke(); break; }
@@ -269,32 +267,7 @@
       return super.keyDown(e);
     }
     renderOverlay(ctx) { super.renderOverlay(ctx); if (this.isBrush() && this.cursor) { const z = this.view.cam.z; const r = (this.brush + 0.5) * CS; ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.arc(this.cursor[0], this.cursor[1], r, 0, 7); ctx.stroke(); ctx.strokeStyle = 'rgba(40,20,0,0.9)'; ctx.lineWidth = 1 / z; ctx.stroke(); ctx.restore(); } }
-    // ----- geometry cache (contours of floor / water / lava / chasm) -----
-    buildGeom() {
-      const c = this.cave, g = this.g, seed = (c.seed || 1) % 1000; const t0 = performance.now();
-      const floor = contours(g, c.cols, c.rows, (v) => v !== ROCK, seed);
-      const geom = { floor: toPath(floor), water: toPath(contours(g, c.cols, c.rows, (v) => v === WATER, seed + 1)), lava: toPath(contours(g, c.cols, c.rows, (v) => v === LAVA, seed + 2)), chasm: toPath(contours(g, c.cols, c.rows, (v) => v === CHASM, seed + 3)), hasFloor: floor.length > 0 };
-      // hatching in the rock just outside the walls + speckles on the floor
-      const hatch = new Path2D(), speck = []; const near = (x, y) => { for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < c.cols && yy < c.rows && g[yy * c.cols + xx] !== ROCK) return true; } return false; };
-      for (let y = 0; y < c.rows; y++) for (let x = 0; x < c.cols; x++) { const v = g[y * c.cols + x];
-        if (v === ROCK) { if (!near(x, y)) continue; const a = U.hash2(x >> 1, y >> 1, 7) * Math.PI; const px = (x + U.hash2(x, y, 1)) * CS, py = (y + U.hash2(x, y, 2)) * CS; const L = CS * 0.55; for (let k = -1; k <= 1; k++) { const ox = -Math.sin(a) * k * 0.9, oy = Math.cos(a) * k * 0.9; hatch.moveTo(px + ox - Math.cos(a) * L, py + oy - Math.sin(a) * L); hatch.lineTo(px + ox + Math.cos(a) * L, py + oy + Math.sin(a) * L); } }
-        else if (v === FLOOR && U.hash2(x, y, 3) < 0.5) speck.push([(x + U.hash2(x, y, 4)) * CS, (y + U.hash2(x, y, 5)) * CS, 0.2 + U.hash2(x, y, 6) * 0.35]); }
-      geom.hatch = hatch; geom.speck = speck; geom.ms = performance.now() - t0; this.geom = geom; return geom;
-    }
-    drawBackground(ctx, z) {
-      const c = this.cave, pal = this.pal; const geo = this.geom || this.buildGeom();
-      ctx.fillStyle = pal.rock; ctx.fillRect(0, 0, c.W, c.H);
-      if (!this.layerOn('rock')) return;
-      ctx.save(); ctx.strokeStyle = pal.hatch; ctx.lineWidth = Math.max(0.25, 0.9 / z); ctx.lineCap = 'round'; ctx.stroke(geo.hatch); ctx.restore();
-      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = Math.min(40, 10 * z) / 2; ctx.fillStyle = pal.floor; ctx.fill(geo.floor, 'evenodd'); ctx.restore();
-      if (z > 0.9) { ctx.fillStyle = pal.speck; ctx.beginPath(); for (const s of geo.speck) { ctx.moveTo(s[0] + s[2], s[1]); ctx.arc(s[0], s[1], s[2], 0, 7); } ctx.fill(); }
-      // chasms, water and lava
-      ctx.save(); ctx.fillStyle = pal.chasm; ctx.fill(geo.chasm, 'evenodd'); ctx.strokeStyle = pal.chasmEdge; ctx.lineWidth = 1.6; ctx.stroke(geo.chasm); ctx.restore();
-      ctx.save(); ctx.fillStyle = pal.water; ctx.globalAlpha = 0.92; ctx.fill(geo.water, 'evenodd'); ctx.globalAlpha = 1; ctx.strokeStyle = pal.waterEdge; ctx.lineWidth = 0.8; ctx.stroke(geo.water); ctx.clip(geo.water, 'evenodd'); ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = Math.max(0.2, 0.8 / z); ctx.beginPath(); for (let y = 2; y < c.H; y += 6) for (let x = (y * 7) % 11; x < c.W; x += 14) { ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 1.5, y - 0.8, x + 3, y); } ctx.stroke(); ctx.restore();
-      ctx.save(); ctx.fillStyle = pal.lava; ctx.shadowColor = '#ff7a2a'; ctx.shadowBlur = 12; ctx.fill(geo.lava, 'evenodd'); ctx.shadowBlur = 0; ctx.strokeStyle = pal.lavaHot; ctx.lineWidth = 1.2; ctx.stroke(geo.lava); ctx.clip(geo.lava, 'evenodd'); ctx.strokeStyle = 'rgba(255,220,120,0.55)'; ctx.lineWidth = 0.7; ctx.beginPath(); for (let y = 3; y < c.H; y += 7) for (let x = (y * 5) % 13; x < c.W; x += 16) { ctx.moveTo(x, y); ctx.bezierCurveTo(x + 2, y - 1.5, x + 4, y + 1.5, x + 6, y); } ctx.stroke(); ctx.restore();
-      // walls
-      ctx.save(); ctx.strokeStyle = pal.wall; ctx.lineWidth = 1.3; ctx.lineJoin = 'round'; ctx.stroke(geo.floor); ctx.restore();
-    }
+    // buildGeom() and drawBackground(), the rock and the floor, are in cave-look.js
     drawPoly() {}
     drawLineFeature(ctx, l, z) { drawLine(ctx, l, z, this.pal); }
     drawObject(ctx, o, z, opts) {
@@ -302,7 +275,7 @@
       else if (o.kind === 'npc') MA.NPCS.drawToken(ctx, o, z, { nameZ: 3 });
       else if (o.kind === 'item') { const r = o.w / 2; ctx.save(); if (o.hidden) ctx.globalAlpha *= 0.55; ctx.translate(o.x, o.y); ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath(); ctx.fillStyle = '#fff3c4'; ctx.shadowColor = 'rgba(255,200,60,0.9)'; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.lineWidth = r * 0.12; ctx.strokeStyle = o.color || '#b8860b'; ctx.stroke(); MA.icon.draw(ctx, o.type, 0, 0, r * 1.2, '#5a3a0a'); ctx.restore(); if (z > 3) D.text(ctx, o.name, o.x, o.y + r + 0.9, { turn: o, size: Math.max(0.8, 10 / z), font: 'IM Fell English', italic: true, color: '#fff6e0', halo: 'rgba(20,14,8,0.85)', haloW: 0.3 }); }
       else if (o.kind === 'poi') MA.townDraw.poi(ctx, o, z);
-      else if (o.kind === 'label') D.text(ctx, o.text, o.x, o.y, { size: o.size, font: 'MedievalSharp', color: o.color || '#2a1d10', halo: 'rgba(250,243,225,0.85)', angle: o.rot || 0, curve: o.curve, stack: o.stack });
+      else if (o.kind === 'label') D.text(ctx, o.text, o.x, o.y, { ink: o, size: o.size, font: 'MedievalSharp', color: o.color || '#2a1d10', halo: 'rgba(250,243,225,0.85)', angle: o.rot || 0, curve: o.curve, stack: o.stack });
     }
     drawOverlay(ctx, z, opts) {
       const c = this.cave; const m = Math.min(c.W, c.H);
@@ -313,11 +286,12 @@
         const g = this.g; for (let y = 0; y < c.rows; y += 2) for (let x = 0; x < c.cols; x += 2) if (g[y * c.cols + x] === LAVA) glow((x + 0.5) * CS, (y + 0.5) * CS, 16, 'rgba(255,110,40,0.35)');
         ctx.restore();
       }
+      const mark = this.pal === PAL.colour ? '#e6d9b8' : '#2e2014'; // compass and scale bar, readable on the rock of either map style
       const fs = Math.max(10, c.W / 30); const title = (this.marker && this.marker.name) || 'Cave';
       D.text(ctx, title, c.W * 0.035, fs * 1.1, { size: fs, font: 'Cinzel', weight: 700, align: 'left', color: '#2e2014', halo: 'rgba(240,228,196,0.85)', spacing: 0.08 });
       if (!MA.Shafts.is(this.marker) || title !== MA.MARKERS.mineshaft.name) D.text(ctx, ((this.marker && (MA.isCaveSettlement(this.marker) ? MA.SETTLEMENTS[this.marker.type] : MA.MARKERS[this.marker.type])) || { name: 'Cave' }).name, c.W * 0.035, fs * 2.05, { size: fs * 0.5, font: 'IM Fell English', italic: true, align: 'left', color: '#2e2014', halo: 'rgba(240,228,196,0.85)' });
-      D.compass(ctx, c.W - m * 0.08, m * 0.09, m * 0.05, '#2e2014', '#8b2a2a');
-      { const x = c.W * 0.035, y = c.H - fs * 0.8; ctx.save(); ctx.fillStyle = '#2e2014'; ctx.strokeStyle = '#2e2014'; ctx.lineWidth = Math.max(0.3, 1 / z); for (let i = 0; i < 5; i++) ctx[i % 2 ? 'strokeRect' : 'fillRect'](x + i * 10, y, 10, 2); ctx.strokeRect(x, y, 50, 2); D.text(ctx, '50 feet', x + 25, y - 3, { size: Math.max(4, fs * 0.32), font: 'IM Fell English', color: '#2e2014', halo: 'rgba(240,228,196,0.85)' }); ctx.restore(); }
+      D.compass(ctx, c.W - m * 0.08, m * 0.09, m * 0.05, mark, '#8b2a2a');
+      { const x = c.W * 0.035, y = c.H - fs * 0.8; ctx.save(); ctx.fillStyle = mark; ctx.strokeStyle = mark; ctx.lineWidth = Math.max(0.3, 1 / z); for (let i = 0; i < 5; i++) ctx[i % 2 ? 'strokeRect' : 'fillRect'](x + i * 10, y, 10, 2); ctx.strokeRect(x, y, 50, 2); D.text(ctx, '50 feet', x + 25, y - 3, { size: Math.max(4, fs * 0.32), font: 'IM Fell English', color: '#2e2014', halo: 'rgba(240,228,196,0.85)' }); ctx.restore(); }
       if (!this.geom || !this.geom.hasFloor) { if (!opts.export) D.text(ctx, 'Solid rock. Pick "Dig Floor" on the left and drag to carve out your cave.', c.W / 2, c.H / 2, { size: Math.max(6, c.W / 45), font: 'IM Fell English', italic: true, color: '#2e2014', halo: 'rgba(240,228,196,0.85)' }); }
     }
     drawMinimap(ctx, mw, mh) {

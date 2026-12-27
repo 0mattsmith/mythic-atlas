@@ -24,7 +24,7 @@
     for (const sd of [1, -1]) ROWS.forEach(([off, size, from], row) => { let i = 0; for (let n = 0; ; n++) { const k = (n * 3 + row) * 2 + (sd > 0 ? 1 : 0), d = (n + 0.15 + U.hash2(k, seed, 42) * 0.7) * step; if (d >= c.L) break; while (i < c.P.length - 2 && c.cum[i + 1] < d) i++;
       const f = U.clamp((d - c.cum[i]) / ((c.cum[i + 1] - c.cum[i]) || 1), 0, 1), mix = (A, q) => A[i][q] + (A[i + 1][q] - A[i][q]) * f; const h1 = U.hash2(k, seed, 43), big = U.hash2(k, seed, 44); const t = 0.45 * h1 + 0.55 * smooth(d / (unit * 1.1), seed + (sd > 0 ? 7 : 0)), need = from + (1 - from) * (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t)) * 0.98; // stones gather in clusters, and the setting fills them evenly
       const hw = c.half(i) + (c.half(i + 1) - c.half(i)) * f, thin = Math.min(1, 0.28 + hw / full * 0.72), r = R0 * size * (0.55 + 0.95 * big * big) * thin; /* smaller stones where the river is still narrow */ const nx = mix(c.N, 0) * sd, ny = mix(c.N, 1) * sd, o = hw + R0 * thin * (off + (U.hash2(k, seed, 45) - 0.5) * 0.7); if (o < hw * 0.3) continue;
-      out.push({ x: mix(c.P, 0) + nx * o, y: mix(c.P, 1) + ny * o, cx: mix(c.P, 0), cy: mix(c.P, 1), nx, ny, hw, r, need, row, n, s: (k * 7 + seed) % 99991, out: 0 }); } });
+      out.push({ x: mix(c.P, 0) + nx * o, y: mix(c.P, 1) + ny * o, cx: mix(c.P, 0), cy: mix(c.P, 1), d, nx, ny, hw, r, need, row, n, s: (k * 7 + seed) % 99991, out: 0 }); } });
     out.step = step; return out;
   };
   const filled = (list, a) => { const g = 0.72 + 0.42 * a, l = []; if (a > 0) for (const q of list) if (q.need < a) l.push(Object.assign({}, q, { r: q.r * g })); l.step = list.step; return l; };
@@ -45,8 +45,11 @@
     const g = W.geom(ln), wd = W.riverWidth(ln), S = W.shoreOf(world); const list = places({ P: g.P, N: g.N, cum: g.cum, L: g.L, half: (i) => wd * W.riverWide(ln, g.cum[i] / g.L) / 2 }, 1, U.hashStr(ln.id) % 9973);
     const near = world.lines.filter((l) => { if (l === ln || l.kind !== 'river' || !l.points || l.points.length < 2) return false; const q = W.geom(l); return q.x0 < g.x1 + 2 && q.x1 > g.x0 - 2 && q.y0 < g.y1 + 2 && q.y1 > g.y0 - 2; }), others = near.length ? { lines: near } : null, self = { lines: [ln] };
     const round = near.length && W.corners ? W.corners(world, [g.x0 - 2, g.y0 - 2, g.x1 + 2, g.y1 + 2]).filter((k) => k.points && k.points.length > 2).map((k) => ({ P: k.points, b: [Math.min(...k.points.map((p) => p[0])), Math.min(...k.points.map((p) => p[1])), Math.max(...k.points.map((p) => p[0])), Math.max(...k.points.map((p) => p[1]))] })) : []; // the rounded water where two rivers meet
+    const ends = W.mouthOfRun ? W.runs(world, g, ln, wd).flatMap((s) => [s.mouth && W.mouthOfRun(world, ln, g.cum[s.b], 1), s.inlet && W.mouthOfRun(world, ln, g.cum[s.a], -1)]).filter(Boolean) : [];
     const keep = []; for (const q of list) {
       if (S.wet0(q.cx, q.cy)) continue; // out in a lake or the sea
+      let gone = false; for (const z of ends) { const d = (z.at - q.d) * z.dir; if (d < z.LZ * 0.12) gone = true; else if (d < z.LZ * 1.1) q.need += (1 - q.need) * 0.75 * (1 - (d / z.LZ - 0.12) / 0.98); } if (gone) continue; // fewer and fewer towards the open water, and none in the opening itself
+      if (q.row === 2 && ends.length) { let bank = false; for (let d = q.r; d < q.r + 0.16 && !bank; d += 0.04) bank = !S.wet(q.x + q.nx * d, q.y + q.ny * d) && !W.riverAt(self, q.x + q.nx * d, q.y + q.ny * d); if (!bank) continue; } // stones in the shallows lie beside a bank, not out in a wide mouth
       if (q.row < 2) { const look = q.r * 1.1, lim = 0.5 + q.hw * 0.6; let d = 0; while (d < lim && S.wet(q.x + q.nx * (d + look), q.y + q.ny * (d + look))) d += 0.06; if (d >= lim) continue; q.x += q.nx * d; q.y += q.ny * d; q.out = d; } // a wide mouth has its shore further out
       if (q.x < 0 || q.y < 0 || q.x > world.W || q.y > world.H || onWay(w, q.x, q.y, q.r)) continue;
       if (q.row < 2 && round.some((k) => q.x > k.b[0] && q.y > k.b[1] && q.x < k.b[2] && q.y < k.b[3] && G.pointInPoly(q.x, q.y, k.P))) continue;
@@ -120,8 +123,8 @@
       for (const ln of world.lines) { if (ln.kind !== 'river' || !(amountOf(ln) > 0) || !ed.lineVisible(ln) || !ed.layerShown('line', ln) || W.riverWidth(ln) * z < 1.6) continue; const l = W.rocks(world, ln); if (l.length) ed.withAlpha(ctx, 'line', ln, () => draw(ctx, l, z, box, look)); }
       if (z >= 5 && ed.layers.terrain !== false) { const l = W.shoreRocks(world, box, null, exporting ? 0 : 14); for (const g of new Set(l.map((q) => q.g))) { const part = l.filter((q) => q.g === g); part.step = g; draw(ctx, part, z, box, look); } if (l.more) ed.app.requestRender(); }  } catch (e) { console.error(e); } return r;
   });
-  wrap(W, 'drawTown', function (base, ctx, ed, z) {
-    const r = base(ctx, ed, z); try { const t = ed.town; if (!t || !ed.stl || !ed.layerOn('water')) return r; const l = W.townRocks(ed.world, ed.stl, t); if (!l.length) return r; const pal = ed.pal, white = pal.season && MA.Seasons.coverAt(ed.world, ed.stl.x, ed.stl.y) > 0.5; const step = Math.min(...l.slice(0, 40).map((q) => q.r)) * 1.5; ctx.save(); const al = ed.layerState().layerAlpha.water; if (al != null) ctx.globalAlpha *= +al; l.step = step; draw(ctx, l, z, null, { stone: pal.paper ? '#b3a88f' : '#96918a', white: '#e9eef2', ink: pal.ink, snow: white ? () => true : null }); ctx.restore(); } catch (e) { console.error(e); } return r;
+  wrap(W, 'drawTown', function (base, ctx, ed, z, over) {
+    const r = base(ctx, ed, z, over); try { const t = ed.town; if (!t || !ed.stl || !ed.layerOn('water')) return r; const l = W.townRocks(ed.world, ed.stl, t); if (!l.length) return r; const pal = ed.pal, white = pal.season && MA.Seasons.coverAt(ed.world, ed.stl.x, ed.stl.y) > 0.5; const step = Math.min(...l.slice(0, 40).map((q) => q.r)) * 1.5; ctx.save(); const al = ed.layerState().layerAlpha.water; if (al != null) ctx.globalAlpha *= +al; l.step = step; draw(ctx, l, z, null, { stone: pal.paper ? '#b3a88f' : '#96918a', white: '#e9eef2', ink: pal.ink, snow: white ? () => true : null }); ctx.restore(); } catch (e) { console.error(e); } return r;
   });
 
   // ---------------------------------------------------------------- 3D

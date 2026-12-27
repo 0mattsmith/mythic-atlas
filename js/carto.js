@@ -130,7 +130,8 @@
   const glyphRun = (ctx, text, opt) => { const k = opt.size / 100; ctx.font = fontOf(Object.assign({}, opt, { size: 100 })); /* measured large: tiny sizes are rounded by the browser */ if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'; const sp = (opt.spacing || 0) * opt.size; const ch = [...String(text)]; const ws = ch.map((c) => ctx.measureText(c).width * k + sp); ctx.font = fontOf(opt); const total = ws.reduce((a, b) => a + b, 0) - sp; return { ch, ws, total, sp }; };
   const paintGlyphs = (ctx, items, opt) => {
     const { color = '#2a1d10', halo = 'rgba(240,226,190,0.9)', haloW = 0.22 } = opt; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (let pass = halo ? 0 : 1; pass < 2; pass++) for (const it of items) { ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.a); if (!pass) { ctx.lineJoin = 'round'; ctx.strokeStyle = halo; ctx.lineWidth = opt.size * haloW; ctx.strokeText(it.c, 0, 0); } else { ctx.fillStyle = color; ctx.fillText(it.c, 0, 0); } ctx.restore(); }
+    const inked = D.under && D.under(ctx, opt, items.map((it) => ({ t: it.c, x: it.x, y: it.y, a: it.a }))); // label-ink.js
+    for (let pass = halo && !inked ? 0 : 1; pass < 2; pass++) for (const it of items) { ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.a); if (!pass) { ctx.lineJoin = 'round'; ctx.strokeStyle = halo; ctx.lineWidth = opt.size * haloW; ctx.strokeText(it.c, 0, 0); } else { ctx.fillStyle = color; ctx.fillText(it.c, 0, 0); } ctx.restore(); }
   };
   // text bent along an arc: curve -1..1 (positive arches upward)
   D.textCurved = (ctx, text, x, y, opt) => {
@@ -210,7 +211,7 @@
     list.sort((a, b) => pr(b) - pr(a));
     ctx.save();
     for (const s of list) {
-      const def = MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village; const size = ed.stlSize(s) / z; const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * (s.scale || 1) / z;
+      const def = MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village; const size = ed.stlSize(s) / z; const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * MA.nameK(s) / z;
       if (s.nm) { const L = MA.LabelTurn.spots(s, { size: fs, font: 'MedievalSharp' }, size * 0.55 + 2 / z), v = L.find((q) => !hit(q.b)) || L[0]; boxes.push(v.b); out.set(s.id, v); continue; }
       ctx.font = `${fs * z}px "MedievalSharp", serif`; const tw = ctx.measureText(s.name).width / z, th = fs * 1.05, g = size * 0.55;
       const cands = [[0, g + fs * 0.7, 'center'], [g + 2 / z, 0, 'left'], [-g - 2 / z, 0, 'right'], [0, -g - fs * 0.6, 'center'], [g * 0.8, g * 0.8 + fs * 0.4, 'left'], [-g * 0.8, g * 0.8 + fs * 0.4, 'right']];

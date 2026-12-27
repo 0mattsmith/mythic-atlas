@@ -41,7 +41,7 @@
     ctx.save(); ctx.translate(x, y); if (angle) ctx.rotate(angle); ctx.globalAlpha = alpha;
     ctx.font = `${italic ? 'italic ' : ''}${weight ? weight + ' ' : ''}${size}px "${font}", serif`; ctx.textAlign = align; ctx.textBaseline = base;
     if ('letterSpacing' in ctx) ctx.letterSpacing = (spacing * size) + 'px';
-    if (halo) { ctx.lineJoin = 'round'; ctx.strokeStyle = halo; ctx.lineWidth = size * haloW; ctx.strokeText(text, 0, 0); }
+    if (Draw.under && Draw.under(ctx, opt, [{ t: text, x: 0, y: 0, a: 0 }])) { /* label-ink.js drew the outline and shadow */ } else if (halo) { ctx.lineJoin = 'round'; ctx.strokeStyle = halo; ctx.lineWidth = size * haloW; ctx.strokeText(text, 0, 0); }
     ctx.fillStyle = color; ctx.fillText(text, 0, 0); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'; ctx.restore();
   };
   Draw.measure = (ctx, view, pts, unitFn) => {

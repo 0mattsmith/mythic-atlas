@@ -379,7 +379,7 @@
     channels(w, [L.a, L.b]);
     const near = (x, y, r) => w.markers.some((m) => (m.type === 'bridge' || m.type === 'ford') && Math.hypot(m.x - x, m.y - y) < r);
     // bridges and fords wherever this link meets the other sort of line
-    if (MA.WorldExtras) for (const c of MA.WorldExtras.crossings(w)) { if (c.road !== ln && c.river !== ln) continue; const how = c.road.link ? c.road.link.over : styleOf(c.road).rank >= 5 ? 'stone' : 'wood'; if (!how || how === 'none') continue; if (near(c.x, c.y, Math.max(0.6, c.riverW * 1.2))) continue; const ford = how === 'ford';
+    if (MA.WorldExtras) for (const c of MA.WorldExtras.crossings(w)) { if (c.road !== ln && c.river !== ln) continue; const how = c.road.link ? c.road.link.over : styleOf(c.road).rank >= 5 ? 'stone' : 'wood'; if (!how || how === 'none' || (how !== 'ford' ? MA.Suspension && !MA.Suspension.fits(how, c.len) : c.len > 6.8)) continue; /* too wide for it: the user decides */ if (near(c.x, c.y, Math.max(0.6, Math.min(3, c.riverW * 1.2)))) continue; const ford = how === 'ford';
       mark(w, c.road.link ? c.road : ln, { type: ford ? 'ford' : 'bridge', name: ford ? 'Ford' : 'Bridge', x: c.x, y: c.y, angle: c.angle, length: +Math.max(1.2, c.riverW * 2.6).toFixed(2), width: +(ford ? Math.max(0.6, c.riverW * 1.4) : Math.max(0.36, Links.widthOf(c.road) * 1.25)).toFixed(2), style: ford ? 'stones' : how }); }
     for (const e of ['a', 'b']) if (L['j' + e] === 'gated' && ln.kind === 'river') { const s = stlById(w, L[e]); if (!s) continue; const p = endPoint(ln, e); mark(w, ln, { type: 'boathouse', name: s.name + ' Boathouse', x: p[0], y: p[1], color: '#2f5f7a', notes: 'Boats for ' + s.name + ' stop here. The rest pass along the channel round the outside.' }); }
   };
@@ -467,7 +467,7 @@
   // ---------------------------------------------------------------- what boats can use: depth, bridges and fords
   // draft = feet of water needed, tall = feet of headroom needed (a barge lowers its mast)
   const BOATS = Links.BOATS = { row: { name: 'Rowing boats', rank: 0, draft: 1, tall: 4 }, barge: { name: 'Barges', rank: 1, draft: 3, tall: 9 }, ship: { name: 'Sailing ships', rank: 2, draft: 8, tall: 40 } };
-  const FLEET = Object.values(BOATS), HEADROOM = { stone: 14, wood: 10, rope: 12 };
+  const FLEET = Object.values(BOATS), HEADROOM = { stone: 14, wood: 10, rope: 12, sus_wood: 60, sus_stone: 60, sus_iron: 60, sus_elven: 60, sus_arcane: 60 }; // js/suspension.js
   Links.headroom = (m) => (m.clear != null && m.clear !== '' ? +m.clear : HEADROOM[m.style] || 12);
   const lifts = (m) => !!m.draw && !m.shut;
   // the bridges and fords on a line, with how far along it they are
@@ -536,7 +536,7 @@
     for (const ln of rivers.concat(links.filter((l) => l.kind !== 'river'))) {
       const L = ln.link, e = L.a === stl.id ? 'a' : 'b', j = L['j' + e]; if (stopsShort(ln, j)) continue; const river = ln.kind === 'river', key = river ? 'fromWorldRiver' : 'fromWorld'; const def = styleOf(ln);
       if (!river && (town.removedWorldRoads || []).includes(ln.id)) continue; if (river && (town.removedWorldRivers || []).includes(ln.id)) continue;
-      const look = L['l' + e] && MA.TOWN_LINES[L['l' + e]] ? L['l' + e] : def.town; const width = river && MA.Water && MA.Water.riverWidth ? Math.max(4, Math.round(MA.Water.riverWidth(ln) * MA.Water.riverShare(ln, 0.5) * F.k * 10) / 10) : look === def.town ? Math.round(def.townW * U.clamp((ln.width || 1) / def.width, 0.4, 3)) : MA.TOWN_LINES[look].width;
+      const look = L['l' + e] && MA.TOWN_LINES[L['l' + e]] ? L['l' + e] : def.town; const width = river && MA.Water && MA.Water.riverWidth ? Math.max(4, Math.round(MA.Water.riverWidth(ln) * MA.Water.riverShare(ln, 0.5) * F.k * 10) / 10) : look === def.town ? Links.feetOf(ln) : MA.TOWN_LINES[look].width;
       let l = town.lines.find((q) => q[key] === ln.id && q.linkOf) || town.lines.find((q) => q[key] === ln.id); if (river && l && l.kind === 'canal') town.lines = town.lines.filter((q) => q === l || q[key] !== ln.id); const sig = [j, L['s' + e], entry(w, ln, stl, F, e).map((v) => Math.round(v)).join()].concat(river && Links.isManual(ln) ? [fingerprint(ln.points)] : []).join('/');
       if (l && l.linkOf !== ln.id) { l.linkOf = ln.id; if (!river) meetEdge(l, entry(w, ln, stl, F, e), F); l.linkH = fingerprint(l.points); l.linkSig = sig; if (river) basin(w, stl, town, l, F); laid.push(l); } // the generator already laid it out: just match the look
       else if (!l || (untouched(l) && l.linkSig !== sig)) {

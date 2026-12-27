@@ -120,19 +120,19 @@
       this.rasterChanged(); this.renderer.renderAll(); this.app.changed(); MA.dom.toast('Coastlines randomised. Ctrl+Z to undo.');
     }
     // ---------- hit testing ----------
-    stlSize(s) { const z = this.view.cam.z; return U.clamp(12 + z * 2.4, 18, 46) * (MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village).r * (s.scale || 1); }
+    stlSize(s) { const z = this.view.cam.z; return U.clamp(12 + z * 2.4, 18, 46) * (MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village).r * MA.iconK(this.world, s); }
     // the settlement under the cursor: its icon (with a little slack) or its name, nearest first
     stlAt(wx, wy, mode) { const w = this.world, z = this.view.cam.z, dm = this.app.dmMode; let best = null, bd = 1e9; const ctx = this.app.octx;
       for (const s of w.settlements) { if (s.hidden && !dm) continue; if (!this.hitOk('settlement', s, mode)) continue; const def = MA.SETTLEMENTS[s.type] || MA.SETTLEMENTS.village; const size = this.stlSize(s) / z; const d = Math.hypot(wx - s.x, wy - s.y);
         let hit = d < size / 2 + 5 / z;
         const lp = this._lblPos && this._lblPos.get(s.id); if (!hit && lp && lp.b) hit = wx >= lp.b.x0 - 3 / z && wx <= lp.b.x1 + 3 / z && wy >= lp.b.y0 && wy <= lp.b.y1;
-        else if (!hit && lp !== null) { const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * (s.scale || 1) / z; const ty = s.y + size * 0.55 + fs * 0.7; if (Math.abs(wy - ty) < fs * 0.65) { ctx.save(); ctx.font = (fs * z) + 'px MedievalSharp'; const tw = ctx.measureText(s.name || '').width / z; ctx.restore(); hit = Math.abs(wx - s.x) < tw / 2 + 3 / z; } }
+        else if (!hit && lp !== null) { const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * MA.nameK(s) / z; const ty = s.y + size * 0.55 + fs * 0.7; if (Math.abs(wy - ty) < fs * 0.65) { ctx.save(); ctx.font = (fs * z) + 'px MedievalSharp'; const tw = ctx.measureText(s.name || '').width / z; ctx.restore(); hit = Math.abs(wx - s.x) < tw / 2 + 3 / z; } }
         if (hit && d < bd) { bd = d; best = s; } }
       return best; }
     hitTest(wx, wy, mode) {
       const w = this.world, z = this.view.cam.z; const L = this.layers; const dm = this.app.dmMode;
       const st = L.settlements ? this.stlAt(wx, wy, mode) : null; if (st) return { type: 'settlement', id: st.id };
-      if (L.markers) for (let i = w.markers.length - 1; i >= 0; i--) { const m = w.markers[i]; if (m.hidden && !dm) continue; if (!this.hitOk('marker', m, mode)) continue; if (MA.WorldExtras && MA.WorldExtras.isSpecial(m)) { if (MA.WorldExtras.hit(m, wx, wy, z)) return { type: 'marker', id: m.id }; continue; } const s = 24 * (m.scale || 1) / z; if (Math.abs(wx - m.x) < s * 0.55 && wy < m.y + 2 / z && wy > m.y - s * 1.5) return { type: 'marker', id: m.id }; }
+      if (L.markers) for (let i = w.markers.length - 1; i >= 0; i--) { const m = w.markers[i]; if (m.hidden && !dm) continue; if (!this.hitOk('marker', m, mode)) continue; if (MA.WorldExtras && MA.WorldExtras.isSpecial(m)) { if (MA.WorldExtras.hit(m, wx, wy, z)) return { type: 'marker', id: m.id }; continue; } const s = 24 * MA.iconK(this.world, m) / z; if (Math.abs(wx - m.x) < s * 0.55 && wy < m.y + 2 / z && wy > m.y - s * 1.5) return { type: 'marker', id: m.id }; }
       if (L.labels) for (let i = w.labels.length - 1; i >= 0; i--) { const l = w.labels[i]; if (!this.hitOk('label', l, mode)) continue; const lb = this.labelBox(l); const [lx, ly] = G.toLocal(wx, wy, { x: l.x, y: l.y, rot: l.angle || 0 }); if (Math.abs(lx) < lb.w / 2 && Math.abs(ly) < lb.h / 2) return { type: 'label', id: l.id }; }
       for (let i = w.lines.length - 1; i >= 0; i--) { const ln = w.lines[i]; if (!this.lineVisible(ln) || !this.hitOk('line', ln, mode)) continue; const tol = Math.max(6 / z, (MA.WORLD_LINES[ln.kind].width * (ln.width || 1)) / 2 + 2 / z); if (G.distToPolyline(wx, wy, ln.kind === 'river' && MA.Water && MA.Water.riverPath ? MA.Water.riverPath(ln) : ln.points) < tol) return { type: 'line', id: ln.id }; }
       return null;
@@ -247,9 +247,10 @@
       // lines
       if (MA.Water) MA.Water.drawRivers(ctx, this, th, z, exporting); // all river water in one pass; the loop below adds river names and handles
       for (const ln of w.lines) if (this.lineVisible(ln) && this.layerShown('line', ln)) this.withAlpha(ctx, 'line', ln, () => this.drawLine(ctx, ln, th, z));
+      if (MA.CloseUp && L.settlements && !exporting) MA.CloseUp.draw(ctx, this, z); // real buildings, close up (closeup.js)
       // labels
       if (L.labels) for (const l of w.labels) { if (!this.layerShown('label', l)) continue; const isSel = this.sel && this.sel.id === l.id; const col = l.color || (l.style === 'water' ? th.water : th.label); const la = this.layerAlpha('label', l); ctx.save(); ctx.globalAlpha *= la;
-        D.text(ctx, l.text, l.x, l.y, { size: l.size, font: l.style === 'region' ? 'Cinzel' : l.style === 'water' ? 'IM Fell English' : 'MedievalSharp', weight: l.style === 'region' ? 700 : '', italic: l.style === 'water', spacing: l.style === 'region' ? 0.25 : 0.05, color: col, halo: l.style === 'region' ? null : th.labelHalo, angle: l.angle || 0, curve: l.curve || 0, stack: l.stack, alpha: l.style === 'region' ? 0.72 * U.clamp((220 - l.size * z) / 110, 0.12, 1) : 1 });
+        D.text(ctx, l.text, l.x, l.y, { ink: l, size: l.size, font: l.style === 'region' ? 'Cinzel' : l.style === 'water' ? 'IM Fell English' : 'MedievalSharp', weight: l.style === 'region' ? 700 : '', italic: l.style === 'water', spacing: l.style === 'region' ? 0.25 : 0.05, color: col, halo: l.style === 'region' ? null : th.labelHalo, angle: l.angle || 0, curve: l.curve || 0, stack: l.stack, alpha: l.style === 'region' ? 0.72 * U.clamp((220 - l.size * z) / 110, 0.12, 1) : 1 });
         if (isSel && !exporting) { ctx.save(); const lb = this.labelBox(l); ctx.translate(l.x, l.y); ctx.rotate(l.angle || 0); ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2 / z; ctx.setLineDash([5 / z, 4 / z]); ctx.strokeRect(-lb.w / 2 - 4 / z, -lb.h / 2 - 2 / z, lb.w + 8 / z, lb.h + 4 / z); ctx.restore(); } ctx.restore(); }
       // compass + frame
       if (w.settings.compass) D.compass(ctx, w.W * 0.075 + w.H * 0.03, w.H * 0.83, Math.min(w.W, w.H) * 0.075, th.ink, th.border);
@@ -270,7 +271,7 @@
       if (L.settlements) { const sorted = w.settlements.slice().sort((a, b) => a.y - b.y); for (const s of sorted) { if (s.hidden && !dm) continue; if (!this.layerShown('settlement', s)) continue; this.withAlpha(ctx, 'settlement', s, () => this.drawSettlement(ctx, s, th, z, night, exporting)); } }
       if (this.drawFurniture) this.drawFurniture(ctx, th, exporting, dm);
     }
-    _drawMarker(ctx, m, th, z, exporting) { { if (MA.WorldExtras && MA.WorldExtras.drawMarker(ctx, m, th, z, this, exporting)) return; const s = 24 * (m.scale || 1) / z; const ga0 = ctx.globalAlpha; ctx.globalAlpha = ga0 * (m.hidden ? 0.55 : 1); D.badge(ctx, m.icon || (MA.MARKERS[m.type] || MA.MARKERS.pin).icon, m.x, m.y, s, '#f6ecd2', m.color || '#8b1a1a', m.color || '#8b1a1a', 'pin'); ctx.globalAlpha = ga0;
+    _drawMarker(ctx, m, th, z, exporting) { { if (MA.WorldExtras && MA.WorldExtras.drawMarker(ctx, m, th, z, this, exporting)) return; const s = 24 * MA.iconK(this.world, m) / z; const ga0 = ctx.globalAlpha; ctx.globalAlpha = ga0 * (m.hidden ? 0.55 : 1); D.badge(ctx, m.icon || (MA.MARKERS[m.type] || MA.MARKERS.pin).icon, m.x, m.y, s, '#f6ecd2', m.color || '#8b1a1a', m.color || '#8b1a1a', 'pin'); ctx.globalAlpha = ga0;
         if (this.sel && this.sel.id === m.id && !exporting) { ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.arc(m.x, m.y - s * 0.95, s * 0.75, 0, 7); ctx.stroke(); }
         if (z > 5 || (this.sel && this.sel.id === m.id)) D.text(ctx, m.name, m.x, m.y + 9 / z, { turn: m, up: s * 1.5, aside: s * 0.6, mid: m.y - s * 0.95, size: 12 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo }); }
     }
@@ -301,7 +302,7 @@
       if (sel || hov) { ctx.beginPath(); ctx.arc(s.x, s.y, size * 0.66, 0, 7); ctx.fillStyle = sel ? 'rgba(212,160,23,0.45)' : 'rgba(255,255,255,0.35)'; ctx.fill(); }
       const fill = night ? '#f3d9a0' : (s.type === 'ruins' ? '#ddd5c4' : '#f6ecd2'); const ink = s.type === 'ruins' ? '#6b6155' : th.ink;
       D.badge(ctx, s.icon || def.icon, s.x, s.y, size, fill, s.color || ink, s.color || (s.type === 'castle' || s.type === 'fortified' || s.type === 'city' ? '#7a1f1f' : ink));
-      const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * (s.scale || 1) / z;
+      const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * MA.nameK(s) / z;
       const lp = this._lblPos && this._lblPos.has(s.id) ? this._lblPos.get(s.id) : undefined;
       if (lp !== null) D.text(ctx, s.name, s.x + (lp ? lp.dx : 0), s.y + (lp ? lp.dy : size * 0.55 + fs * 0.7), { turn: s, free: !!lp, align: lp ? lp.al : 'center', size: fs, font: 'MedievalSharp', color: night ? '#fff1cf' : (s.labelColor || th.ink), halo: night ? 'rgba(20,20,40,0.8)' : th.labelHalo, haloW: 0.3 });
       ctx.restore();

@@ -1,6 +1,7 @@
 /* D&D Map Builder - trade, part 1: coins, what things cost, and what each settlement sells and needs.
    Money is kept in copper everywhere in here: MA.Trade.money(cp) writes it in D&D coins.
-   Nothing here is saved except what the DM sets: world.trade = { prices: { good: cp }, at: { settlement id: { good: cp } }, gp: { settlement id: treasury in cp } }.
+   Nothing here is saved except what the DM sets: world.trade = { prices: { good: cp }, at: { settlement id: { good: cp } }, gp: { settlement id: treasury in cp } }
+   (and flow, what trade added to the treasuries, and days, see trade-days.js).
    Everything else follows from the world: farms and herds (farms.js), mines (ores.js), the land (Links.landOf, so events count too), the season, the
    kind of settlement, and journeys with their tolls (Links.journeys).
      T.raw(w)         what every settlement makes and uses in a year, and what each good would cost there without trade
@@ -20,7 +21,7 @@
   T.text = (cp) => (cp < 0 ? '−' : '') + (T.split(cp).map(([k, n]) => n.toLocaleString('en-GB') + ' ' + k.toUpperCase()).join(' ') || '0 CP');
   T.money = (cp) => { const e = h('span', { class: 'tr-money', title: T.text(cp), role: 'img', 'aria-label': T.text(cp) }, cp < 0 ? '−' : ''), l = T.split(cp); for (const [k, n] of l.length ? l : [['cp', 0]]) e.append(h('span', {}, n.toLocaleString('en-GB')), coin(k)); return e; };
   // whole coins only, and no odd coppers on dear things
-  const round = (cp) => { const s = cp >= 100000 ? 1000 : cp >= 10000 ? 100 : cp >= 200 ? 10 : cp >= 100 ? 5 : 1; return Math.max(1, Math.round(cp / s) * s); };
+  const round = T.round = (cp) => { const s = cp >= 100000 ? 1000 : cp >= 10000 ? 100 : cp >= 200 ? 10 : cp >= 100 ? 5 : 1; return Math.max(1, Math.round(cp / s) * s); };
 
   // ---------------------------------------------------------------- goods
   // name, icon, sold by, price in cp, lb it weighs, what one person uses in a year, extra: { dnd, town: how much more a city uses }
@@ -68,23 +69,27 @@
   const NEAR = 12;
   const minesOf = (w) => {
     const out = new Map(), live = w.settlements.filter((s) => T.folk(s) > 0), add = (s, m) => (out.get(s.id) || out.set(s.id, []).get(s.id)).push(m);
-    for (const s of live) { if (O.isMine(s)) add(s, s); if (MA.hasMine(s)) add(s, s.mine || { id: s.id + '_mine', type: 'mine' }); }
-    for (const m of w.markers) { if (m.type !== 'mine') continue; let best = null, d = NEAR; for (const s of live) { const q = Math.hypot(s.x - m.x, s.y - m.y); if (q < d) { d = q; best = s; } } if (best) add(best, m); }
+    // one that was bought with its land (trade-land.js) works for its owner, wherever that lives
+    const owner = (m) => m.worked && live.find((s) => s.id === m.worked); for (const s of w.settlements) if (O.isMine(s) && owner(s)) add(owner(s), s);
+    for (const s of live) { if (O.isMine(s) && !owner(s)) add(s, s); if (MA.hasMine(s)) add(s, s.mine || { id: s.id + '_mine', type: 'mine' }); }
+    for (const m of w.markers) { if (m.type !== 'mine') continue; if (owner(m)) { add(owner(m), m); continue; } let best = null, d = NEAR; for (const s of live) { const q = Math.hypot(s.x - m.x, s.y - m.y); if (q < d) { d = q; best = s; } } if (best) add(best, m); }
     return out;
   };
   T.dug = (w, list) => { const out = {}; for (const m of list || []) { const f = O.finds(m, m.caveId && w.caves && w.caves[m.caveId]); for (const k in f.kinds) if (DIG[k] && f.kinds[k]) out[k] = (out[k] || 0) + DIG[k] * (SHARE[f.kinds[k]] || 0) * (RICH[f.rich] || 1); } return out; };
 
   const std = T.std = (w, k) => (dataOf(w).prices || {})[k] || G[k].cp, SEASON = { winter: { food: 1.2, herbs: 1.35 }, spring: { food: 1.08 }, summer: {}, autumn: { food: 0.9 } };
   // what a year brings in and takes, without trade
+  T.heads = (farms) => farms; // trade-sires.js: animals of good breeding give more
+  T.boost = () => 1; // trade-spend.js: farms a settlement has paid to improve
   const account = (w, s, mines) => {
     const made = {}, used = {}, n = T.folk(s), add = (k, v) => { if (v > 0) made[k] = (made[k] || 0) + v; }, big = n >= 2000; if (!n) return { made, used, n };
     const L = LK.landOf(w, s), t = s.type, b = base(s), reach = (def(s).r || 1) ** 2, hurt = 1 + (MA.Events ? MA.Events.yieldOf(s, 'food') : 0);
     const grow = b === 'farming' ? 2.5 : 1; add('wheat', L.food * 8 * reach * grow); add('veg', L.food * 4 * reach * grow); add('timber', L.timber * 6 * reach * (t === 'logging_camp' ? 6 : 1)); add('stone', L.stone * 2 * reach); add('fish', L.fish * 4 * reach * (def(s).coastal || t === 'port' ? 3 : 1)); add('herbs', L.herbs * 2 * reach * (t === 'elven' ? 4 : 1));
     if (L.fish > 45 && MA.SeaRoutes && MA.SeaRoutes.isHarbour(w, s)) add('salt', L.fish * 3);
     let farms = []; try { farms = FM.list(w, s); } catch (e) { console.error(e); }
-    for (const o of farms.length ? FM.yields(w, farms) : []) { const g = goodFor(o.name, o.unit, o.worth / o.n); if (g) add(g[0], o.n / g[1] * Math.max(0, hurt)); }
+    for (const o of farms.length ? FM.yields(w, T.heads(farms)) : []) { const g = goodFor(o.name, o.unit, o.worth / o.n); if (g) add(g[0], o.n / g[1] * Math.max(0, hurt) * T.boost(s)); }
     const herds = {}; for (const q of farms) for (const e of q.herds) { const k = FA.kind(w, e.kind); if (k) herds[k.group] = (herds[k.group] || 0) + e.n; } for (const k in G) if (G[k].group) add(k, (herds[G[k].group] || 0) * 0.2);
-    const dug = T.dug(w, mines); for (const k in dug) add(k, dug[k]);
+    const dug = T.dug(w, mines); const digs = Math.max(0, 1 + (MA.Events ? MA.Events.yieldOf(s, 'ore') : 0)); for (const k in dug) add(k, dug[k] * digs);
     // what its workshops turn out: a village makes part of what it uses, a town all of it and more of the two crafts it is known for
     const crafts = ['flour', 'ale', 'canvas', 'tools', 'cotton', 'linen'], pick = U.hashStr(s.id + 'craft') % 6, known = big ? [crafts[pick], crafts[(pick + 1 + U.hashStr(s.id + 'two') % 5) % 6]] : t === 'halfling' ? ['ale'] : t === 'monastery' ? ['ale'] : b === 'mining' ? ['tools'] : [];
     crafts.forEach((k, i) => { if (big || i < 4) add(k, G[k].use * n * (big ? G[k].town || 1 : 1) * (known.includes(k) ? (big ? 1.7 : 4) : big ? 1 : 0.7)); });
@@ -94,17 +99,20 @@
   };
 
   // the state of everything the prices follow from; a change makes them be worked out again
+  T.drift = () => 1; // trade-days.js: prices that rise or fall for a while
+  T.press = () => 1; // trade-world.js: what war, events and lost caravans do to a price
+  T.foes = () => false; // trade-world.js: two settlements that will not trade with each other
   let cache = null; T.forget = () => { cache = null; };
   T.raw = (w) => {
     const t = performance.now(), net = LK.network(w); if (cache && cache.w === w && cache.net === net && t - cache.t < 1500) return cache; const mines = minesOf(w), se = SEASON[MA.Seasons ? MA.Seasons.of(w) : 'summer'] || {}, at = new Map();
-    for (const s of w.settlements) { const a = account(w, s, mines.get(s.id)); a.cost = {}; for (const k in G) { const m = a.made[k] || 0, u = a.used[k] || 0, x = m + u ? (u - m) / (u + m) : 0; a.cost[k] = std(w, k) * (1 + 0.4 * x) * (G[k].cat === 'food' && !/ale|wine|salt|honey/.test(k) ? se.food || 1 : k === 'herbs' ? se.herbs || 1 : 1); } at.set(s.id, a); }
+    for (const s of w.settlements) { const a = account(w, s, mines.get(s.id)); a.cost = {}; for (const k in G) { const m = a.made[k] || 0, u = a.used[k] || 0, x = m + u ? (u - m) / (u + m) : 0; a.cost[k] = std(w, k) * (1 + 0.4 * x) * T.drift(w, s, k) * T.press(w, s, k) * (G[k].cat === 'food' && !/ale|wine|salt|honey/.test(k) ? se.food || 1 : k === 'herbs' ? se.herbs || 1 : 1); } at.set(s.id, a); }
     return (cache = { w, net, t: performance.now(), at, mines, done: new Map() });
   };
   // carrying one of it for some days, tolls shared over a cart or a boat full
-  const LOAD = { road: 2000, boat: 12000 }, haul = (g, j, mode) => { const lb = g.lb || (g.cat === 'stock' ? 60 : 0.1); return lb * j.days * (mode === 'boat' ? 0.012 : 0.03) + j.toll * 100 * Math.min(1, lb / LOAD[mode]) + g.cp * 0.004 * j.days; };
-  const shut = (s) => !!(s.harm && s.harm.shut);
+  const LOAD = { road: 2000, boat: 12000 }, haul = (g, j, mode) => { const lb = g.lb || (g.cat === 'stock' ? 60 : 0.1); return lb * j.days * (mode === 'boat' ? 0.012 : 0.03) + j.toll * 100 * Math.min(1, lb / LOAD[mode]) + g.cp * (0.05 + 0.012 * j.days); }; // the last part is what the merchants live on
+  T.haul = haul; const shut = T.shut = (s) => !!(s.harm && s.harm.shut);
   // where merchants can go from here: [{ s, j, mode }]
-  T.partners = (w, s) => { const out = [], by = new Map(w.settlements.map((q) => [q.id, q])); if (shut(s)) return out; for (const mode of ['road', 'boat']) for (const [id, j] of LK.journeys(w, s, mode)) { const q = by.get(id); if (q && q !== s && !shut(q) && T.folk(q) && (mode === 'road' || j.fits !== 0)) out.push({ s: q, j, mode }); } return out; };
+  T.partners = (w, s) => { const out = [], by = new Map(w.settlements.map((q) => [q.id, q])); if (T.shut(s)) return out; for (const mode of ['road', 'boat']) for (const [id, j] of LK.journeys(w, s, mode)) { const q = by.get(id); if (q && q !== s && !T.shut(q) && !T.foes(w, s, q) && T.folk(q) && (mode === 'road' || j.fits !== 0)) out.push({ s: q, j, mode }); } return out; };
   // what a place that has some to spare asks for it: more than it is worth at home when somebody within reach will pay for it
   const asks = (w, R, s) => { const a = R.at.get(s.id); if (a.asks) return a.asks; const out = {}, P = T.partners(w, s); for (const k in G) { const made = a.made[k] || 0; if (!(made > (a.used[k] || 0) * 1.05)) continue; let best = null; for (const p of P) { const b = R.at.get(p.s.id); if ((b.used[k] || 0) <= (b.made[k] || 0) * 1.05) continue; const v = b.cost[k] - haul(G[k], p.j, p.mode); if (v > a.cost[k] && (!best || v > best.v)) best = { v, p }; } const set = ((dataOf(w).at || {})[s.id] || {})[k]; out[k] = { price: set || (best ? a.cost[k] + (best.v - a.cost[k]) * 0.3 : a.cost[k]), to: best && best.p }; } return (a.asks = out); };
   T.market = (w, s) => {
@@ -118,14 +126,16 @@
     const top = (l) => { l.sort((x, y) => y[1] - x[1]); return l.filter((q) => q[1] > l[0][1] * 0.02).map((q) => q[0]); }, out = { goods, sells: top(sells), needs: top(needs), folk: a.n, partners: new Set(P.map((p) => p.s.id)).size, mines: R.mines.get(s.id) || [] }; R.done.set(s.id, out); return out;
   };
   // a settlement's own money, until the DM writes in another sum
-  T.treasury = (w, s) => { const q = (dataOf(w).gp || {})[s.id]; if (q != null) return q; const n = T.folk(s); return Math.round(n * (n >= 2000 ? 2.6 : 1.4) * (0.75 + (U.hashStr(s.id + 'gold') % 100) / 200)) * 100; };
+  T.treasury = (w, s) => { const o = dataOf(w), q = (o.gp || {})[s.id], n = T.folk(s); return Math.max(0, (q != null ? q : Math.round(n * (n >= 2000 ? 2.6 : 1.4) * (0.75 + (U.hashStr(s.id + 'gold') % 100) / 200)) * 100) + ((o.flow || {})[s.id] || 0)); };
+  // money that came in or went out as time passed
+  T.pay = (w, s, cp) => { const o = own(w), f = o.flow = o.flow || {}; f[s.id] = Math.round((f[s.id] || 0) + (cp < 0 ? Math.max(cp, -T.treasury(w, s)) : cp)); };
 
   // the DM's own numbers. A null takes one away again
-  const edit = (fn) => { const e = app().worldEd; if (e) e.checkpoint(); fn(own(world())); T.forget(); app().changed(); UI.refreshPanel(); };
+  const edit = T.edit = (fn) => { const e = app().worldEd; if (e) e.checkpoint(); fn(own(world())); T.forget(); app().changed(); UI.refreshPanel(); };
   const store = (o, key, k, v) => { const q = o[key] = o[key] || {}; if (v == null) delete q[k]; else q[k] = v; if (!Object.keys(q).length) delete o[key]; };
   T.setPrice = (k, cp) => edit((o) => store(o, 'prices', k, cp && Math.round(cp) !== G[k].cp ? Math.max(1, Math.round(cp)) : null));
   T.setAt = (s, k, cp) => edit((o) => { const at = o.at = o.at || {}; store(at, s.id, k, cp ? Math.max(1, Math.round(cp)) : null); if (!Object.keys(at).length) delete o.at; });
-  T.setTreasury = (s, cp) => edit((o) => store(o, 'gp', s.id, cp == null ? null : Math.max(0, Math.round(cp))));
+  T.setTreasury = (s, cp) => edit((o) => { if (o.flow) delete o.flow[s.id]; store(o, 'gp', s.id, cp == null ? null : Math.max(0, Math.round(cp))); });
 
   // undo and redo take the DM's numbers along
   const WE = MA.WorldEditor.prototype, snap = WE.snap, restore = WE.restore;
@@ -134,7 +144,7 @@
 
   // ---------------------------------------------------------------- mines count in Resources
   if (LK) { const was = LK.landOf; LK.landOf = function (w, s) { const out = was.call(this, w, s), mine = O.isMine(s) ? s : MA.hasMine(s) ? s.mine || { type: 'mine' } : null; if (mine && 'ore' in out && !s.wreck) { const f = O.finds(mine, mine.caveId && w.caves && w.caves[mine.caveId]), v = Object.keys(f.kinds).reduce((a, k) => a + (DIG[k] ? SHARE[f.kinds[k]] || 0 : 0), 0) * (RICH[f.rich] || 1), cut = MA.Events ? MA.Events.yieldOf(s, 'ore') : 0; out.ore = Math.min(100, Math.round(out.ore + (100 - out.ore) * (1 - Math.exp(-v * 0.8)) * Math.max(0, 1 + Math.min(0, cut)))); } return out; }; }
-  const oreSig = (w) => w.settlements.map((s) => { const m = O.isMine(s) ? s : s.mine; return m && m.finds ? s.id + JSON.stringify(m.finds.kinds) + m.finds.rich : m || MA.hasMine(s) ? s.id : ''; }).join('') + w.markers.filter((m) => m.type === 'mine').map((m) => m.id + JSON.stringify(m.finds || 0)).join('');
+  const oreSig = (w) => w.settlements.map((s) => { const m = O.isMine(s) ? s : s.mine; return m && m.finds ? s.id + JSON.stringify(m.finds.kinds) + m.finds.rich : m || MA.hasMine(s) ? s.id : ''; }).join('') + w.markers.filter((m) => m.type === 'mine').map((m) => m.id + (m.worked || '') + JSON.stringify(m.finds || 0)).join('');
   let sig = '';
 
   // ---------------------------------------------------------------- the Market section
@@ -144,11 +154,12 @@
   const row = (q) => { const g = G[q.key]; return h('div', { class: 'tr-row', title: why(q) }, h('span', { html: icon(g.icon) }), h('span', {}, g.name + ' ', h('small', {}, g.unit)), T.money(q.price), change(q)); };
   const isShown = new Set();
   const list = (s, M, name, every) => { const keys = every.slice(0, 15), id = s.id + name, all = isShown.has(id), box = h('div', {}, h('h5', {}, name)); if (!keys.length) box.appendChild(h('p', { class: 'hint' }, name === 'Sells' ? 'Nothing to spare.' : 'It has all it needs.')); for (const k of keys.slice(0, all ? 15 : 5)) box.appendChild(row(M.goods[k])); if (keys.length > 5) box.appendChild(h('button', { type: 'button', class: 'tr-more', onclick: () => { if (all) isShown.delete(id); else isShown.add(id); UI.refreshPanel(); } }, all ? 'Show fewer' : `Show ${keys.length - 5} more`)); return box; };
+  T.boxes = []; // more parts of the Market section, from other files: (w, s) => element or null
   const marketBox = (w, s) => {
     const box = h('div', { class: 'tr-market' }, h('div', { class: 'form-h' }, 'Market')), M = T.market(w, s); if (!M.folk) { box.appendChild(h('p', { class: 'hint' }, 'Nobody lives here to buy or sell.')); return box; }
-    if (app().dmMode) box.appendChild(h('div', { class: 'tr-purse' }, h('span', {}, 'Treasury'), T.money(T.treasury(w, s)))); box.append(list(s, M, 'Sells', M.sells), list(s, M, 'Needs', M.needs));
-    const dug = Object.entries(T.dug(w, M.mines)).sort((a, b) => b[1] * G[b[0]].cp - a[1] * G[a[0]].cp).slice(0, 3); if (dug.length) box.appendChild(h('p', { class: 'hint' }, `Its ${M.mines.length > 1 ? 'mines dig' : 'mine digs'} ${dug.map(([k, n]) => G[k].name.toLowerCase()).join(', ')}.`)); if (shut(s)) box.appendChild(h('p', { class: 'hint' }, 'It is closed off, so no merchants come.')); else if (!M.partners) box.appendChild(h('p', { class: 'hint' }, 'No road or boat reaches it, so prices are its own. Link it to other places to bring them down.'));
-    box.appendChild(h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn', onclick: () => T.open('towns', s.id) }, app().dmMode ? 'All goods and prices' : 'All goods'))); return box;
+    if (app().dmMode) box.appendChild(h('div', { class: 'tr-purse' }, h('span', {}, 'Treasury'), T.money(T.treasury(w, s)))); for (const f of T.boxes) { const e = f(w, s); if (e) box.append(e); } box.append(list(s, M, 'Sells', M.sells), list(s, M, 'Needs', M.needs));
+    const dug = Object.entries(T.dug(w, M.mines)).sort((a, b) => b[1] * G[b[0]].cp - a[1] * G[a[0]].cp).slice(0, 3); if (dug.length) box.appendChild(h('p', { class: 'hint' }, `Its ${M.mines.length > 1 ? 'mines dig' : 'mine digs'} ${dug.map(([k, n]) => G[k].name.toLowerCase()).join(', ')}.`)); if (T.shut(s)) box.appendChild(h('p', { class: 'hint' }, 'It is closed off, so no merchants come.')); else if (!M.partners) box.appendChild(h('p', { class: 'hint' }, 'No road or boat reaches it, so prices are its own. Link it to other places to bring them down.'));
+    box.appendChild(h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn', onclick: () => T.open('towns', s.id) }, app().dmMode ? 'All goods and prices' : 'All goods'), T.routesOf && world().trade && world().trade.days && app().mode === 'world' ? h('button', { type: 'button', class: 'btn', onclick: () => T.routesOf(s) }, 'Trade routes') : null)); return box;
   };
   const props = UI.propsPanel; UI.propsPanel = function (ed, ...a) {
     try { const w = world(); if (w && ed && (ed.kind === 'world' || ed.kind === 'town')) { const q = w.id + oreSig(w); if (q !== sig) { sig = q; LK.forget(); T.forget(); } } } catch (e) { console.error(e); }
@@ -161,7 +172,7 @@
   // ---------------------------------------------------------------- Codex > Trade
   const st = { tab: 'prices', at: '', find: '' };
   // a price in gold, silver or copper, whichever reads best
-  const field = (label, cp, on) => { let unit = cp >= 100 ? 100 : cp >= 10 ? 10 : 1; const n = h('input', { type: 'number', min: 0, step: 'any', value: cp / unit, 'aria-label': label }), u = h('select', { 'aria-label': label + ', coin' }, [[1, 'CP'], [10, 'SP'], [50, 'EP'], [100, 'GP'], [1000, 'PP']].map(([v, t]) => h('option', { value: v, selected: v === unit }, t))); const go = () => { const v = parseFloat(n.value); if (v >= 0 && isFinite(v)) on(Math.round(v * unit)); }; n.addEventListener('change', go); u.addEventListener('change', () => { unit = +u.value; go(); }); return h('span', { class: 'tr-field' }, n, u); };
+  const field = T.field = (label, cp, on) => { let unit = cp >= 100 ? 100 : cp >= 10 ? 10 : 1; const n = h('input', { type: 'number', min: 0, step: 'any', value: cp / unit, 'aria-label': label }), u = h('select', { 'aria-label': label + ', coin' }, [[1, 'CP'], [10, 'SP'], [50, 'EP'], [100, 'GP'], [1000, 'PP']].map(([v, t]) => h('option', { value: v, selected: v === unit }, t))); const go = () => { const v = parseFloat(n.value); if (v >= 0 && isFinite(v)) on(Math.round(v * unit)); }; n.addEventListener('change', go); u.addEventListener('change', () => { unit = +u.value; go(); }); return h('span', { class: 'tr-field' }, n, u); };
   const back = (label, on) => h('button', { type: 'button', class: 'tr-undo', title: label, 'aria-label': label, onclick: on }, '↺');
   const table = (heads, body) => h('table', { class: 'tr-table' }, h('thead', {}, h('tr', {}, heads.map((t) => h('th', {}, t)))), h('tbody', {}, body));
   const byCat = (keys, cols, line) => Object.keys(CATS).flatMap((c) => { const l = keys.filter((k) => G[k].cat === c); return l.length ? [h('tr', { class: 'tr-cat' }, h('td', { colspan: cols }, CATS[c]))].concat(l.map(line)) : []; });
@@ -177,7 +188,7 @@
       const dm = app().dmMode, places = w.settlements.filter(seen).filter((s) => T.folk(s)).sort((a, b) => (a.name || '').localeCompare(b.name || '')); if (!places.length) return [h('p', {}, 'There are no settlements with people in this world yet.')];
       const s = places.find((q) => q.id === st.at) || places[0]; st.at = s.id; const M = T.market(w, s), pick = h('select', { 'aria-label': 'Settlement' }, places.map((q) => h('option', { value: q.id, selected: q === s }, q.name || def(q).name))); pick.addEventListener('change', () => { st.at = pick.value; draw(); });
       const keys = Object.keys(M.goods).filter((k) => G[k].name.toLowerCase().includes(st.find.toLowerCase())), state = (k) => (M.goods[k].made > M.goods[k].used * 1.05 ? h('b', { class: 'tr-down' }, 'Sells') : M.goods[k].used > M.goods[k].made * 1.05 ? h('b', { class: 'tr-up' }, 'Needs') : h('small', {}, 'Has enough'));
-      const gp = (dataOf(w).gp || {})[s.id] != null; const line = (k) => { const q = M.goods[k], g = G[k]; return h('tr', {}, nameCell(g), h('td', {}, g.unit), h('td', {}, state(k)), h('td', {}, dm ? [field(`Price of ${g.name} in ${s.name}`, q.price, (v) => { T.setAt(s, k, v || null); draw(); }), q.set ? back('Let the market set it again', () => { T.setAt(s, k, null); draw(); }) : null] : T.money(q.price)), h('td', {}, change(q)), h('td', {}, h('small', {}, why(q)))); };
+      const gp = (dataOf(w).gp || {})[s.id] != null || !!(dataOf(w).flow || {})[s.id]; const line = (k) => { const q = M.goods[k], g = G[k]; return h('tr', {}, nameCell(g), h('td', {}, g.unit), h('td', {}, state(k)), h('td', {}, dm ? [field(`Price of ${g.name} in ${s.name}`, q.price, (v) => { T.setAt(s, k, v || null); draw(); }), q.set ? back('Let the market set it again', () => { T.setAt(s, k, null); draw(); }) : null] : T.money(q.price)), h('td', {}, change(q)), h('td', {}, h('small', {}, why(q)))); };
       return [h('div', { class: 'tr-top' }, h('label', {}, 'Settlement ', pick), dm ? h('span', {}, 'Treasury ', field('Treasury of ' + s.name, T.treasury(w, s), (v) => { T.setTreasury(s, v); draw(); }), gp ? back('Back to the usual sum', () => { T.setTreasury(s, null); draw(); }) : null) : null), table(['Goods', 'Sold by', '', 'Price here', 'Against usual', 'Why'], byCat(keys, 6, line))];
     },
     money() {

@@ -48,7 +48,7 @@
       const ptsBox = (pts, pad) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[0] > x1) x1 = p[0]; if (p[1] > y1) y1 = p[1]; } return box(x0 - pad, y0 - pad, x1 + pad, y1 + pad); };
       if (this.kind === 'world') {
         if (type === 'settlement') { const r = this.stlSize(o) / z * 0.62; return box(o.x - r, o.y - r, o.x + r, o.y + r); }
-        if (type === 'marker') { const s = 24 * (o.scale || 1) / z; return box(o.x - s * 0.6, o.y - s * 1.55, o.x + s * 0.6, o.y + s * 0.1); }
+        if (type === 'marker') { const s = 24 * MA.iconK(this.world, o) / z; return box(o.x - s * 0.6, o.y - s * 1.55, o.x + s * 0.6, o.y + s * 0.1); }
         if (type === 'label') { const lb = this.labelBox(o); return G.rectCorners({ x: o.x, y: o.y, w: lb.w + 8 / z, h: lb.h + 4 / z, rot: o.angle || 0 }); }
         if (type === 'line') return ptsBox(o.points, 4 / z);
         return box(o.x - 1, o.y - 1, o.x + 1, o.y + 1);

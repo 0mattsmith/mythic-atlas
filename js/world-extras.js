@@ -128,7 +128,7 @@
       const [lx, ly] = G.toLocal(wx, wy, { x: m.x, y: m.y, rot: m.angle || 0 }); const L = Math.max(m.length || 1, 14 / z), W = Math.max(m.width || 0.3, 8 / z);
       if (m.type === 'dock') return lx > -W && lx < L + W && Math.abs(ly) < Math.max(W, (m.size === 'harbour' ? L * 0.5 : W)); return Math.abs(lx) < L / 2 + 2 / z && Math.abs(ly) < W / 2 + 3 / z;
     },
-    armySize(m, z) { return (26 + Math.min(16, Math.log10(Math.max(10, total(m))) * 4)) * (m.scale || 1) / z; },
+    armySize(m, z) { return (26 + Math.min(16, Math.log10(Math.max(10, total(m))) * 4)) * MA.iconK(null, m) / z; },
     drawMarker(ctx, m, th, z, ed, exporting) {
       if (!WX.isSpecial(m)) return false; const sel = ed.sel && ed.sel.id === m.id && !exporting; ctx.save(); if (m.hidden) ctx.globalAlpha = 0.55;
       if (m.type === 'army') {
@@ -167,7 +167,7 @@
       const UI = MA.ui, app = ed.app, rr = () => app.requestRender(); const ref = () => UI.refreshPanel(); const edit = (fn) => { ed.checkpoint(); fn(); app.changed(); };
       if (o.type === 'army') {
         const n = total(o); wrap.appendChild(head(o.icon || 'crossed-swords', o.name, sizeName(n) + ' · ' + n.toLocaleString() + ' troops'));
-        wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Army name' }, { k: 'status', label: 'Status', type: 'select', opts: STATUS }, { k: 'color', label: 'Banner colour', type: 'color', def: '#8b1a1a' }, { k: 'icon', label: 'Banner emblem', type: 'icon', def: 'crossed-swords' }, { k: 'scale', label: 'Banner size on map', type: 'range', min: 0.5, max: 3, step: 0.05, get: (x) => x.scale || 1, fmt: (v) => Math.round(v * 100) + '%' }], rr));
+        wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Army name' }, { k: 'status', label: 'Status', type: 'select', opts: STATUS }, { k: 'color', label: 'Banner colour', type: 'color', def: '#8b1a1a' }, { k: 'icon', label: 'Banner emblem', type: 'icon', def: 'crossed-swords' }], rr));
         // troops
         wrap.appendChild(h('div', { class: 'form-h' }, 'Troops')); const troops = (fn) => edit(() => { fn(); delete o.muster; }); // troops set by hand become the army's full strength
         const unitOpts = (cur) => { const s = h('select', {}); for (const [g, ks] of UNIT_GROUPS) { const og = h('optgroup', { label: g }); for (const k of ks) og.appendChild(h('option', { value: k, selected: k === cur }, UNITS[k][0])); s.appendChild(og); } return s; };
@@ -192,13 +192,13 @@
         wrap.appendChild(UI.buttons([{ label: 'Delete army', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
         return wrap;
       }
-      const isDock = o.type === 'dock'; const def = MA.MARKERS[o.type]; wrap.appendChild(head(def.icon, o.name || def.name, def.name));
+      const isDock = o.type === 'dock', at = !isDock && MA.Crossings && o.on ? MA.Crossings.all(ed.world).find((c) => MA.Crossings.markerOn(ed.world, c) === o) : null, span = at ? at.len : 0; /* the water it has to cross */ const def = MA.MARKERS[o.type]; wrap.appendChild(head(def.icon, o.name || def.name, def.name));
       const f = [{ k: 'name', label: 'Name', ph: isDock ? 'e.g. Saltgate Wharf' : 'e.g. Old Kingsbridge' }];
-      if (!isDock) f.push({ k: 'type', label: 'Type', type: 'select', opts: [['bridge', 'Bridge'], ['ford', 'Ford']], refresh: true, set: (x, v) => { x.type = v; x.style = v === 'ford' ? 'stones' : 'stone'; } });
-      if (o.type === 'bridge') f.push({ k: 'style', label: 'Style', type: 'select', opts: [['stone', 'Stone arch'], ['wood', 'Wooden'], ['rope', 'Rope bridge']] });
+      if (!isDock) f.push({ k: 'type', label: 'Type', type: 'select', opts: span > 3 && o.type === 'bridge' ? [['bridge', 'Bridge']] : [['bridge', 'Bridge'], ['ford', 'Ford']], refresh: true, set: (x, v) => { x.type = v; x.style = v === 'ford' ? 'stones' : 'stone'; } });
+      if (o.type === 'bridge') f.push({ k: 'style', label: 'Style', type: 'select', opts: MA.Suspension.options(span, o.style || 'stone', ['Stone arch', 'Wooden', 'Rope bridge']), refresh: true });
       if (o.type === 'ford') f.push({ k: 'style', label: 'Style', type: 'select', opts: [['stones', 'Stepping stones'], ['shallows', 'Shallows only']] });
       if (isDock) f.push({ k: 'size', label: 'Size', type: 'select', opts: [['jetty', 'Small jetty'], ['pier', 'Pier'], ['harbour', 'Large harbour']] }, { k: 'style', label: 'Built from', type: 'select', opts: [['wood', 'Timber'], ['stone', 'Stone']] }, { k: 'ships', label: 'Ships moored', type: 'range', min: 0, max: 6, step: 1 });
-      f.push({ k: 'length', label: isDock ? 'Length' : 'Span (length)', type: 'range', min: 0.3, max: 8, step: 0.05, fmt: (v) => Math.round(v * 100) + '%' }, { k: 'width', label: 'Width', type: 'range', min: 0.1, max: 3, step: 0.02, fmt: (v) => Math.round(v * 100) + '%' }, { k: 'angle', label: 'Direction', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }, { k: 'notes', label: 'Notes', type: 'textarea', rows: 3, ph: isDock ? 'Harbourmaster, tolls, ships for hire…' : 'Tolls, guards, trolls underneath…' }, { k: 'hidden', label: 'Hidden from players (DM view only)', type: 'checkbox' });
+      f.push({ k: 'length', label: isDock ? 'Length' : 'Span (length)', type: 'range', min: 0.3, max: isDock ? 8 : Math.max(8, Math.ceil(span * 1.3), o.type === 'bridge' && MA.Suspension.is(o.style) ? 34 : 0), step: 0.05, fmt: (v) => Math.round(v * 100) + '%' }, { k: 'width', label: 'Width', type: 'range', min: 0.1, max: 3, step: 0.02, fmt: (v) => Math.round(v * 100) + '%' }, { k: 'angle', label: 'Direction', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' }, { k: 'notes', label: 'Notes', type: 'textarea', rows: 3, ph: isDock ? 'Harbourmaster, tolls, ships for hire…' : 'Tolls, guards, trolls underneath…' }, { k: 'hidden', label: 'Hidden from players (DM view only)', type: 'checkbox' });
       wrap.appendChild(UI.form(o, f, rr));
       wrap.appendChild(h('p', { class: 'hint' }, 'Drag it on the map to move it. Span, width and direction resize and turn it.'));
       wrap.appendChild(UI.buttons([isDock ? { label: 'Point out to sea', action: () => edit(() => { o.angle = waterAngle(ed.world, o.x, o.y); ref(); }) } : { label: 'Line up with the road', action: () => edit(() => { const c = crossings({ lines: ed.world.lines, markers: ed.world.markers.filter((m) => m !== o) }).sort((a, b) => Math.hypot(a.x - o.x, a.y - o.y) - Math.hypot(b.x - o.x, b.y - o.y))[0]; if (c && Math.hypot(c.x - o.x, c.y - o.y) < 4) { o.x = c.x; o.y = c.y; o.angle = c.angle; } else MA.dom.toast('No road/river crossing nearby.'); ref(); }) }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));

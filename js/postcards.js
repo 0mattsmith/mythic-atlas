@@ -45,11 +45,11 @@
   const ground = (w, s, o, full) => (o.type === 'farm' && s.type !== 'vista' && MA.Farms ? MA.Farms.ground(w, s, o, full) : null); // what a farm looks like, null for crops
   P.key = (w, s, look) => { // look: the number of an older painter
     if (s.vista) return V().key(w, s, look);
-    const H = hash(), t = s.townId && w.towns[s.townId]; for (const v of [look || VERSION, s.id, s.type, s.owner, s.wreck ? 1 : 0, turnOf(s), ...(MA.Decay && MA.Decay.sig(s) ? [MA.Decay.sig(s)] : []), ...(MA.Water.boggy && MA.Water.boggy(w, s) ? ['boggy'] : []), MA.Seasons ? MA.Seasons.sig(w) : '', w.W, w.H, w.seed]) H.text(v); H.num(s.x); H.num(s.y); H.num(MA.ThroughRoads.frame(w, s, s.townId && w.towns[s.townId]).k);
+    const H = hash(), t = s.townId && w.towns[s.townId]; for (const v of [look || VERSION, s.id, s.type, s.owner, s.wreck ? 1 : 0, turnOf(s), ...(MA.Decay && MA.Decay.sig(s) ? [MA.Decay.sig(s)] : []), ...(MA.Water.boggy && MA.Water.boggy(w, s) ? ['boggy'] : []), MA.Seasons ? MA.Seasons.sig(w) : '', w.W, w.H, w.seed]) H.text(v); H.num(s.x); H.num(s.y); { const q = P.shot(w, s); if (q.high) { H.text('day'); H.num(q.open); } } H.num(MA.ThroughRoads.frame(w, s, s.townId && w.towns[s.townId]).k);
     const points = (l) => { for (const p of l) { H.num(p[0]); H.num(p[1]); } };
     if (t) {
       H.text(t.terrain); H.num(t.W); H.num(t.H);
-      for (const o of t.objects) { if (o.hidden || o.kind === 'npc' || o.kind === 'label') continue; H.text(o.type); H.text(o.style); H.text(o.color); H.text(o.wallColor); for (const v of [o.x, o.y, o.w, o.h, o.rot, o.r, o.burnt ? 1 : 0, o.vacant ? 1 : 0]) H.num(v); const g = ground(w, s, o); if (g) H.text(g.kind + 2); }
+      for (const o of t.objects) { if (o.hidden || o.kind === 'npc' || o.kind === 'label') continue; H.text(o.type); if (o.type === 'bridge' && o.w > o.h) H.text('lying'); H.text(o.style); H.text(o.color); H.text(o.wallColor); for (const v of [o.x, o.y, o.w, o.h, o.rot, o.r, o.burnt ? 1 : 0, o.vacant ? 1 : 0]) H.num(v); const br = P.whole(w, s, t, o); if (br) for (const v of [br.x, br.y, br.h, br.rot]) H.num(v); const g = ground(w, s, o); if (g) H.text(g.kind + 2); }
       for (const l of t.lines || []) { if (l.hidden) continue; H.text(l.kind); H.text(l.color); H.num(l.width); H.num(l.closed ? 1 : 0); points(l.points); }
       for (const p of t.polys || []) { if (p.hidden) continue; H.text(p.kind); H.text(p.color); points(p.points); for (const q of p.holes || []) points(q); }
     }
@@ -80,14 +80,28 @@
   const planOf = P.planOf = (w, s) => { if (P.planned(w, s)) return w.towns[s.townId]; const t = MA.TownGen.generate(s, U.hashStr(s.id) ^ (w.seed >>> 0)); try { if (MA.TownCrossings && MA.TownCrossings.once) MA.TownCrossings.once(t); } catch (e) { console.warn(e); } return t; };
   // everything the painter needs to know, as plain data: only what can be seen, without the people, rooms and notes
   const flat = (o, more) => { const c = {}; for (const k in o) { const v = o[k]; if (v == null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && v.length < 90)) c[k] = v; } return Object.assign(c, more); };
-  P.brief = (w, s) => (s.vista ? V().brief(w, s) : P.pack(w, s, planOf(w, s)));
+  // how open the water at a place is: 0 for a pond, a lake, a river or a sheltered harbour, 1 for the open sea. Only calm water shows mirror images
+  P.openness = (w, x, y) => {
+    const W = MA.Water, wet = (a, b) => a < 0 || b < 0 || a >= w.W || b >= w.H || W.wet(w, Math.floor(b) * w.W + Math.floor(a)); let at = null, best = 8;
+    for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const d = Math.hypot(i, j); if (d < best && x + i >= 0 && y + j >= 0 && x + i < w.W && y + j < w.H && wet(x + i, y + j)) { best = d; at = [x + i, y + j]; } }
+    if (!at) return 0; const b = W.bodyAt && W.bodyAt(w, at[0], at[1]); if (b && /lake|pond|swamp|marsh/.test(String(W.keyOf ? W.keyOf(b) : b.type))) return 0;
+    let sum = 0; for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; let d = 0; while (d < 24 && wet(at[0] + Math.cos(a) * d, at[1] + Math.sin(a) * d)) d++; sum += d; } const t = U.clamp((sum / 24 - 4) / 4, 0, 1); return t * t * (3 - 2 * t);
+  };
+  // the light of a settlement: clear daylight, but damaged places keep their storm, swamps their mist, and pirates and wizards the dusk
+  P.shot = (w, s) => { const T = MA.TERRAIN[w.terrain[Math.floor(U.clamp(s.y, 0, w.H - 1)) * w.W + Math.floor(U.clamp(s.x, 0, w.W - 1))]] || {}; return s.wreck || /^(ruins|abandoned|ghost_town|destroyed|flooded|wizard_enclave|pirate_cove)$/.test(s.type) || /^(swamp|marsh)$/.test(T.key) ? {} : { high: 1, pool: 1, open: P.openness(w, s.x, s.y) }; };
+  P.brief = (w, s) => (s.vista ? V().brief(w, s) : Object.assign(P.pack(w, s, planOf(w, s)), { shot: P.shot(w, s) }));
+  // a bridge whose far bank lies off the plan: on the plan it is the part that fits, in a picture it is the whole bridge. In feet of the plan
+  P.whole = (w, s, t, o) => {
+    const m = o.cutOf && MA.Crossings && o.cutOf === [o.x, o.y, o.h, o.rot].join() && w.markers.find((q) => q.id === o.fromCross && !q.hidden); if (!m) return null;
+    const F = MA.ThroughRoads.frame(w, s, t), l = MA.Crossings.lineOf(w, m), a = F.toTown(...l[0]), b = F.toTown(...l[l.length - 1]); return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, h: Math.hypot(b[0] - a[0], b[1] - a[1]), rot: Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.PI / 2, off: true };
+  };
   P.pack = (w, s, t) => {
     const S = MA.Seasons, W = MA.Water, now = S ? S.of(w) : 'summer', F = MA.ThroughRoads.frame(w, s, t), seen = (o) => !o.hidden; let grid = null, iced = false;
     if (now === 'winter') { const d = Math.max(1, Math.max(w.W, w.H) / 150), gw = Math.ceil(w.W / d), gh = Math.ceil(w.H / d), v = new Float32Array(gw * gh); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) v[y * gw + x] = S.coverAt(w, Math.min(w.W - 1, (x + 0.5) * d), Math.min(w.H - 1, (y + 0.5) * d)); grid = { d, w: gw, h: gh, v }; iced = !!(S.townIced && W.townItems(t, s, w).some((it) => S.townIced(w, s, t, it))); }
     return {
       data: { T: MA.T, TERRAIN: Object.fromEntries(Object.entries(MA.TERRAIN).map(([k, v]) => [k, { key: v.key }])), BUILDINGS: Object.fromEntries(Object.entries(MA.BUILDINGS).map(([k, v]) => [k, flat(v)])) },
       k: F.k, stl: flat(s, { boggy: MA.Water.boggy && MA.Water.boggy(w, s) ? 1 : 0, wreck: s.wreck ? 1 : 0, empty: MA.Decay && MA.Decay.empty(s) ? 1 : 0 }), seasons: { now, town: S && S.townCover ? S.townCover(w, s, t) : 0, grid, iced },
-      town: flat(t, { objects: t.objects.filter((o) => seen(o) && o.kind !== 'npc' && o.kind !== 'label').map((o) => flat(o, Object.assign({ ground: ground(w, s, o, true) }, MA.Decay && MA.Decay.look(s, o)))), lines: (t.lines || []).filter(seen).map((l) => flat(l, { points: l.points })), polys: (t.polys || []).filter(seen).map((p) => flat(p, { points: p.points, holes: p.kind === 'water' && W.holesOf ? W.holesOf(p) : p.holes || [] })) }),
+      town: flat(t, { objects: t.objects.filter((o) => seen(o) && o.kind !== 'npc' && o.kind !== 'label').map((o) => flat(o, Object.assign({ ground: ground(w, s, o, true) }, P.whole(w, s, t, o), MA.Decay && MA.Decay.look(s, o)))), lines: (t.lines || []).filter(seen).map((l) => flat(l, { points: l.points })), polys: (t.polys || []).filter(seen).map((p) => flat(p, { points: p.points, holes: p.kind === 'water' && W.holesOf ? W.holesOf(p) : p.holes || [] })) }),
       world: { W: w.W, H: w.H, terrain: w.terrain, elev: w.elev, settings: { season: now }, lines: w.lines.filter((l) => l.kind === 'river' && seen(l) && l.points && l.points.length > 1).map((l) => ({ id: l.id, kind: 'river', points: l.points, wide: W.riverWidth(l) })) },
     };
   };

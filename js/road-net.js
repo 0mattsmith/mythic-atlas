@@ -3,7 +3,8 @@
      build(roads, apart)   finds where roads meet. Ends that nearly touch another road are carried on to it, and ends that
                            poke through are trimmed. apart(a, b, x, y) says two roads do not join there (a bridge).
      draw(ctx, net, z)     every edge first, then every surface, then rounded corners and tapers, then the wear on top.
-   A road: { id, pts, w, e (edge thickness), fill, edge, rank (the highest at a junction runs through), detail(ctx, pts), thin(ctx, pts), under(ctx, pts), sel }
+   A road: { id, pts, w, e (edge thickness), fill, edge, rank (the highest at a junction runs through), detail(ctx, pts), thin(ctx, pts), under(ctx, pts), sel, wAt(x, y) }
+   A road with wAt() changes width along the way; w is what it is for most of it.
    A road with thin() has no solid surface (footpaths, tracks and plain dashed roads) and draws itself. */
 'use strict';
 (function (MA) {
@@ -58,7 +59,15 @@
   const trace = (ctx, pts) => { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
   const line = (ctx, pts, style, w) => { if (pts.length < 2) return; trace(ctx, pts); ctx.strokeStyle = style; ctx.lineWidth = w; ctx.lineCap = 'butt'; ctx.setLineDash([]); ctx.stroke(); };
   const area = (ctx, pts, style) => { trace(ctx, pts); ctx.closePath(); ctx.fillStyle = style; ctx.fill(); };
-  const strip = (ctx, r, style, w) => { line(ctx, r.pts, style, w); r.ends.forEach((k, i) => { if (k !== 'round') return; const p = i ? r.pts[r.pts.length - 1] : r.pts[0]; ctx.beginPath(); ctx.arc(p[0], p[1], w / 2, 0, TAU); ctx.fillStyle = style; ctx.fill(); }); };
+  const dense = (pts, step) => { const P = []; pts.forEach((p, i) => { if (i) { const a = pts[i - 1], n = Math.min(400, Math.ceil(Math.hypot(p[0] - a[0], p[1] - a[1]) / step)); for (let k = 1; k < n; k++) P.push([a[0] + (p[0] - a[0]) * k / n, a[1] + (p[1] - a[1]) * k / n]); } P.push(p); }); return P; };
+  // a road that changes width, as one shape. extra = how much wider than its surface
+  const ribbon = (ctx, r, style, extra) => {
+    const P = dense(r.pts, r.w * 3);
+    const hi = [], lo = []; P.forEach((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, h = r.wAt(p[0], p[1]) * (1 + extra / r.w) / 2, nx = -(b[1] - a[1]) / l * h, ny = (b[0] - a[0]) / l * h; hi.push([p[0] + nx, p[1] + ny]); lo.push([p[0] - nx, p[1] - ny]); }); area(ctx, hi.concat(lo.reverse()), style);
+  };
+  // the wear on a road that changes width, in pieces of about the same width
+  const worn = (ctx, r, pts) => { let cur = [], w0 = 0; const flush = () => { if (cur.length > 1) r.detail(ctx, cur, w0); }; for (const p of dense(pts, r.w * 3)) { const w = r.wAt(p[0], p[1]); if (!cur.length) w0 = w; cur.push(p); if (Math.abs(w / w0 - 1) > 0.08) { flush(); cur = [p]; w0 = w; } } flush(); };
+  const strip = (ctx, r, style, w) => { if (r.wAt) ribbon(ctx, r, style, w - r.w); else line(ctx, r.pts, style, w); r.ends.forEach((k, i) => { if (k !== 'round') return; const p = i ? r.pts[r.pts.length - 1] : r.pts[0]; ctx.beginPath(); ctx.arc(p[0], p[1], (r.wAt ? r.wAt(p[0], p[1]) / r.w : 1) * w / 2, 0, TAU); ctx.fillStyle = style; ctx.fill(); }); };
   const bigger = (a, b) => (a.beats && a.beats.includes(b.id) ? true : b.beats && b.beats.includes(a.id) ? false : (a.rank - b.rank || a.w - b.w || (a.id < b.id ? 1 : -1)) > 0);
 
   // the arms of a junction: each road leaving it, with both edges sampled outward
@@ -92,7 +101,7 @@
     const view = shown(ctx); const seen = (b, m) => !(b[0] - m > view.x1 || b[2] + m < view.x0 || b[1] - m > view.y1 || b[3] + m < view.y0);
     const R = net.roads.filter((r) => seen(r.box, r.w * 2)).sort((a, b) => (bigger(a, b) ? 1 : -1)); if (!R.length) return; ctx.save(); ctx.lineJoin = 'round';
     const S = R.filter((r) => !r.thin), corners = [], tapers = [], blends = new Map(), gaps = new Map();
-    for (const n of net.nodes) { if (n.w * z < 2.5 || !seen([n.x, n.y, n.x, n.y], n.w * 6)) continue; const solid = { x: n.x, y: n.y, at: n.at.filter((q) => !q.r.thin) }; if (new Set(solid.at.map((q) => q.r)).size < 2) continue; const arms = armsOf(solid);
+    for (const n of net.nodes) { if (n.w * z < 2.5 || !seen([n.x, n.y, n.x, n.y], n.w * 6)) continue; const solid = { x: n.x, y: n.y, at: n.at.filter((q) => !q.r.thin) }; if (new Set(solid.at.map((q) => q.r)).size < 2 || solid.at.some((q) => q.r.wAt && Math.abs(q.r.wAt(n.x, n.y) / q.r.w - 1) > 0.06)) continue; const arms = armsOf(solid);
       for (const A of arms) { const b = blendOf(ctx, solid, A); if (b) { A.blend = b; (blends.get(A.r) || blends.set(A.r, []).get(A.r)).push(A); } if (A.taper) tapers.push(A); }
       arms.forEach((A, i) => { const B = arms[(i + 1) % arms.length]; if (A !== B) { const c = corner(A, B); if (c) corners.push(c); } });
       if (arms.length > 2) for (const q of solid.at) if (q.r !== solid.main || q.s < q.r.w || q.s > q.r.L - q.r.w) (gaps.get(q.r) || gaps.set(q.r, []).get(q.r)).push([q.s - solid.main.w * 0.6 - q.r.w * 0.35, q.s + solid.main.w * 0.6 + q.r.w * 0.35]); }
@@ -104,7 +113,7 @@
     for (const c of corners) { const e = Math.min(c.A.r.e, c.B.r.e), a = c.curve[0], b = c.curve[12]; let st = c.A.r.edge; if (st !== c.B.r.edge) { st = ctx.createLinearGradient(a[0], a[1], b[0], b[1]); st.addColorStop(0, c.A.r.edge); st.addColorStop(1, c.B.r.edge); } line(ctx, c.curve, st, e * 2); }
     for (const r of S) { strip(ctx, r, r.fill, r.w); for (const A of tapers) if (A.r === r) area(ctx, taperShape(A, 0), A.blend ? A.blend.g : r.fill); for (const A of blends.get(r) || []) if (!A.taper) line(ctx, A.dir > 0 ? slice(r, A.s, A.s + A.blend.len) : slice(r, A.s - A.blend.len, A.s), A.blend.g, r.w); }
     for (const c of corners) { const lesser = bigger(c.A.r, c.B.r) ? c.B : c.A; area(ctx, c.patch, lesser.blend ? lesser.blend.g : lesser.r.fill); }
-    for (const r of S) { if (!r.detail) continue; let from = 0; for (const [a, b] of (gaps.get(r) || []).sort((p, q) => p[0] - q[0])) { if (a > from) r.detail(ctx, slice(r, from, a)); from = Math.max(from, b); } if (from < r.L) r.detail(ctx, from ? slice(r, from, r.L) : r.pts); }
+    for (const r of S) { if (!r.detail) continue; const wear = (p) => (r.wAt ? worn(ctx, r, p) : r.detail(ctx, p)); let from = 0; for (const [a, b] of (gaps.get(r) || []).sort((p, q) => p[0] - q[0])) { if (a > from) wear(slice(r, from, a)); from = Math.max(from, b); } if (from < r.L) wear(from ? slice(r, from, r.L) : r.pts); }
     ctx.setLineDash([]); ctx.restore();
   };
 

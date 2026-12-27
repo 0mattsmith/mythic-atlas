@@ -146,11 +146,13 @@
   const flies = W.flies = (m) => { const us = (m.units || []).filter((u) => u.count > 0); return us.length > 0 && us.every((u) => stat(u).t.fly); };
   W.CARRY = 30; // days of food an army carries
   // overall fighting strength, in footmen
-  W.strength = (m) => { let a = 0, h = 0; for (const u of m.units || []) { const s = stat(u), n = +u.count || 0; const k = s.t.siege ? 0.25 : 1; a += n * s.atk * k; h += n * s.tough * k; } return Math.sqrt(a * h) * (0.6 + 0.4 * clamp((m.morale == null ? 75 : m.morale) / 75, 0, 1.2)) * (1 + 0.03 * Math.min(4, captains(m))); };
+  W.strength = (m) => { let a = 0, h = 0; for (const u of m.units || []) { const s = stat(u), n = +u.count || 0; const k = s.t.siege ? 0.25 : 1; a += n * s.atk * k; h += n * s.tough * k; } return Math.sqrt(a * h) * (0.6 + 0.4 * clamp((m.morale == null ? 75 : m.morale) / 75, 0, 1.2)) * (1 + 0.03 * Math.min(4, captains(m))) * (1 + (m.arms || 0)); };
+  // how much better than usual a garrison fights: 0.2 = a fifth. trade-spend.js adds to it when a settlement has paid for arms and training
+  W.arms = () => 0;
   W.speed = (m) => { let v = Infinity; for (const u of m.units || []) if (u.count > 0) v = Math.min(v, stat(u).speed); if (!isFinite(v)) return MARCH; const n = total(m); return v * (n > 8000 ? 0.75 : n > 3000 ? 0.85 : 1) * (m.supply === 0 && share(m, 'undead') < 0.5 ? 0.8 : 1); };
   // the troops behind the walls, and what they are worth in footmen
   W.garrisonUnits = (w, s, n) => { const T0 = s.garrisonTroops, r = W.state(w).realms[townSide(s)] || {}; const all = Array.isArray(T0) ? T0.reduce((a, u) => a + u.count, 0) || 1 : 1; const mix = Array.isArray(T0) ? T0.map((u) => [u.type, u.count / all]) : (GUARDS[T0] || GUARDS[r.preset] || GUARDS.guard)[1]; return mix.map(([type, f]) => ({ type, count: Math.round(n * f) })).filter((u) => u.count > 0); };
-  const garrisonStrength = (w, s) => (s.garrisonTroops ? W.strength({ units: W.garrisonUnits(w, s, garrisonOf(s)), morale: 72 }) : garrisonOf(s) * 0.72);
+  const garrisonStrength = (w, s) => (s.garrisonTroops ? W.strength({ units: W.garrisonUnits(w, s, garrisonOf(s)), morale: 72, arms: W.arms(s) }) : garrisonOf(s) * 0.72 * (1 + W.arms(s)));
   const townStrength = W.townStrength = (w, s) => { let p = garrisonStrength(w, s); for (const m of armies(w)) if (dist(m, s) < 1.2 && friendly(w, sideOf(m), townSide(s))) p += W.strength(m); return p * (1 + townStats(s).walls * 0.2); };
   // fills in the fields the simulation needs on armies drawn before it existed
   const ready = W.ready = (m) => {
@@ -164,7 +166,7 @@
   W.forget = (id) => { if (id) routes.delete(id); else { routes.clear(); grid = null; } };
   const hash = (t) => { let k = 7; for (let i = 0; i < t.length; i++) k = (Math.imul(k, 31) + t.charCodeAt(i)) | 0; return k; };
   const signature = (w) => { let a = w.W * 31 + w.H, i; const t = w.terrain, e = w.elev; for (i = 0; i < t.length; i++) a = (Math.imul(a, 33) ^ (t[i] + (e[i] > 0 ? 64 : 0))) | 0; let n = 0;
-    for (const l of w.lines) if (l.kind !== 'border') for (const p of l.points) n = (n * 1.0000117 + p[0] * 3.1 + p[1] * 7.7 + (l.width || 1)) % 1e9; for (const m of w.markers) if (m.type === 'bridge' || m.type === 'ford' || m.type === 'dock') n += m.x * 1.3 + m.y * 5.9 + (m.type === 'ford' ? 0.5 : 0); for (const s of w.settlements) if (isPort(s)) n += s.x * 2.3 + s.y; else n += s.x * 1.7 + s.y * 4.3; const kinds = hash(JSON.stringify(w.settings.waterDepth || 0) + JSON.stringify(w.lines.map((l) => [l.kind, l.width, l.taper, l.body, l.water, l.style, l.barred]).concat(w.markers.filter((m) => m.type === 'bridge').map((m) => [m.style, m.clear, m.draw, m.shut, m.barred])))); return a + ':' + kinds + ':' + n.toFixed(3) + ':' + cellMiles(w) + (MA.Seasons ? MA.Seasons.travelSig(w) : ''); };
+    for (const l of w.lines) if (l.kind !== 'border') for (const p of l.points) n = (n * 1.0000117 + p[0] * 3.1 + p[1] * 7.7 + (l.width || 1)) % 1e9; for (const m of w.markers) if (m.type === 'bridge' || m.type === 'ford' || m.type === 'dock') n += m.x * 1.3 + m.y * 5.9 + (m.type === 'ford' ? 0.5 : 0) + (m.type === 'bridge' ? (m.length || 1) * 0.37 + (m.angle || 0) * 0.11 : 0); for (const s of w.settlements) if (isPort(s)) n += s.x * 2.3 + s.y; else n += s.x * 1.7 + s.y * 4.3; const kinds = hash(JSON.stringify(w.settings.waterDepth || 0) + JSON.stringify(w.lines.map((l) => [l.kind, l.width, l.taper, l.body, l.water, l.style, l.barred]).concat(w.markers.filter((m) => m.type === 'bridge').map((m) => [m.style, m.clear, m.draw, m.shut, m.barred])))); return a + ':' + kinds + ':' + n.toFixed(3) + ':' + cellMiles(w) + (MA.Seasons ? MA.Seasons.travelSig(w) : ''); };
   // how deep a river is, in feet, from its source (t = 0) to its mouth (t = 1); streams carry no boats
   const riverDepth = (l, w) => {
     const props = MA.Water && MA.Water.props ? MA.Water.props(l, w) : null; if ((props && props.type === 'stream') || (l.water && l.water.type === 'stream') || l.body === 'stream') return () => 0;
@@ -196,11 +198,14 @@
         const mx = (i % w.W) + 0.5, my = Math.floor(i / w.W) + 0.5; if (lane[i] < 0 || Math.hypot(x - mx, y - my) < Math.hypot(bx[i] - mx, by[i] - my)) { bx[i] = x; by[i] = y; } if (lane[i] < 0) along[i] = step; lane[i] = li; nav[i] = Math.max(d, 0.01); }); });
     const around = (o, R, f) => { for (let y = Math.max(0, Math.floor(o.y - R)); y <= Math.min(w.H - 1, o.y + R); y++) for (let x = Math.max(0, Math.floor(o.x - R)); x <= Math.min(w.W - 1, o.x + R); x++) if (Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) <= R) f(y * w.W + x); };
     for (const m of w.markers) if (m.type === 'bridge' || m.type === 'ford') around(m, 1.3, (i) => { if (m.barred || (SE && SE.flooded(w, m))) river[i] = plain[i]; else river[i] *= m.type === 'bridge' ? 0 : 0.25; }); else if (m.type === 'dock') around(m, 2.5, (i) => { harbour[i] = quay[i] = 1; });
+    // a bridge over a sea or lake carries an army on foot, while boats pass below: deck = days to cross one of its cells
+    const deck = new Float32Array(N), dx = new Float32Array(N), dy = new Float32Array(N); if (MA.Crossings) for (const m of w.markers) if (m.type === 'bridge' && m.on && !m.barred && !(SE && SE.flooded(w, m))) walk(MA.Crossings.lineOf(w, m), (i, x, y) => { river[i] = 0; if (!sea[i]) return; deck[i] = mi / MARCH; dx[i] = x; dy[i] = y; });
     for (const s of w.settlements) if (isPort(s)) around(s, 3.5, (i) => { harbour[i] = 1; });
     for (const s of w.settlements) around(s, 2, (i) => { quay[i] = 1; }); // any riverside settlement has boats to hire
-    grid = { w, ver, sig, cost, sea, river, harbour, rx, ry, nav, lane, along, bx, by, joint, quay }; routes.clear(); return grid;
+    grid = { w, ver, sig, cost, sea, river, harbour, rx, ry, nav, lane, along, bx, by, joint, quay, deck, dx, dy }; routes.clear(); return grid;
   };
-  W.atSea = (w, m) => { const x = clamp(Math.floor(m.x), 0, w.W - 1), y = clamp(Math.floor(m.y), 0, w.H - 1); const i = y * w.W + x, ice = MA.Seasons && MA.Seasons.ice(w); return (w.elev[i] <= 0 || w.terrain[i] === T.lake) && !(ice && ice[i]) && !flies(m); };
+  W.atSea = (w, m) => { const x = clamp(Math.floor(m.x), 0, w.W - 1), y = clamp(Math.floor(m.y), 0, w.H - 1); const i = y * w.W + x, ice = MA.Seasons && MA.Seasons.ice(w); return (w.elev[i] <= 0 || w.terrain[i] === T.lake) && !(ice && ice[i]) && !flies(m) && !(grid && grid.w === w && grid.deck[i] && !sailing(m)); };
+  const sailing = (m) => { const r = routes.get(m.id), q = r && r.path && r.path.seg[r.i]; return !!(m.aboard || (q && q.sea)); };
   // true while an army is travelling by river boat
   W.aboard = (w, m) => { if (!m.aboard || flies(m)) return false; const g = marchMap(w); return g.nav[cellIndex(w, m)] >= 0.01; };
   const groundAt = (w, o) => { const x = clamp(Math.floor(o.x), 0, w.W - 1), y = clamp(Math.floor(o.y), 0, w.H - 1); return MA.TERRAIN[w.terrain[y * w.W + x]].key; };
@@ -219,7 +224,7 @@
     const mi = cellMiles(w); if (m && flies(m)) { const d = dist(a, b) * mi / MARCH; return { pts: [[a.x, a.y], [b.x, b.y]], seg: [{ days: d, sea: false }], land: d, sea: 0, river: 0 }; }
     const need = m ? draught(m) : 3; const g = marchMap(w), WW = w.W, H = w.H, N = WW * H; const s0 = cellIndex(w, a), e0 = cellIndex(w, b);
     // every cell counts twice: 0..N on foot, N..2N on the water
-    const s = g.sea[s0] || (m && a === m && m.aboard && g.nav[s0] >= need) ? s0 + N : s0, e = g.sea[e0] ? e0 + N : e0;
+    const foot = m && a === m && !sailing(m); const s = (g.sea[s0] && !(foot && g.deck[s0])) || (m && a === m && m.aboard && g.nav[s0] >= need) ? s0 + N : s0, e = g.sea[e0] && !g.deck[e0] ? e0 + N : e0;
     if (!scratch || scratch.N !== N) scratch = { N, d: new Float32Array(2 * N), from: new Int32Array(2 * N), done: new Uint8Array(2 * N) };
     const best = scratch.d.fill(Infinity), from = scratch.from, done = scratch.done.fill(0); const heap = new Heap(); const ex = e0 % WW, ey = Math.floor(e0 / WW); const hk = mi / SAIL;
     const SE = MA.Seasons, flow = SE ? SE.riverSpeed(w) : [1, 1], sail = mi / SAIL / (SE ? SE.seaSpeed(w) : 1), down = mi / DOWNSTREAM / flow[0], up = mi / UPSTREAM / flow[1];
@@ -231,25 +236,26 @@
     // days for one step between two states
     const step = (c, n, L) => {
       const cw = c >= N, nw = n >= N, ci = cw ? c - N : c, ni = nw ? n - N : n;
-      if (ci === ni) return cw ? 0.3 : g.nav[ci] >= need ? (g.quay[ci] ? 0.4 : BOATS_DAYS) : 0;
-      if (cw && nw) return L * boat(ci, ni); if (!cw && !nw && g.sea[ni]) return 0;
+      if (ci === ni) return g.sea[ci] ? 0 : cw ? 0.3 : g.nav[ci] >= need ? (g.quay[ci] ? 0.4 : BOATS_DAYS) : 0;
+      if (cw && nw) return L * boat(ci, ni); if (!cw && !nw && g.sea[ni] && !g.deck[ni]) return 0; if (!cw && nw && g.sea[ci]) return 0; /* nobody jumps off a bridge */
+      if (!cw && !nw && (g.sea[ci] || g.sea[ni])) return L * ((g.deck[ci] || g.cost[ci]) + (g.deck[ni] || g.cost[ni])) / 2;
       return L * (g.cost[ci] + g.cost[ni]) / 2 + stepDelay(g, ci, ni);
     };
     const reach = (c, n, L, h) => { if (done[n]) return; const d = step(c, n, L); if (!d) return; const v = best[c] + d; if (v < best[n]) { best[n] = v; from[n] = c; heap.push(v + h, n); } };
     best[s] = 0; from[s] = -1; heap.push(0, s); let ok = s === e;
     while (heap.size) { const c = heap.pop(); if (done[c]) continue; done[c] = 1; if (c === e) { ok = true; break; } const wet = c >= N, i = wet ? c - N : c, cx = i % WW, cy = (i - cx) / WW;
       for (const [dx, dy, L] of NB) { const x = cx + dx, y = cy + dy; if (x < 0 || y < 0 || x >= WW || y >= H) continue; const n = y * WW + x, h = Math.hypot(ex - x, ey - y) * hk;
-        if (wet) { if (g.sea[n] || g.nav[n]) reach(c, n + N, L, h); if (g.sea[i] && !g.sea[n]) reach(c, n, L, h); } else reach(c, g.sea[n] ? n + N : n, L, h); }
+        if (wet) { if (g.sea[n] || g.nav[n]) reach(c, n + N, L, h); if (g.sea[i] && !g.sea[n]) reach(c, n, L, h); } else { reach(c, g.sea[n] ? n + N : n, L, h); if (g.sea[n] && g.deck[n]) reach(c, n, L, h); } }
       if (g.nav[i]) reach(c, wet ? i : i + N, 0, Math.hypot(ex - cx, ey - cy) * hk); }
     if (!ok) return null;
     const cells = []; for (let c = e; c >= 0; c = from[c]) cells.push(c); cells.reverse(); const cc = cells.length > 1 ? cells : [cells[0], cells[0]];
     const onRiver = (c) => c >= N && !g.sea[c - N];
-    let pts = cells.map((c) => { const i = c % N; return onRiver(c) ? [g.bx[i], g.by[i]] : g.rx[i] >= 0 ? [g.rx[i], g.ry[i]] : [(i % WW) + 0.5, Math.floor(i / WW) + 0.5]; }); pts[0] = [a.x, a.y]; if (pts.length > 1) pts[pts.length - 1] = [b.x, b.y]; else pts.push([b.x, b.y]);
+    let pts = cells.map((c) => { const i = c % N; return onRiver(c) ? [g.bx[i], g.by[i]] : c < N && g.sea[i] ? [g.dx[i], g.dy[i]] : g.rx[i] >= 0 ? [g.rx[i], g.ry[i]] : [(i % WW) + 0.5, Math.floor(i / WW) + 0.5]; }); pts[0] = [a.x, a.y]; if (pts.length > 1) pts[pts.length - 1] = [b.x, b.y]; else pts.push([b.x, b.y]);
     // even out the grid's zig-zags without moving the ends or leaving a river
     for (let k = 0; k < 2; k++) pts = pts.map((p, i) => (i && i < pts.length - 1 && !onRiver(cc[i]) ? [p[0] * 0.5 + (pts[i - 1][0] + pts[i + 1][0]) * 0.25, p[1] * 0.5 + (pts[i - 1][1] + pts[i + 1][1]) * 0.25] : p));
     const seg = []; let land = 0, sea = 0, river = 0;
     for (let i = 1; i < pts.length; i++) { const c = cc[i - 1], n = cc[i]; const L = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); const wet = c >= N || n >= N, rv = onRiver(c) || onRiver(n);
-      const days = Math.max(1e-5, c === n ? L * (wet ? sail : g.cost[c]) : step(c, n, L)); seg.push(rv ? { days, sea: true, river: true } : { days, sea: wet }); if (wet) sea += days; else land += days; if (rv) river += days; }
+      const days = Math.max(1e-5, c === n ? L * (wet ? sail : g.deck[c] || g.cost[c]) : step(c, n, L)); seg.push(rv ? { days, sea: true, river: true } : { days, sea: wet }); if (wet) sea += days; else land += days; if (rv) river += days; }
     return { pts, seg, land, sea, river };
   };
   W.routeDays = (m, r) => (r ? r.land * MARCH / W.speed(m) + r.sea : Infinity);
@@ -375,7 +381,7 @@
   const battleOf = W.battleOf = (w, m) => W.state(w).battles.find((b) => b.sides.some((s) => s.ids.includes(m.id)));
   W.siegeOf = (w, m) => W.state(w).sieges.find((g) => g.ids.includes(m.id));
   const garrisonArmy = (w, s) => { const r = W.state(w).realms[townSide(s)] || {};
-    return { id: 'gar:' + s.id, name: 'the garrison of ' + s.name, faction: s.owner || '', x: s.x, y: s.y, color: r.color || '#6b4a2a', units: W.garrisonUnits(w, s, garrisonOf(s)), commanders: [], morale: 72, supply: 9 }; };
+    return { id: 'gar:' + s.id, name: 'the garrison of ' + s.name, faction: s.owner || '', x: s.x, y: s.y, color: r.color || '#6b4a2a', units: W.garrisonUnits(w, s, garrisonOf(s)), commanders: [], morale: 72, supply: 9, arms: W.arms(s) }; };
   const place2 = { forest: 1.15, ancient: 1.2, hills: 1.25, mountains: 1.35, swamp: 1.1, marsh: 1.1, cliffs: 1.3 };
   const startBattle = (w, A, B, opt) => {
     const s = W.state(w); opt = opt || {}; const at = opt.town || { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 }; let near = opt.town; if (!near) { let bd = 8; for (const t of w.settlements) { const d = dist(at, t); if (d < bd) { bd = d; near = t; } } }
@@ -395,7 +401,7 @@
     const all = foe.flatMap((m) => m.units); const H = hp(all) || 1; const part = (t) => all.reduce((a, u) => a + (stat(u).t[t] ? u.count * stat(u).tough : 0), 0) / H; const cav = part('cav'), ranged = part('ranged'), undead = part('undead'), spear = part('spear');
     const rough = ['forest', 'ancient', 'mountains', 'swamp', 'marsh', 'cliffs'].includes(b.ground) || !!b.town; let P = 0;
     for (const m of own) { let p = 0; for (const u of m.units) { const s = stat(u), t = s.t; let k = 1; if (t.spear) k += 0.6 * cav; if (t.cav && !t.fly) k += 0.4 * ranged - 0.4 * spear; if (t.holy) k += 0.7 * undead; if (t.cav && !t.fly && rough) k *= 0.55; if (t.siege) k *= b.town ? 1 : 0.3; if (t.wood && (b.ground === 'forest' || b.ground === 'ancient')) k *= 1.25; if (t.rock && (b.ground === 'mountains' || b.ground === 'hills')) k *= 1.25; p += u.count * s.atk * k; }
-      P += p * (0.55 + 0.45 * clamp(m.morale / 75, 0, 1.2)) * (1 + 0.03 * Math.min(4, captains(m))) * (m.supply === 0 ? 0.8 : 1); }
+      P += p * (0.55 + 0.45 * clamp(m.morale / 75, 0, 1.2)) * (1 + 0.03 * Math.min(4, captains(m))) * (m.supply === 0 ? 0.8 : 1) * (1 + (m.arms || 0)); }
     if (b.holder === side) P *= b.town ? 1 + 0.2 * b.walls : place2[b.ground] || 1.05; return P;
   };
   // spreads wounds over an army's troops; the front line takes more than archers and engines. Returns the number killed.

@@ -28,7 +28,7 @@
   const stacked = (ctx, t, x, y, opt) => {
     const { size, color = '#2a1d10', halo = 'rgba(240,226,190,0.9)', haloW = 0.22, alpha = 1 } = opt; const L = steps(t, opt); let at = -L.reduce((n, q) => n + q[1], 0) / 2;
     ctx.save(); ctx.translate(x, y); if (opt.angle) ctx.rotate(opt.angle); ctx.globalAlpha = alpha; ctx.font = fontAt(opt, size); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-    const spots = L.map(([c, s]) => { const v = [c, at + s / 2]; at += s; return v; }); if (halo) { ctx.lineJoin = 'round'; ctx.strokeStyle = halo; ctx.lineWidth = size * haloW; for (const [c, v] of spots) ctx.strokeText(c, 0, v); } ctx.fillStyle = color; for (const [c, v] of spots) ctx.fillText(c, 0, v); ctx.restore();
+    const spots = L.map(([c, s]) => { const v = [c, at + s / 2]; at += s; return v; }); if (D.under && D.under(ctx, opt, spots.map(([c, v]) => ({ t: c, x: 0, y: v, a: 0 })))) { /* label-ink.js */ } else if (halo) { ctx.lineJoin = 'round'; ctx.strokeStyle = halo; ctx.lineWidth = size * haloW; for (const [c, v] of spots) ctx.strokeText(c, 0, v); } ctx.fillStyle = color; for (const [c, v] of spots) ctx.fillText(c, 0, v); ctx.restore();
   };
   // opt.turn: the thing this is the name of. It stands level under its owner; once turned it is set clear of it again.
   // opt.free: x, y is already the middle of the name. opt.follow: opt.angle is the way the road runs.

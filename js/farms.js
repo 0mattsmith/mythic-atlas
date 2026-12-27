@@ -92,7 +92,7 @@
   };
   const touched = new Set(); // farms that came or went from the panel, so that undo on the world map can put them back
   // returns what identifies the new farm in FM.list, or '' when its plan has no room
-  FM.add = (w, s, key, own = 1) => { const t = planOf(w, s); if (!t) { const f = Math.max(-1, ...FA.herds(w, s).map((e) => (e.f >= 0 ? e.f : -1))) + 1; FM.set(w, s, key, null, f, own); return String(f); } const b = MA.Town.newBuilding('farm', 0, 0), g = ground(t, b); if (!g) return ''; Object.assign(b, { x: g.x, y: g.y, rot: g.rot }); MA.Lore.fill(b); if (FA.on(w)) FA.herds(w, s); t.objects.push(b); touched.add(b.id); FM.set(w, s, key, b, null, own); return b.id; };
+  FM.add = (w, s, key, own = 1) => { const t = planOf(w, s); if (!t || (!farmsOf(t).length && FA.on(w) && FA.herds(w, s).some((e) => e.f >= 0))) { /* a plan that does not show its farms yet: the new one gets its ground when the plan opens */ const f = Math.max(-1, ...FA.herds(w, s).map((e) => (e.f >= 0 ? e.f : -1))) + 1; FM.set(w, s, key, null, f, own); return String(f); } const b = MA.Town.newBuilding('farm', 0, 0), g = ground(t, b); if (!g) return ''; Object.assign(b, { x: g.x, y: g.y, rot: g.rot }); MA.Lore.fill(b); if (FA.on(w)) FA.herds(w, s); t.objects.push(b); touched.add(b.id); FM.set(w, s, key, b, null, own); return b.id; };
   // farms the user added before the place had a plan get their ground when it opens
   // and a plain farm in a community of one kind becomes that kind, animals and all
   FM.join = (w, s) => { const t = planOf(w, s); if (t && T[s.farming] && !FM.barred(w, s.farming)) for (const b of farmsOf(t)) if (!b.farm && b.style !== 'ruined' && !raw(w, s).some((e) => e.b === b.id)) FM.set(w, s, s.farming, b); };

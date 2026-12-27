@@ -146,18 +146,18 @@
           { k: 'hidden', label: 'Hidden from players (DM view only)', type: 'checkbox' },
           { type: 'heading', label: 'Appearance' },
           { k: 'icon', label: 'Map icon', type: 'icon', def: MA.SETTLEMENTS[o.type].icon },
-          { k: 'scale', label: 'Icon & name size', type: 'range', min: 0.5, max: 3, step: 0.05, get: (x) => x.scale || 1, fmt: (v) => Math.round(v * 100) + '%' },
+          { k: 'nameScale', label: 'Name size', type: 'range', min: 0.5, max: 3, step: 0.05, get: (x) => MA.nameK(x), fmt: (v) => Math.round(v * 100) + '%' },
           { k: 'color', label: 'Icon colour', type: 'color', def: '#7a1f1f' },
           { k: 'labelColor', label: 'Name colour', type: 'color', def: '#3a2817' },
         ], refreshR));
-        wrap.appendChild(UI.buttons([{ label: 'Reset appearance', action: () => { ed.checkpoint(); delete o.icon; delete o.scale; delete o.color; delete o.labelColor; app.changed(); UI.refreshPanel(); } }]));
+        wrap.appendChild(UI.buttons([{ label: 'Reset appearance', action: () => { ed.checkpoint(); delete o.icon; delete o.scale; delete o.nameScale; delete o.color; delete o.labelColor; app.changed(); UI.refreshPanel(); } }]));
         wrap.appendChild(h('div', { class: 'form-note' }, `Location: ${o.x.toFixed(1)}, ${o.y.toFixed(1)} · ${o.townId && w.towns[o.townId] ? w.towns[o.townId].objects.filter((b) => b.kind === 'building').length + ' buildings designed' : 'Town not yet designed (choose its size and contents when you enter)'}`));
         wrap.appendChild(UI.buttons([{ label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
       } else if (o && ed.sel.type === 'marker' && MA.WorldExtras && MA.WorldExtras.isSpecial(o)) { MA.WorldExtras.panel(wrap, o, ed, head);
       } else if (o && ed.sel.type === 'marker') {
         wrap.appendChild(head(MA.MARKERS[o.type].icon, o.name, 'Location marker'));
         if (MA.CAVE_MARKERS && MA.CAVE_MARKERS.includes(o.type)) wrap.appendChild(UI.buttons([{ label: (o.caveId && w.caves && w.caves[o.caveId] ? 'Enter Cave ▸' : 'Explore Cave ▸'), primary: true, icon: 'cave-entrance', action: () => app.enterCave(o) }]));
-        wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Marker type', type: 'select', opts: Object.entries(MA.MARKERS).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'icon', label: 'Map icon', type: 'icon', def: MA.MARKERS[o.type].icon }, { k: 'scale', label: 'Size', type: 'range', min: 0.5, max: 3, step: 0.05, get: (x) => x.scale || 1, fmt: (v) => Math.round(v * 100) + '%' }, { k: 'color', label: 'Colour', type: 'color' }, { k: 'notes', label: 'Notes', type: 'textarea', rows: 5 }, { k: 'hidden', label: 'Hidden from players (DM view only)', type: 'checkbox' }], refreshR));
+        wrap.appendChild(UI.form(o, [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Marker type', type: 'select', opts: Object.entries(MA.MARKERS).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'icon', label: 'Map icon', type: 'icon', def: MA.MARKERS[o.type].icon }, { k: 'color', label: 'Colour', type: 'color' }, { k: 'notes', label: 'Notes', type: 'textarea', rows: 5 }, { k: 'hidden', label: 'Hidden from players (DM view only)', type: 'checkbox' }], refreshR));
         wrap.appendChild(UI.buttons([{ label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
       } else if (o && ed.sel.type === 'label') {
         wrap.appendChild(head('quill', o.text, 'Map label'));
@@ -165,7 +165,7 @@
         wrap.appendChild(UI.buttons([{ label: 'Reset colour', action: () => { ed.checkpoint(); o.color = ''; app.changed(); UI.refreshPanel(); } }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
       } else if (o && ed.sel.type === 'line') {
         const def = MA.WORLD_LINES[o.kind]; wrap.appendChild(head(def.icon, o.name || def.name, def.name));
-        wrap.appendChild(UI.form(o, [{ k: 'kind', label: 'Type', type: 'select', opts: Object.entries(MA.WORLD_LINES).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'name', label: 'Name', ph: o.kind === 'river' ? 'e.g. River Ashwater' : '' }, { k: 'width', label: 'Width', type: 'range', min: 0.2, max: 5, step: 0.05 }, { k: 'color', label: 'Colour (blank = theme)', type: 'color', def: o.kind === 'border' ? '#8b2a2a' : '#6f8f95' }], refreshR));
+        wrap.appendChild(UI.form(o, [{ k: 'kind', label: 'Type', type: 'select', opts: Object.entries(MA.WORLD_LINES).map(([k, v]) => [k, v.name]), refresh: true }, { k: 'name', label: 'Name', ph: o.kind === 'river' ? 'e.g. River Ashwater' : '' }, o.kind === 'road' || o.kind === 'trail' ? { k: 'ft', label: 'Width (ft)', type: 'range', min: 2, max: 80, step: 0.5, get: MA.Links.feetOf, set: MA.Links.setFeet } : { k: 'width', label: 'Width', type: 'range', min: 0.2, max: 5, step: 0.05 }, { k: 'color', label: 'Colour (blank = theme)', type: 'color', def: o.kind === 'border' ? '#8b2a2a' : '#6f8f95' }], refreshR));
         wrap.appendChild(h('p', { class: 'hint' }, 'Drag the white points to reshape. Drag the line to move it.' + (o.kind === 'river' ? ' Rivers widen toward their final point (the mouth).' : '')));
         wrap.appendChild(UI.buttons([o.kind === 'river' ? { label: 'Reverse flow', action: () => { ed.checkpoint(); o.points = o.points.slice().reverse(); app.changed(); } } : null, { label: 'Reset colour', action: () => { ed.checkpoint(); o.color = ''; app.changed(); } }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
       } else {
@@ -202,8 +202,8 @@
           { type: 'heading', label: 'Appearance' },
           { k: 'color', label: 'Roof colour', type: 'color', def: def.roof },
           { k: 'wallColor', label: 'Stone / wall colour', type: 'color', def: '#a39d90' },
-          { k: 'style', label: 'Style', type: 'select', opts: Object.entries(MA.ROOF_STYLES).map(([k, v]) => [k, v]) },
-          { k: 'w', label: 'Width (ft)', type: 'number', min: 2, max: 600 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 2, max: 600 },
+          o.type === 'bridge' && MA.Suspension ? { k: 'style', label: 'Style', type: 'select', opts: MA.Suspension.options(0), get: (x) => (['stone', 'rope'].includes(x.style) || MA.Suspension.is(x.style) ? x.style : 'wood') } : { k: 'style', label: 'Style', type: 'select', opts: Object.entries(MA.ROOF_STYLES).map(([k, v]) => [k, v]) },
+          { k: 'w', label: 'Width (ft)', type: 'number', min: 2, max: 600 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 2, max: o.type === 'bridge' ? 1500 : 600 },
           { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' },
         ], rr));
         wrap.appendChild(UI.buttons([{ label: 'Reset colours', action: () => { ed.checkpoint(); o.color = ''; o.wallColor = ''; app.changed(); UI.refreshPanel(); } }, { label: 'Duplicate', icon: 'stone-block', action: () => ed.duplicateSel() }]));

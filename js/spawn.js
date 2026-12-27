@@ -33,7 +33,7 @@
   const nameFor = (q, n) => cap(n === 1 ? q.one : q.many);
 
   // ---------------------------------------------------------------- drawing
-  const inWorld = (ed) => ed.kind === 'world', radius = (ed, o) => { const z = ed.view.cam.z; return inWorld(ed) ? U.clamp(11 + z * 0.9, 12, 22) * (o.scale || 1) / z : Math.max(o.w / 2, 10 / z); };
+  const inWorld = (ed) => ed.kind === 'world', radius = (ed, o) => { const z = ed.view.cam.z; return inWorld(ed) ? U.clamp(11 + z * 0.9, 12, 22) * MA.iconK(ed.world, o) / z : Math.max(o.w / 2, 10 / z); };
   // portraits are painted one at a time: look again until this one is there
   const waiting = new Map(); let later = 0;
   const waitFor = (id) => { const n = waiting.get(id) || 0; if (n > 40) return; waiting.set(id, n + 1); if (!later) later = setTimeout(() => { later = 0; app().requestRender(); }, 900); };

@@ -28,12 +28,20 @@
   const blur = (A, cum, r) => { const n = A.length, S = new Float64Array(n), out = new Float32Array(n); for (let i = 1; i < n; i++) S[i] = S[i - 1] + (A[i] + A[i - 1]) / 2 * (cum[i] - cum[i - 1]); let a = 0, b = 0; for (let i = 0; i < n; i++) { while (cum[i] - cum[a] > r) a++; while (b < n - 1 && cum[b + 1] - cum[i] <= r) b++; const d = cum[b] - cum[a]; out[i] = d > 1e-6 ? (S[b] - S[a]) / d : A[i]; } return out; };
   const KEPT = new WeakMap(), NONE = { any: false };
   // { any, swamp, marsh, ice }: how much of each there is, 0 to 1, at every point of the drawn river (W.geom)
+  // Close to a sea or a lake with clear water a river is clear as well, so no patch of another colour stands in its mouth.
+  // openEnds: where along the river that is, and half the width it has there
+  const openEnds = (world, ln, g) => {
+    if (!W.runs || !W.shoreOf) return []; const S = W.shoreOf(world), wd = W.riverWidth(ln), n = g.P.length, out = []; const clear = (i) => { const p = g.P[i], b = world.water && world.water.bodies[S.body0(p[0], p[1])]; return !b || !KINDS.includes(b.type); };
+    for (const s of W.runs(world, g, ln, wd)) for (const [has, e, o] of [[s.mouth, s.b, s.b + 1], [s.inlet, s.a, s.a - 1]]) if (has && clear(U.clamp(o, 0, n - 1))) out.push([g.cum[e], wd * W.riverShare(ln, g.cum[e] / g.L) / 2]);
+    return out;
+  };
   W.stretches = (world, ln) => {
     if (!ln || !ln.points || ln.points.length < 2) return NONE; const g = W.geom(ln), P = g.P, n = P.length, r = W.rec(ln), look = W.LOOKS[r.look] ? r.look : W.props(ln, world).tint || ln.color ? 'clear' : ''; const ice = MA.Seasons && MA.Seasons.riverIce ? MA.Seasons.riverIce(world, ln) : [];
-    let sig = look + '|' + ice.join() + '|' + g.L, code = 7; const raw = new Uint8Array(n); if (!look) { const still = r.still || [], SW = still.includes('swamp') ? -1 : T.swamp, MR = still.includes('marsh') ? -1 : T.marsh; let last = 0; for (let i = 0; i < n; i++) { const x = Math.floor(P[i][0]), y = Math.floor(P[i][1]); if (x >= 0 && y >= 0 && x < world.W && y < world.H) { const c = y * world.W + x, t = world.terrain[c]; if (world.elev[c] > 0 && t !== T.lake) last = t === SW ? 1 : t === MR ? 2 : 0; } raw[i] = last; code = (Math.imul(code, 31) + last) | 0; } sig += '|' + code; }
+    const outs = look === 'clear' ? [] : openEnds(world, ln, g); let sig = look + '|' + ice.join() + '|' + g.L + '|' + outs.join(), code = 7; const raw = new Uint8Array(n); if (!look) { const still = r.still || [], SW = still.includes('swamp') ? -1 : T.swamp, MR = still.includes('marsh') ? -1 : T.marsh; let last = 0; for (let i = 0; i < n; i++) { const x = Math.floor(P[i][0]), y = Math.floor(P[i][1]); if (x >= 0 && y >= 0 && x < world.W && y < world.H) { const c = y * world.W + x, t = world.terrain[c]; if (world.elev[c] > 0 && t !== T.lake) last = t === SW ? 1 : t === MR ? 2 : 0; } raw[i] = last; code = (Math.imul(code, 31) + last) | 0; } sig += '|' + code; }
     const had = KEPT.get(ln); if (had && had.P === P && had.sig === sig) return had.v; let v = NONE; const some = look ? (look === 'clear' ? 0 : 1) : raw.some((q) => q);
     if (some || ice.length) {
       const part = (k) => (look ? new Float32Array(n).fill(look === KINDS[k - 1] ? 1 : 0) : blur(blur(Float32Array.from(raw, (q) => (q === k ? 1 : 0)), g.cum, 0.7), g.cum, 0.5)); const zero = new Float32Array(n); v = { any: true, swamp: some ? part(1) : zero, marsh: some ? part(2) : zero, ice: zero };
+      for (const [at, h] of outs) { const a = 1.2 + h * 4, b = a + 2.5 + h * 3; for (let i = 0; i < n; i++) { const t = U.clamp((Math.abs(g.cum[i] - at) - a) / (b - a), 0, 1), k = t * t * (3 - 2 * t); if (k < 1) { v.swamp[i] *= k; v.marsh[i] *= k; } } }
       if (ice.length) { v.ice = new Float32Array(n); for (let i = 0; i < n; i++) for (const [a, b] of ice) { const s = g.cum[i], u = a <= 0 ? 1 : (s - a * g.L) / 0.4, w = b >= 1 ? 1 : (b * g.L - s) / 0.4; v.ice[i] = Math.max(v.ice[i], U.clamp(Math.min(u, w), 0, 1)); } }
     }
     KEPT.set(ln, { P, sig, v }); return v;
