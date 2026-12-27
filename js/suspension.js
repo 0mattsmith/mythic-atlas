@@ -55,5 +55,5 @@
     ctx.restore();
   };
   // is this spot under the deck of one? Boats are out of sight there
-  S.over = (w, x, y) => { for (const m of w.markers) { if (m.type !== 'bridge' || !KINDS[m.style]) continue; const R = (m.length || 1) / 2; if (Math.abs(m.x - x) > R || Math.abs(m.y - y) > R || (m.hidden && !MA.app.dmMode)) continue; const P = MA.Crossings.lineOf(w, m); if (MA.Links.poly.nearestOn(P, cumLen(P), x, y).d < (m.width || 0.4) / 2 / 1.25) return true; } return false; };
+  S.over = (w, x, y) => { for (const m of w.markers) { if (m.type !== 'bridge' || !(KINDS[m.style] || (m.tall != null && +m.tall >= 40))) continue; const R = (m.length || 1) / 2; if (Math.abs(m.x - x) > R || Math.abs(m.y - y) > R || (m.hidden && !MA.app.dmMode)) continue; const P = MA.Crossings.lineOf(w, m); if (MA.Links.poly.nearestOn(P, cumLen(P), x, y).d < (m.width || 0.4) / 2 / 1.25) return true; } return false; };
 })(window.MA);

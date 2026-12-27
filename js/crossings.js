@@ -60,7 +60,7 @@
     if (!turned) { m.angle = c.angle; delete m.turned; } if (!long) m.length = L; if (!wide) m.width = B; m.fit = [turned ? 99 : c.angle, long ? -1 : L, wide ? -1 : B]; return m;
   };
   const untie = (m) => { delete m.on; delete m.over; delete m.fit; };
-  const plain = (m) => !m.notes && !m.lore && !m.secrets && !m.barred && !m.toll && !m.draw && /^(Bridge|Ford)$/.test(m.name || 'Bridge');
+  const plain = (m) => m.tall == null && !m.notes && !m.lore && !m.secrets && !m.barred && !m.toll && !m.draw && /^(Bridge|Ford)$/.test(m.name || 'Bridge');
   const gone = new WeakSet(); // not drawn while something is being dragged and their road is off the water
   // every bridge and ford goes back on its crossing. live = in the middle of a drag, so nothing is taken away yet
   X.settle = (w, live, skip) => {
@@ -96,7 +96,7 @@
     let pts; if (curved) pts = slice(c.pts, c.cum, Math.max(0, c.s - L / 2), Math.min(c.cum[c.cum.length - 1], c.s + L / 2)); else { const a = m.angle || 0, dx = Math.cos(a) * L / 2, dy = Math.sin(a) * L / 2; pts = [[m.x - dx, m.y - dy], [m.x + dx, m.y + dy]]; }
     pts = resample(pts, Math.max(L / 40, 0.01)).map((p) => [p[0], p[1]]); const g = { key, c, curved, pts, wet: new Map() }; geoms.set(m, g); return g;
   };
-  X.lineOf = (w, m) => shape(w, m, 1e3).pts;
+  X.lineOf = (w, m) => shape(w, m, 1e3).pts; X.shapeOf = (w, m) => shape(w, m, 1e3); const BH = MA.BridgeHeight;
   const wetSide = (w, g, o) => { const k = Math.round(o * 1000); let v = g.wet.get(k); if (!v) { const line = o ? offset(g.pts, o) : g.pts; v = { line, on: line.map((p) => wetAt(w, p[0], p[1])) }; g.wet.set(k, v); } return v; };
   const wetStroke = (ctx, side, col, lw) => { let run = []; const put = () => { if (run.length > 1) stroke(ctx, run, col, lw); run = []; }; side.line.forEach((p, i) => (side.on[i] ? run.push(p) : put())); put(); };
   const mix = (a, b, t) => { const p = U.hexToRgb(a), q = U.hexToRgb(b); return `rgb(${[0, 1, 2].map((i) => Math.round(p[i] + (q[i] - p[i]) * t)).join()})`; };
@@ -133,7 +133,9 @@
     const w = ed.world, sel = ed.sel && ed.sel.id === m.id && !exporting, px = 1 / z; let g; try { g = shape(w, m, z); } catch (e) { console.error(e); return base(ctx, m, th, z, ed, exporting); } if (g.pts.length < 2) return true;
     const road = g.c && g.c.road, P = road ? (styled(road) ? paint(road, z) : plainPaint(road, z, th)) : null, auto = g.c ? sizeFor(g.c, m.type)[1] : 1; const wide = P ? P.w * U.clamp((m.width || auto) / auto, 0.4, 6) : Math.max((m.width || 0.42) / 1.25, 4 * px); const tint = m.color && m.color !== '#8b1a1a' ? m.color : null;
     ctx.save(); if (m.hidden) ctx.globalAlpha *= 0.55;
-    if (m.type === 'bridge') X.drawBridge(ctx, { pts: g.pts, w: wide, style: m.style || 'stone', paved: !!P && PAVED.has(P.key), tint, px }, (off, lw) => { for (const s of [-1, 1]) wetStroke(ctx, wetSide(w, g, s * (off + lw / 2)), 'rgba(16,52,88,0.62)', lw); });
+    const o = m.type === 'bridge' && { pts: g.pts, w: wide, style: m.style || 'stone', paved: !!P && PAVED.has(P.key), tint, px };
+    if (o) BH.draw(ctx, o, BH.look(w, m), 1 / BH.FT, (line, lw) => { const k = 'fall' + Math.round(line[0][0] * 500) + ',' + Math.round(line[0][1] * 500); let v = g.wet.get(k); if (!v) g.wet.set(k, v = { line, on: line.map((p) => wetAt(w, p[0], p[1])) }); wetStroke(ctx, v, 'rgba(14,44,74,0.34)', lw); });
+    if (o) X.drawBridge(ctx, o, (off, lw) => { for (const s of [-1, 1]) wetStroke(ctx, wetSide(w, g, s * (off + lw / 2)), 'rgba(16,52,88,0.62)', lw); });
     else { const c = g.c, mid = wetSide(w, g, 0), wh = c && c.river && c.river.color ? c.river.color : th.shallow, SE = MA.Seasons, flood = SE && SE.flooded(w, m), wc = flood ? th.river : c && c.river && MA.Water && MA.Water.toneAt ? wetHex(w, c.river, m, wh, th) : wh; X.drawFord(ctx, { pts: g.pts, w: wide, px, kind: P ? P.key : 'cobbled', bare: flood || m.style === 'shallows', fill: tint || (P && PAVED.has(P.key) ? P.fill : '#a39a86'), water: wc, waterHex: wc, wet: (i) => mid.on[i] }, Math.round(m.x * 991 + m.y * 7919)); if (flood && z > 3) { const r = 8 * px; ctx.beginPath(); ctx.arc(m.x, m.y, r, 0, 7); ctx.fillStyle = 'rgba(248,238,212,0.94)'; ctx.fill(); ctx.strokeStyle = '#1f4f7a'; ctx.lineWidth = 1.4 * px; ctx.stroke(); MA.icon.draw(ctx, 'big-wave', m.x, m.y, r * 1.4, '#1f4f7a'); } }
     if (sel) { const o = wide / 2 + Math.max(wide * 0.25, 2 * px) + 3 * px, a = offset(g.pts, o), b = offset(g.pts, -o).reverse(); stroke(ctx, a.concat(b, [a[0]]), '#d4a017', 2 * px, [5 * px, 3 * px]); }
     ctx.restore(); if ((z > 6 || sel) && m.name && !['Bridge', 'Ford'].includes(m.name)) D.text(ctx, m.name, m.x, m.y + Math.max(wide, 4 * px) + 8 * px, { turn: m, size: 11 * px, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo }); return true;
@@ -180,7 +182,7 @@
     let n = 0; const print = (o) => [o.x, o.y, o.h, o.rot].join(), live = new Set();
     for (const m of w.markers) { if (m.type !== 'bridge' || !SB.is(m.style) || !m.on) continue; const R = (m.length || 1) / 2; if (Math.abs(m.x - stl.x) > F.rx + R || Math.abs(m.y - stl.y) > F.ry + R) continue; const road = (town.lines || []).find((l) => l.fromWorld === m.on), o = town.objects.find((q) => q.fromCross === m.id); if (!road || (o && !o.cutOf)) continue;
       const P = X.lineOf(w, m).map((p) => F.toTown(p[0], p[1])).filter((p) => Math.hypot((p[0] - F.W / 2) / (F.W / 2), (p[1] - F.H / 2) / (F.H / 2)) < 0.97); if (P.length < 2) continue; const cu = cumLen(P), L = cu[cu.length - 1]; if (L < 60) continue; live.add(m.id); if (!o && (town.crossGiven || []).includes(m.id)) continue; if (o && o.cutOf !== print(o)) continue;
-      const c = at(P, cu, L / 2), was = o && JSON.stringify([o.x, o.y, o.h, o.rot, o.style]), b = o || MA.Town.newBuilding('bridge', c[0], c[1], null, 0); b.x = Math.round(c[0]); b.y = Math.round(c[1]); b.rot = +(c[2] + Math.PI / 2).toFixed(4); b.h = Math.round(L); b.w = Math.round((road.width || 10) + 4); b.style = m.style; b.fromCross = m.id; b.crossWas = 'bridge:' + m.style; b.cutOf = print(b);
+      const c = at(P, cu, L / 2), was = o && JSON.stringify([o.x, o.y, o.h, o.rot, o.style]), b = o || MA.Town.newBuilding('bridge', c[0], c[1], null, 0); b.x = Math.round(c[0]); b.y = Math.round(c[1]); b.rot = +(c[2] + Math.PI / 2).toFixed(4); b.h = Math.round(L); b.w = Math.round((road.width || 10) + 4); b.style = m.style; b.fromCross = m.id; b.crossWas = 'bridge:' + m.style; b.cutOf = print(b); n += BH.sync(w, m, b, F);
       if (!o) { if (MA.Lore && MA.Lore.fill) MA.Lore.fill(b); town.objects.push(b); town.crossGiven = [...new Set((town.crossGiven || []).concat(m.id))]; } if (was !== JSON.stringify([b.x, b.y, b.h, b.rot, b.style])) n++; }
     const left = town.objects.filter((o) => o.cutOf && !live.has(o.fromCross) && o.cutOf === print(o)); if (left.length) { town.objects = town.objects.filter((o) => !left.includes(o)); town.crossGiven = (town.crossGiven || []).filter((id) => !left.some((o) => o.fromCross === id)); n += left.length; } return n; };
   X.syncTown = (w, stl, town) => {
@@ -188,14 +190,20 @@
     for (const m of w.markers) { if (!isX(m) || !m.on || Math.abs(m.x - stl.x) > reachX || Math.abs(m.y - stl.y) > reachY) continue; const [x, y] = F.toTown(m.x, m.y); if (Math.hypot((x - F.W / 2) / (F.W / 2), (y - F.H / 2) / (F.H / 2)) > 0.92) continue;
       const road = (town.lines || []).find((l) => l.fromWorld === m.on); if (!road) continue; const how = m.type + ':' + (m.style || ''), tol = SB.is(m.style) ? U.clamp((m.length || 1) * F.k * 0.6, 30, 160) : Math.max(30, (m.length || 1) * F.k * 0.6); let o = (town.objects || []).filter((q) => isX(q) && Math.hypot(q.x - x, q.y - y) < tol).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
       if (!o) { if (!open) open = planCrossings(town); const c = open.filter((q) => q.road === road && Math.hypot(q.x - x, q.y - y) < tol)[0]; if (!c || (town.crossGiven || []).includes(m.id)) continue; /* taken off this plan by hand */ o = MA.Town.newBuilding(m.type, c.x, c.y, null, c.angle + Math.PI / 2); o.h = Math.round(c.riverW + 14); o.w = Math.round(c.roadW + 4); if (MA.Lore && MA.Lore.fill) MA.Lore.fill(o); town.objects.push(o); }
-      if (o.fromCross === m.id && (o.crossWas !== o.type + ':' + (o.style || '') || o.crossWas === how)) continue; o.type = m.type; o.style = m.style; if (/^(Bridge|Ford|Stone Bridge)$/i.test(o.name || '')) o.name = m.type === 'ford' ? 'Ford' : 'Bridge'; o.fromCross = m.id; o.crossWas = how; town.crossGiven = [...new Set((town.crossGiven || []).concat(m.id))]; n++; }
+      if (o.fromCross === m.id) n += BH.sync(w, m, o, F); if (o.fromCross === m.id && (o.crossWas !== o.type + ':' + (o.style || '') || o.crossWas === how)) continue; o.type = m.type; o.style = m.style; if (/^(Bridge|Ford|Stone Bridge)$/i.test(o.name || '')) o.name = m.type === 'ford' ? 'Ford' : 'Bridge'; o.fromCross = m.id; o.crossWas = how; BH.sync(w, m, o, F); town.crossGiven = [...new Set((town.crossGiven || []).concat(m.id))]; n++; }
     return n + partial(w, stl, town, F); };
   X.syncTowns = (w) => { let n = 0; for (const s of w.settlements) { const t = s.townId && w.towns && w.towns[s.townId]; if (t && Array.isArray(t.lines)) n += X.syncTown(w, s, t); } return n; };
   if (TE) {
     wrap(TE, 'open', function (base, world, stl, town) { const r = base(world, stl, town); try { if (world && stl && town && X.syncTown(world, stl, town)) this.app.requestRender(); } catch (e) { console.error(e); } return r; });
     wrap(TE, 'townCrossings', function (base) { const list = base(); return this instanceof MA.TownEditor ? list.concat(overShapes(this.town).filter((c) => !(this.town.objects || []).some((o) => isX(o) && Math.hypot(o.x - c.x, o.y - c.y) < c.riverW * 0.6 + 8))) : list; });
   }
-  const longOf = (b) => (b.rot || 0) + (b.h >= b.w ? Math.PI / 2 : 0);
+  const longOf = X.longOf = (b) => (b.rot || 0) + (b.h >= b.w ? Math.PI / 2 : 0);
+  // the line of a bridge on a plan, in feet, always the way longOf points, except where it is drawn from the map's own bridge
+  X.planLine = (w, t, b) => {
+    const g = onPlan(t, b), rd = g.road, len = Math.max(b.w, b.h), c = Math.cos(g.a) * len / 2, s = Math.sin(g.a) * len / 2, whole = w && b.cutOf && SB.is(b.style) && b.cutOf === [b.x, b.y, b.h, b.rot].join() && w.markers.find((m) => m.id === b.fromCross), stl = whole && w.settlements.find((q) => q.townId && w.towns[q.townId] === t);
+    if (stl) { const F = TR.frame(w, stl, t); return { pts: X.lineOf(w, whole).map((p) => F.toTown(p[0], p[1])), road: null, wet: g.wet }; }
+    const raw = rd ? slice(rd.p, rd.cu, Math.max(0, rd.s - len / 2), Math.min(rd.cu[rd.cu.length - 1], rd.s + len / 2)) : [[b.x - c, b.y - s], [b.x + c, b.y + s]], pts = resample(raw, Math.max(1, len / 30)).map((p) => [p[0], p[1]]), z = pts[pts.length - 1]; if ((z[0] - pts[0][0]) * c + (z[1] - pts[0][1]) * s < 0) pts.reverse(); return { pts, road: rd, wet: g.wet };
+  };
   const plans = new WeakMap();
   const onPlan = (t, b) => { // the street a bridge carries, and which side points are over water
     const key = [b.x, b.y, b.rot, b.w, b.h, (app() && app()._miniVersion) || 0].join(); const had = plans.get(b); if (had && had.key === key) return had; const long = b.h >= b.w, a = (b.rot || 0) + (long ? Math.PI / 2 : 0); let road = null, bd = 1e9;
@@ -207,7 +215,7 @@
     if (!isX(b) || !t || !t.objects.includes(b)) return base(ctx, b, z, opts);
     try { const g = onPlan(t, b), px = 1 / z, len = Math.max(b.w, b.h), wide = Math.min(b.w, b.h), rd = g.road, w = rd ? Math.min(wide, rd.l.width) : wide * 0.86; const c = Math.cos(g.a) * len / 2, s = Math.sin(g.a) * len / 2; const raw = rd ? slice(rd.p, rd.cu, Math.max(0, rd.s - len / 2), Math.min(rd.cu[rd.cu.length - 1], rd.s + len / 2)) : [[b.x - c, b.y - s], [b.x + c, b.y + s]]; const whole = b.cutOf && ed.world && ed.world.markers.find((m) => m.id === b.fromCross); let pts = resample(raw, Math.max(1, len / 30)).map((p) => [p[0], p[1]]); if (whole && SB.is(b.style) && b.cutOf === [b.x, b.y, b.h, b.rot].join()) { const F = TR.frame(ed.world, ed.stl, t); pts = X.lineOf(ed.world, whole).map((p) => F.toTown(p[0], p[1])); } if (pts.length < 2) return base(ctx, b, z, opts);
       ctx.save(); if (b.hidden) ctx.globalAlpha *= 0.5; if (b.type === 'ford') { const on = pts.map((p) => g.wet(p[0], p[1])); X.drawFord(ctx, { pts, w, px, kind: rd && rd.l.kind === 'path' ? 'path' : 'cobbled', bare: b.style === 'shallows', fill: b.color || '#aaa08c', water: '#a9cbd3', waterHex: '#a9cbd3', wet: (i) => on[i] }, U.hashStr(b.id)); }
-      else X.drawBridge(ctx, { pts, w, style: b.style === 'stone' || b.style === 'rope' || SB.is(b.style) ? b.style : 'wood', paved: !!rd && rd.l.kind === 'road_main', tint: b.color, px }, (off, lw) => { for (const k of [-1, 1]) { const line = offset(pts, k * (off + lw / 2)); wetStroke(ctx, { line, on: line.map((p) => g.wet(p[0], p[1])) }, 'rgba(16,52,88,0.55)', lw); } });
+      else { const o = { pts, w, style: b.style === 'stone' || b.style === 'rope' || SB.is(b.style) ? b.style : 'wood', paved: !!rd && rd.l.kind === 'road_main', tint: b.color, px }; BH.draw(ctx, o, BH.plan(ed.world, t, b), 1, (line, lw) => wetStroke(ctx, { line, on: line.map((p) => g.wet(p[0], p[1])) }, 'rgba(14,44,74,0.32)', lw)); X.drawBridge(ctx, o, (off, lw) => { for (const k of [-1, 1]) { const line = offset(pts, k * (off + lw / 2)); wetStroke(ctx, { line, on: line.map((p) => g.wet(p[0], p[1])) }, 'rgba(16,52,88,0.55)', lw); } }); }
       ctx.restore(); } catch (e) { console.error(e); return base(ctx, b, z, opts); } });
 
   // the same choice in the side panel of a road or river, one row for each crossing

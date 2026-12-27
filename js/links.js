@@ -10,7 +10,7 @@
      ln.cross[otherId]   what happens where two roads meet: { mode: 'join' | 'bridge', top: <line id>, style }
      ln.barred, ln.toll  a road closed to travellers; gold pieces to use it. settlement.toll: gold pieces to enter it.
      settlement.seaTolls = { other settlement's id: gold pieces }, taken at this end of the sea route between the two
-   On bridge markers: clear (feet of headroom), draw (a drawbridge, lifts for boats), shut (drawbridge kept down), barred (closed by land), toll (gold pieces to cross by land).
+   On bridge markers: tall (feet from the water to the deck, js/bridge-height.js), clear (feet of headroom in older worlds), draw (a drawbridge, lifts for boats), shut (drawbridge kept down), barred (closed by land), toll (gold pieces to cross by land).
    Things a link builds for itself (bridges, a boathouse, the channel round a gated town, streets in a town plan) carry linkOf: <line id>
    so they follow the link when it changes and go when it goes. Loads after war-ui.js. Drawing, traffic and panels are in links-ui.js. */
 'use strict';
@@ -468,7 +468,7 @@
   // draft = feet of water needed, tall = feet of headroom needed (a barge lowers its mast)
   const BOATS = Links.BOATS = { row: { name: 'Rowing boats', rank: 0, draft: 1, tall: 4 }, barge: { name: 'Barges', rank: 1, draft: 3, tall: 9 }, ship: { name: 'Sailing ships', rank: 2, draft: 8, tall: 40 } };
   const FLEET = Object.values(BOATS), HEADROOM = { stone: 14, wood: 10, rope: 12, sus_wood: 60, sus_stone: 60, sus_iron: 60, sus_elven: 60, sus_arcane: 60 }; // js/suspension.js
-  Links.headroom = (m) => (m.clear != null && m.clear !== '' ? +m.clear : HEADROOM[m.style] || 12);
+  Links.HEADROOM = HEADROOM; Links.headroom = (m) => (m.clear != null && m.clear !== '' ? +m.clear : HEADROOM[m.style] || 12);
   const lifts = (m) => !!m.draw && !m.shut;
   // the bridges and fords on a line, with how far along it they are
   const crossingsOn = Links.crossingsOn = (w, ln, pts, cum) => { pts = pts || curve(ln); cum = cum || cumLen(pts); const out = []; for (const m of w.markers) { if (m.type !== 'bridge' && m.type !== 'ford') continue; const r = nearestOn(pts, cum, m.x, m.y); if (r.d < Math.max(0.35, (m.width || 0.4) * 0.6)) out.push({ m, s: r.s }); } return out.sort((a, b) => a.s - b.s); };

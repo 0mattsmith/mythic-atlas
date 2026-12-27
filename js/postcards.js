@@ -49,7 +49,7 @@
     const points = (l) => { for (const p of l) { H.num(p[0]); H.num(p[1]); } };
     if (t) {
       H.text(t.terrain); H.num(t.W); H.num(t.H);
-      for (const o of t.objects) { if (o.hidden || o.kind === 'npc' || o.kind === 'label') continue; H.text(o.type); if (o.type === 'bridge' && o.w > o.h) H.text('lying'); H.text(o.style); H.text(o.color); H.text(o.wallColor); for (const v of [o.x, o.y, o.w, o.h, o.rot, o.r, o.burnt ? 1 : 0, o.vacant ? 1 : 0]) H.num(v); const br = P.whole(w, s, t, o); if (br) for (const v of [br.x, br.y, br.h, br.rot]) H.num(v); const g = ground(w, s, o); if (g) H.text(g.kind + 2); }
+      for (const o of t.objects) { if (o.hidden || o.kind === 'npc' || o.kind === 'label') continue; H.text(o.type); if (o.type === 'bridge' && o.w > o.h) H.text('lying'); H.text(o.style); H.text(o.color); H.text(o.wallColor); for (const v of [o.x, o.y, o.w, o.h, o.rot, o.r, o.burnt ? 1 : 0, o.vacant ? 1 : 0]) H.num(v); const br = P.whole(w, s, t, o); if (br) { H.text('along'); for (const v of [br.x, br.y, br.h, br.rot]) H.num(v); } const hi = P.tall(w, s, t, o); if (hi) H.text(JSON.stringify(hi.high)); const g = ground(w, s, o); if (g) H.text(g.kind + 2); }
       for (const l of t.lines || []) { if (l.hidden) continue; H.text(l.kind); H.text(l.color); H.num(l.width); H.num(l.closed ? 1 : 0); points(l.points); }
       for (const p of t.polys || []) { if (p.hidden) continue; H.text(p.kind); H.text(p.color); points(p.points); for (const q of p.holes || []) points(q); }
     }
@@ -93,7 +93,13 @@
   // a bridge whose far bank lies off the plan: on the plan it is the part that fits, in a picture it is the whole bridge. In feet of the plan
   P.whole = (w, s, t, o) => {
     const m = o.cutOf && MA.Crossings && o.cutOf === [o.x, o.y, o.h, o.rot].join() && w.markers.find((q) => q.id === o.fromCross && !q.hidden); if (!m) return null;
-    const F = MA.ThroughRoads.frame(w, s, t), l = MA.Crossings.lineOf(w, m), a = F.toTown(...l[0]), b = F.toTown(...l[l.length - 1]); return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, h: Math.hypot(b[0] - a[0], b[1] - a[1]), rot: Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.PI / 2, off: true };
+    const F = MA.ThroughRoads.frame(w, s, t), l = MA.Crossings.lineOf(w, m), a = F.toTown(...l[0]), b = F.toTown(...l[l.length - 1]); return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, h: Math.hypot(b[0] - a[0], b[1] - a[1]), rot: Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.PI / 2, off: true, along: MA.Vistas && MA.Vistas.along(w, m, (x, y) => F.toTown(x, y)) };
+  };
+  // a bridge on a plan that was made higher: its ramps and the line it follows, in feet of the plan. null for all others
+  P.tall = (w, s, t, o) => {
+    const B = MA.BridgeHeight; if (o.type !== 'bridge' || !B || (o.tall == null && !o.fromCross)) return null; const r = B.plan(w, t, o), high = B.vista(r, 1, 1, true); if (!high) return null; const l = r.line, n = l.length - 1, out = high.ends.map((e, i) => (e.kind === 'long' ? r.ends[i].line : [])), far = (a, b) => { const d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; return [a[0] + (a[0] - b[0]) / d * 60, a[1] + (a[1] - b[1]) / d * 60]; };
+    const pts = (out[0].length ? out[0].slice(1).reverse() : [far(l[0], l[1])]).concat(l, out[1].length ? out[1].slice(1) : [far(l[n], l[n - 1])]), run = (q) => q.reduce((v, p, i) => (i ? v + Math.hypot(p[0] - q[i - 1][0], p[1] - q[i - 1][1]) : 0), 0), len = run(l);
+    return { high, along: { pts, s: run(pts.slice(0, pts.indexOf(l[0]) + 1)) + len / 2, len } };
   };
   P.pack = (w, s, t) => {
     const S = MA.Seasons, W = MA.Water, now = S ? S.of(w) : 'summer', F = MA.ThroughRoads.frame(w, s, t), seen = (o) => !o.hidden; let grid = null, iced = false;
@@ -101,7 +107,7 @@
     return {
       data: { T: MA.T, TERRAIN: Object.fromEntries(Object.entries(MA.TERRAIN).map(([k, v]) => [k, { key: v.key }])), BUILDINGS: Object.fromEntries(Object.entries(MA.BUILDINGS).map(([k, v]) => [k, flat(v)])) },
       k: F.k, stl: flat(s, { boggy: MA.Water.boggy && MA.Water.boggy(w, s) ? 1 : 0, wreck: s.wreck ? 1 : 0, empty: MA.Decay && MA.Decay.empty(s) ? 1 : 0 }), seasons: { now, town: S && S.townCover ? S.townCover(w, s, t) : 0, grid, iced },
-      town: flat(t, { objects: t.objects.filter((o) => seen(o) && o.kind !== 'npc' && o.kind !== 'label').map((o) => flat(o, Object.assign({ ground: ground(w, s, o, true) }, P.whole(w, s, t, o), MA.Decay && MA.Decay.look(s, o)))), lines: (t.lines || []).filter(seen).map((l) => flat(l, { points: l.points })), polys: (t.polys || []).filter(seen).map((p) => flat(p, { points: p.points, holes: p.kind === 'water' && W.holesOf ? W.holesOf(p) : p.holes || [] })) }),
+      town: flat(t, { objects: t.objects.filter((o) => seen(o) && o.kind !== 'npc' && o.kind !== 'label').map((o) => flat(o, Object.assign({ ground: ground(w, s, o, true) }, P.whole(w, s, t, o), P.tall(w, s, t, o), MA.Decay && MA.Decay.look(s, o)))), lines: (t.lines || []).filter(seen).map((l) => flat(l, { points: l.points })), polys: (t.polys || []).filter(seen).map((p) => flat(p, { points: p.points, holes: p.kind === 'water' && W.holesOf ? W.holesOf(p) : p.holes || [] })) }),
       world: { W: w.W, H: w.H, terrain: w.terrain, elev: w.elev, settings: { season: now }, lines: w.lines.filter((l) => l.kind === 'river' && seen(l) && l.points && l.points.length > 1).map((l) => ({ id: l.id, kind: 'river', points: l.points, wide: W.riverWidth(l) })) },
     };
   };

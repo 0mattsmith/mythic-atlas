@@ -206,6 +206,7 @@
           { k: 'w', label: 'Width (ft)', type: 'number', min: 2, max: 600 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 2, max: o.type === 'bridge' ? 1500 : 600 },
           { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' },
         ], rr));
+        if (o.type === 'bridge' && MA.BridgeHeight) wrap.appendChild(MA.BridgeHeight.panel(app.world, o, ed.town, () => app.changed ? app.changed() : app.requestRender()));
         wrap.appendChild(UI.buttons([{ label: 'Reset colours', action: () => { ed.checkpoint(); o.color = ''; o.wallColor = ''; app.changed(); UI.refreshPanel(); } }, { label: 'Duplicate', icon: 'stone-block', action: () => ed.duplicateSel() }]));
         wrap.appendChild(UI.buttons([{ label: 'To front', action: () => ed.arrange(1) }, { label: 'To back', action: () => ed.arrange(-1) }, { label: 'Delete', danger: true, icon: 'trash-can', action: () => ed.deleteSel() }]));
         return wrap;
