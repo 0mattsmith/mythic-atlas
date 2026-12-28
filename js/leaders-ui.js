@@ -96,7 +96,7 @@
     if (app().dmMode) el.appendChild(UI.form(l, [{ k: 'notes', label: 'Motives & secrets', type: 'textarea', rows: 4 }]));
     el.appendChild(UI.form(l, [{ k: 'hidden', label: 'Hidden from players (DM view only)', type: 'checkbox' }]));
     el.appendChild(UI.buttons([l.home ? { label: 'Go to their home', icon: 'wooden-door', action: () => goHome(l) } : null, seat || army ? { label: 'Show on the map', icon: 'treasure-map', action: () => showOnMap(l) } : null]));
-    el.appendChild(UI.buttons([{ label: 'Delete leader', danger: true, icon: 'trash-can', action: () => { const n = L.fullName(l); edit(() => { L.remove(w, l); shown = null; const q = app().ed; if (q.sel && !q.getSel()) q.sel = null; }); MA.dom.toast(n + ' deleted. Press Ctrl+Z to undo.'); } }]));
+    el.appendChild(UI.buttons([{ label: 'Delete leader', danger: true, icon: 'trash-can', action: () => drop(l) }]));
     return el;
   };
 
@@ -112,6 +112,9 @@
   L.searchItems = () => { const w = world(); return L.list(w).filter((l) => !l.home && L.visible(l)).map((l) => ({ kind: 'Leader', label: L.fullName(l), sub: L.role(w, l), icon: icon(l), go: () => L.goTo(l) })); };
 
   // ---------------------------------------------------------------- lists on settlements, towns and buildings
+  const drop = (l) => { const n = L.fullName(l); edit(() => { L.remove(world(), l); shown = null; const q = app().ed; if (q.sel && !q.getSel()) q.sel = null; }); MA.dom.toast(n + ' deleted. Press Ctrl+Z to undo.'); };
+  // a leader in the list of a settlement or building, with an X that deletes them
+  const cutRow = (l, note) => h('div', { class: 'ld-kin' }, row(l, note), h('button', { type: 'button', class: 'ld-cut', title: `Delete ${l.name}`, 'aria-label': `Delete ${L.fullName(l)}`, onclick: () => drop(l) }, '✕'));
   const row = L.row = (l, note) => h('button', { type: 'button', class: 'ld-row' + (L.gone(l) ? ' gone' : ''), onclick: () => L.open(l), html: (MA.Faces ? MA.Faces.pic(l, icon(l)) : MA.icon.svg(icon(l))) + `<span><b>${U.esc(L.fullName(l))}</b><small>${U.esc(note)}</small></span>` + (l.hidden ? MA.icon.svg('hidden', 'ld-hid') : '') });
   const adder = L.adder = (start, onAdd) => {
     const sel = h('select', { 'aria-label': 'Rank' }, L.rankOptions().map((g) => h('optgroup', { label: g.group }, g.items.map(([k, t]) => h('option', { value: k, selected: k === start }, t)))));
@@ -121,11 +124,11 @@
   const add = (rank, opts) => { const w = world(); const l = edit(() => L.create(w, rank, opts)); L.open(l); return l; };
   const settlementSection = (s) => {
     const w = world(), ls = L.seatedAt(w, s).filter(L.visible); const box = h('div', { class: 'ld-sec' }, h('div', { class: 'form-h' }, 'Rulers & leaders'), L.isCapital(s) ? h('p', { class: 'ld-line' }, 'Capital of ' + s.owner) : null, L.landLine && L.landLine(w, s) ? h('p', { class: 'ld-line' }, L.landLine(w, s)) : null);
-    for (const l of ls) box.appendChild(row(l, l.fate || L.role(w, l))); if (!ls.length) box.appendChild(h('p', { class: 'hint' }, 'Nobody rules here yet.'));
+    for (const l of ls) box.appendChild(cutRow(l, l.fate || L.role(w, l))); if (!ls.length) box.appendChild(h('p', { class: 'hint' }, 'Nobody rules here yet.'));
     box.appendChild(adder(ls.length ? 'guard_captain' : START[s.type] || 'king', (k) => add(k, { seat: s }))); box.appendChild(UI.buttons([{ label: 'Create a whole court…', icon: 'throne-king', action: () => courtDialog(s) }])); return box;
   };
   const buildingSection = (s, b) => {
-    const w = world(), ls = L.livingIn(w, s, b).filter(L.visible); const box = h('div', { class: 'ld-sec' }, h('div', { class: 'form-h' }, 'Leaders who live here')); for (const l of ls) box.appendChild(row(l, L.role(w, l)));
+    const w = world(), ls = L.livingIn(w, s, b).filter(L.visible); const box = h('div', { class: 'ld-sec' }, h('div', { class: 'form-h' }, 'Leaders who live here')); for (const l of ls) box.appendChild(cutRow(l, L.role(w, l)));
     const rest = L.seatedAt(w, s).filter((l) => l.home !== b.id && !l.fate && L.visible(l)); if (rest.length) box.appendChild(picker('Move someone in', [['', 'Choose…']].concat(rest.map((l) => [l.id, L.fullName(l)])), '', (v) => { if (v) edit(() => L.setHome(w, L.get(w, v), b.id)); }));
     const fit = Object.keys(L.RANKS).find((k) => L.RANKS[k].homes[0] === b.type); box.appendChild(adder({ fortress: 'king', barracks: 'general', temple: 'high_priest', magic_academy: 'archmage', wizard_tower: 'court_mage' }[b.type] || fit || 'lord', (k) => add(k, { seat: s, home: b.id }))); return box;
   };

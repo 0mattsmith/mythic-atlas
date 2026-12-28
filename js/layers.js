@@ -3,7 +3,7 @@
 'use strict';
 (function (MA) {
   const U = MA.util, { h } = MA.dom; const UI = MA.ui;
-  const NO_ALPHA = new Set(['terrain', 'symbols', 'grid', 'ground', 'rock', 'sections']);
+  const NO_ALPHA = new Set(['terrain', 'symbols', 'grid', 'ground', 'rock', 'sections']), NO_LOCK = new Set([...NO_ALPHA, 'settlementNames']); // a settlement's name moves with it
   const open = {}; // expanded groups, per level
   let showAll = {};
 
@@ -57,12 +57,13 @@
       // built-in groups, in drawing order
       wrap.appendChild(h('div', { class: 'form-h' }, 'Map layers'));
       for (const [k, label] of list) {
+        if (k === 'realmNames') wrap.appendChild(h('div', { class: 'form-h' }, 'Names'));
         wrap.appendChild(groupRow(k, label, {
           items: (byGroup[k] || []).filter((it) => !it.o.layer || !ed.customOf(it.o)),
           shown: () => L[k] !== false,
           toggle: (solo) => { if (solo) { const only = list.every(([q]) => (q === k) === (L[q] !== false)); for (const [q] of list) L[q] = only ? true : q === k || q === 'grid' && L.grid !== false; } else L[k] = L[k] === false; if (ed.renderer && ed.renderer.renderAll && (k === 'terrain' || k === 'symbols')) { /* baked sheet is re-used */ } save(); },
           lock: () => ed.groupLock(k), setLock: (v) => { ed.setGroupLock(k, v); if (v === 'sel' && ed.sel) ed.sel = null; save(); },
-          lockable: !NO_ALPHA.has(k),
+          lockable: !NO_LOCK.has(k),
           alpha: NO_ALPHA.has(k) ? null : () => (st.layerAlpha[k] == null ? 1 : +st.layerAlpha[k]), setAlpha: (v) => { st.layerAlpha[k] = v; },
         }));
       }
@@ -100,7 +101,7 @@
       if (app.dmMode) f.push({ k: 'secrets', label: 'Secrets (DM only, never shown in Player view)', type: 'textarea', rows: 3, ph: 'Hidden truths, traps, twists, what is really going on…' });
       box.appendChild(UI.form(o, f));
       box.appendChild(h('div', { class: 'form-h' }, 'Layer & locking'));
-      const st = ed.layerState(); const grp = (ed.layerList().find(([k]) => k === ed.groupKey(type, o)) || [null, pretty(ed.groupKey(type, o))])[1];
+      const st = ed.layerState(); const grp = (type === 'label' ? 'Names: ' : '') + (ed.layerList().find(([k]) => k === ed.groupKey(type, o)) || [null, pretty(ed.groupKey(type, o))])[1];
       const selEl = h('select', {}); selEl.appendChild(h('option', { value: '' }, grp + ' (its usual layer)')); for (const c of st.customLayers) selEl.appendChild(h('option', { value: c.id, selected: o.layer === c.id }, c.name)); selEl.appendChild(h('option', { value: '__new' }, 'New layer…'));
       selEl.addEventListener('change', () => { if (selEl.value === '__new') this.newLayer(ed, o); else this.moveTo(ed, o, selEl.value); });
       box.appendChild(h('label', { class: 'fld' }, h('span', {}, 'Layer'), selEl));

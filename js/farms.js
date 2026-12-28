@@ -53,11 +53,18 @@
   FM.kindOf = (b) => { if (T[b.farm]) return b.farm; const w = world(), s = w && homeOf(w, b), k = s ? FM.typeOf(w, s, b) : ''; return k === 'grain' ? '' : k; };
   FM.iconOf = (b) => (T[FM.kindOf(b)] || { icon: 'wheat' }).icon;
   FM.tone = (b) => { const t = T[FM.kindOf(b)]; return t ? t.cols[0] : ''; }; // for the small map in the corner
-  // a farm in a Vista, as plain data for its painter (js/postcard/land.js and farms.js); null: grain, which has season colours there.
-  // look and cols: the ground. full: with the animals that stand on it, at most 12 of a kind
+  // how far the crops are, for each of the three strips of a field: 0 ploughed, 1 shoots, 2 young, 3 tall and green, 4 turning, 5 ripe, 6 harvested.
+  // The season decides, and the day moves it on every 30 days
+  const GROW = { spring: ['101', '211', '322'], summer: ['534', '545', '655'], autumn: ['656', '660', '060'], winter: ['060', '010', '010'] };
+  FM.growth = (w) => { const S = MA.Seasons, W = MA.War, d = w.war && W && W.dayOf ? Math.max(1, W.dayOf(w.war.hours || 0, w)) : 1; return (GROW[S ? S.of(w) : 'summer'] || GROW.summer)[Math.floor(((d - 1) % 90) / 30)].split('').map(Number); };
+  // the animals of a farm nobody has counted yet: a few of the kind its name says
+  const some = (w, t, b) => { const r = U.hashStr(b.id), of = (g, only) => { const all = only && only.length ? only : Object.keys(L.kinds).filter((k) => L.kinds[k].group === g && !L.kinds[k].dnd); return all[r % (all.length || 1)]; }; return (t.look === 'mixed' ? [['cattle'], ['sheep'], ['pigs']] : t.groups ? t.groups.map((g) => [g[0], g[2]]) : t.group ? [[t.group, t.only]] : []).map(([g, only]) => ({ kind: of(g, only), n: t.look === 'mixed' ? 4 : t.groups ? 7 : 16 })).filter((e) => e.kind); };
+  // a farm in a Vista, as plain data for its painter (js/postcard/land.js and farms.js).
+  // look and cols: the ground. full: with the animals that stand on it, at most 20 of a kind
   FM.ground = (w, s, b, full) => {
-    const k = T[b.farm] ? b.farm : FM.typeOf(w, s, b), t = T[k]; if (!t || k === 'grain') return null; const g = { kind: k, look: t.look, cols: t.cols.slice(0, 3), pen: hasPen(t) ? PEN : null, shed: shedOf(t), wild: fierce(t) }; if (!full) return g;
-    g.stock = raw(w, s).filter((e) => e.b === b.id && e.n > 0).map((e) => ({ e, q: FA.kind(w, e.kind) })).filter(({ e, q }) => q && FM.yard(b, e, q)).map(({ e, q }) => Object.assign(MA.Vistas.animals(w, e.kind, Math.max(1, Math.min(12, Math.ceil(e.n * 0.6)))), { fly: 0 })); return g;
+    const k = T[b.farm] ? b.farm : FM.typeOf(w, s, b), t = T[k]; if (!t) return null; const g = { kind: k, look: t.look, cols: t.cols.slice(0, 3), pen: hasPen(t) ? PEN : null, shed: shedOf(t), wild: fierce(t) }; if (t.look === 'rows' || t.look === 'mixed') g.grow = FM.growth(w); if (b.farm || b.own || raw(w, s).some((e) => e.b === b.id && e.n > 0)) g.kept = 1; if (!full) return g;
+    const mine = raw(w, s).filter((e) => e.b === b.id), known = mine.some((e) => !pets(groupOf(w, e)) && groupOf(w, e) !== 'horses') || mine.some((e) => groupOf(w, e) === t.group), kept = (known ? mine : some(w, t, b)).filter((e) => e.n > 0), room = (e) => Math.max(2, Math.min(20, Math.round(b.w * b.h / (t.look === 'mixed' ? 3 : 1) / Math.max(1, kept.length) / (/^(cattle|horses|donkeys|camels|oxen|buffalo)$/.test(groupOf(w, e)) ? 640 : 330))));
+    g.stock = kept.map((e) => ({ e, q: FA.kind(w, e.kind) })).filter(({ e, q }) => q && FM.yard(b, e, q, t)).map(({ e, q }) => Object.assign(MA.Vistas.animals(w, e.kind, Math.max(1, Math.min(room(e), Math.ceil(e.n * 0.8)))), { fly: 0 })); return g;
   };
   // every farm of a settlement: [{ t: its kind, f, b?, herds, sure: somebody or something chose the kind }]
   FM.list = (w, s) => {
@@ -126,7 +133,7 @@
 
   // ---------------------------------------------------------------- the plan of a town
   const PEN = [0.22, 0.36], GRAZED = { pasture: 1, mud: 1, mixed: 1 }, hasPen = (t) => GRAZED[t.look] && t.look !== 'mixed' && F.sires[t.group] && !/chickens|rabbits/.test(t.group);
-  FM.yard = (b, e, q) => { const t = T[FM.kindOf(b)]; return !!t && ((t.look === 'mixed' && !q.guard && !q.bird && q.group !== 'cats') || ((GRAZED[t.look] || t.look === 'pond') && (t.group === q.group || (t.groups && t.groups.some((g) => g[0] === q.group))))); };
+  FM.yard = (b, e, q, t = T[FM.kindOf(b)]) => { return !!t && ((t.look === 'mixed' && !q.guard && !q.bird && q.group !== 'cats') || ((GRAZED[t.look] || t.look === 'pond') && (t.group === q.group || (t.groups && t.groups.some((g) => g[0] === q.group))))); };
   // what the animals sleep in: [part of the width, part of the depth, roof]. Dangerous ones have a den of rocks and a wall of stakes round the farm
   const SHEDS = { cattle: [0.22, 0.24, '#8a4a34'], horses: [0.24, 0.22, '#7a5236'], donkeys: [0.18, 0.2, '#7a5236'], camels: [0.2, 0.2, '#b08a55'], sheep: [0.18, 0.18, '#a58a55'], goats: [0.16, 0.18, '#a58a55'], pigs: [0.17, 0.17, '#93694a'], chickens: [0.13, 0.15, '#a8573a'], turkeys: [0.13, 0.15, '#8a5a3a'], waterfowl: [0.1, 0.12, '#8a7a55'], rabbits: [0.1, 0.1, '#96704a'] };
   const fierce = (t) => (t.any && (FA.kind(world(), t.any) || {}).danger >= 2 ? 1 : 0), shedOf = (t) => (t.look === 'mixed' || !(GRAZED[t.look] || t.group === 'waterfowl') ? null : fierce(t) ? [0.2, 0.24, ''] : SHEDS[t.group || (t.groups ? 'chickens' : '')] || [0.18, 0.2, '#86603f']);

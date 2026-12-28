@@ -18,7 +18,8 @@
   Y.town = (t, s) => {
     let x = towns.get(t.id); if (x && x.t === t) return x; Y.settle(t); const w = MA.app.world, list = buildings(t).filter((b) => !b.hidden && b.style !== 'ruined' && b.type !== 'ancient_ruins'), by = {}, at = new Map(buildings(t).map((b) => [b.id, b])); for (const b of list) (by[b.type] = by[b.type] || []).push(b);
     x = { t, s, by, at, days: new Map(), people: [], G: K.graph(w) }; towns.set(t.id, x); const lives = !MA.SettlementFolk || MA.SettlementFolk.habitable(s);
-    for (const n of x.G.nodes.values()) { if (n.s !== s || n.away || n.road || n.rec.dead) continue; if (n.leader ? n.rec.home && !L.gone(n.rec) && !n.rec.fate && !n.rec.army && at.has(n.rec.home) : lives && at.has(n.rec.at)) x.people.push(n); }
+    const gone = MA.Travel ? MA.Travel.awayKeys(w) : null; // on a journey to another map
+    for (const n of x.G.nodes.values()) { if (n.s !== s || n.away || n.road || n.rec.dead || (gone && gone.has(n.key))) continue; if (n.leader ? n.rec.home && !L.gone(n.rec) && !n.rec.fate && !n.rec.army && at.has(n.rec.home) : lives && at.has(n.rec.at)) x.people.push(n); }
     x.byKey = new Map(x.people.map((n) => [n.key, n])); x.crowd = guests(x); return x;
   };
   const peopleOf = (n) => (n.leader ? (n.rec.species && n.rec.species !== 'none' ? LR.keyOf(n.rec.species, n.rec.subrace) : 'human') : F.peopleOf(n.rec));

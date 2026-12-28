@@ -172,7 +172,7 @@
   let btn = null, hint = null;
   const show = () => {
     if (!btn) return; btn.classList.toggle('on', !!(win || SP.armed)); btn.classList.toggle('spot', !!SP.spot && !SP.armed); btn.setAttribute('aria-expanded', String(!!win)); btn.title = SP.spot ? 'Spawn a character, species, animal or monster at the spot you clicked' : 'Spawn a character, species, animal or monster';
-    hint.hidden = !SP.armed; if (SP.armed) { hint.firstChild.textContent = `Click the map to place: ${SP.armed.label}.${SP.armed.put ? '' : ' Hold Shift to place more than one.'}`; } if (win) { fill(); place(); }
+    hint.hidden = !SP.armed; if (SP.armed) { hint.firstChild.textContent = SP.armed.hint || `Click the map to place: ${SP.armed.label}.${SP.armed.put ? '' : ' Hold Shift to place more than one.'}`; } if (win) { fill(); place(); }
   };
   const start = () => {
     const a = app(); btn = h('button', { id: 'btn-spawn', type: 'button', class: 'wbtn', 'aria-haspopup': 'dialog', onclick: () => (win ? close() : SP.armed ? disarm() : open()), html: ICON + '<span>Spawn</span>' });

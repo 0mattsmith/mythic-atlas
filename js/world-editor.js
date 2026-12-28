@@ -35,7 +35,7 @@
         painted: (rect) => { if (app.ed === this) app.requestRender(rect || undefined); },
         done: () => { app._miniVersion = (app._miniVersion || 0) + 1; if (this._thumbEarly) { this._thumbEarly = false; app.dirty = true; app.autosave(); } } }; // saved while half painted: save again for a proper thumbnail
     }
-    get layers() { return this.world.settings.layers; }
+    get layers() { return MA.NameLayers.split(this.world.settings).layers; }
     bounds() { return { x: 0, y: 0, w: this.world.W, h: this.world.H }; }
     fit(anim) { const z = this.view.fitZ(this.world.W, this.world.H, 0.94); const t = { x: this.world.W / 2, y: this.world.H / 2, z }; if (anim) this.app.animateCam(this.view, t, 400); else Object.assign(this.view.cam, t); }
     // ---------- history ----------
@@ -225,7 +225,7 @@
       this.world.settlements.push(s); this.app.changed(); this.select({ type: 'settlement', id: s.id }); MA.dom.toast(`${MA.SETTLEMENTS[type].name} "${s.name}" founded. Double-click it to open the town editor.`);
     }
     placeMarker(type, wx, wy) { if (wx < 0 || wy < 0 || wx > this.world.W || wy > this.world.H) return; this.checkpoint(); const m = { id: U.uid('mk'), type, name: MA.MARKERS[type].name, x: wx, y: wy, notes: '', color: '#8b1a1a', hidden: false }; if (MA.WorldExtras && MA.WorldExtras.isSpecial(m)) MA.WorldExtras.init(m, this); this.world.markers.push(m); this.app.changed(); this.select({ type: 'marker', id: m.id }); }
-    async addLabel(wx, wy) { const txt = await MA.dom.prompt('New Label', 'Label text', this.labelStyle === 'water' ? 'The Silent Sea' : this.labelStyle === 'region' ? 'KINGDOM OF ELDORAN' : 'Old Forest'); if (!txt) return; this.checkpoint(); const W = this.world.W; const size = this.labelStyle === 'region' ? Math.max(4, W / 70) : this.labelStyle === 'water' ? Math.max(3, W / 100) : Math.max(1.6, W / 200); const l = { id: U.uid('lbl'), x: wx, y: wy, text: txt, size: Math.round(size * 10) / 10, style: this.labelStyle, angle: 0, color: '' }; this.world.labels.push(l); this.app.changed(); this.markFresh([l.id]); this.select({ type: 'label', id: l.id }); }
+    async addLabel(wx, wy) { const txt = await MA.dom.prompt('New Label', 'Label text', this.labelStyle === 'water' ? 'The Silent Sea' : this.labelStyle === 'region' ? 'KINGDOM OF ELDORAN' : 'Old Forest'); if (!txt) return; this.checkpoint(); const W = this.world.W; const size = this.labelStyle === 'region' ? Math.max(4, W / 70) : this.labelStyle === 'water' ? Math.max(3, W / 100) : Math.max(1.6, W / 200); const l = { id: U.uid('lbl'), x: wx, y: wy, text: txt, size: Math.round(size * 10) / 10, style: this.labelStyle, angle: 0, color: '' }; this.world.labels.push(l); this.layers[MA.NameLayers.of(l)] = true; this.app.changed(); this.markFresh([l.id]); this.select({ type: 'label', id: l.id }); }
     dropItem(id, wx, wy) { if (id.startsWith('army:') && MA.WorldExtras) MA.WorldExtras.placeArmy(this, id.slice(5), wx, wy); else if (id.startsWith('settle:')) this.placeSettlement(id.slice(7), wx, wy); else if (id.startsWith('marker:')) this.placeMarker(id.slice(7), wx, wy); }
     // ---------- rendering ----------
     labelFont(l, size) { return l.style === 'region' ? `700 ${size}px "Cinzel", serif` : l.style === 'water' ? `italic ${size}px "IM Fell English", serif` : `${size}px "MedievalSharp", serif`; }
@@ -272,7 +272,7 @@
       // markers
       if (L.markers) for (const m of w.markers) { if (m.hidden && !dm) continue; if (!this.layerShown('marker', m)) continue; ctx.save(); ctx.globalAlpha *= this.layerAlpha('marker', m); this._drawMarker(ctx, m, th, z, exporting); ctx.restore(); }
       // settlements
-      this._lblPos = L.settlements && MA.Carto ? MA.Carto.placeLabels(this, z, dm) : null;
+      this._lblPos = L.settlements && L.settlementNames !== false && MA.Carto ? MA.Carto.placeLabels(this, z, dm) : null;
       if (L.settlements) { const sorted = w.settlements.slice().sort((a, b) => a.y - b.y); for (const s of sorted) { if (s.hidden && !dm) continue; if (!this.layerShown('settlement', s)) continue; this.withAlpha(ctx, 'settlement', s, () => this.drawSettlement(ctx, s, th, z, night, exporting)); } }
       if (this.drawFurniture) this.drawFurniture(ctx, th, exporting, dm);
     }
@@ -309,7 +309,7 @@
       D.badge(ctx, s.icon || def.icon, s.x, s.y, size, fill, s.color || ink, s.color || (s.type === 'castle' || s.type === 'fortified' || s.type === 'city' ? '#7a1f1f' : ink));
       const fs = U.clamp(10 + z * 1.2, 11, 20) * (def.r > 1.2 ? 1.15 : 1) * MA.nameK(s) / z;
       const lp = this._lblPos && this._lblPos.has(s.id) ? this._lblPos.get(s.id) : undefined;
-      if (lp !== null) D.text(ctx, s.name, s.x + (lp ? lp.dx : 0), s.y + (lp ? lp.dy : size * 0.55 + fs * 0.7), { turn: s, free: !!lp, align: lp ? lp.al : 'center', size: fs, font: 'MedievalSharp', color: night ? '#fff1cf' : (s.labelColor || th.ink), halo: night ? 'rgba(20,20,40,0.8)' : th.labelHalo, haloW: 0.3 });
+      if (lp !== null && this.layers.settlementNames !== false) { ctx.globalAlpha *= U.clamp(+(this.world.settings.layerAlpha || {}).settlementNames || 1, 0, 1); D.text(ctx, s.name, s.x + (lp ? lp.dx : 0), s.y + (lp ? lp.dy : size * 0.55 + fs * 0.7), { turn: s, free: !!lp, align: lp ? lp.al : 'center', size: fs, font: 'MedievalSharp', color: night ? '#fff1cf' : (s.labelColor || th.ink), halo: night ? 'rgba(20,20,40,0.8)' : th.labelHalo, haloW: 0.3 }); }
       ctx.restore();
     }
     drawTransient(ctx, th, z) {
@@ -335,7 +335,7 @@
       return out.slice(0, 30);
     }
     flyTo(o, type) { this.app.animateCam(this.view, { x: o.x, y: o.y, z: Math.max(this.view.cam.z, 10) }, 650); this.select({ type, id: o.id }); }
-    layerList() { return [['terrain', 'Terrain'], ['symbols', 'Mountains & forests'], ['rivers', 'Rivers'], ['roads', 'Roads & trails'], ['borders', 'Borders'], ['settlements', 'Settlements'], ['labels', 'Labels'], ['markers', 'Markers'], ['grid', 'Grid']]; }
+    layerList() { return [['terrain', 'Terrain'], ['symbols', 'Mountains & forests'], ['rivers', 'Rivers'], ['roads', 'Roads & trails'], ['borders', 'Borders'], ['settlements', 'Settlements'], ['markers', 'Markers'], ['grid', 'Grid'], ...MA.NameLayers.list]; }
     exportCanvas(maxSide = 4096) {
       const live = this.renderer; if (live.opts.live && MA.Speed.light()) { this.renderer = new MA.WorldRenderer(this.world, {}); try { return this.exportCanvas(maxSide); } finally { this.renderer = live; } } // the map on screen is drawn lighter, its pictures are not
       this.renderer.flush(); this.renderer.finish();

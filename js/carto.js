@@ -336,7 +336,7 @@
   // furniture drawn on top of everything else on the sheet
   WE.drawFurniture = function (ctx, th, exporting, dm) {
     const s = this.world.settings, L = this.layers;
-    if (L.labels !== false && s.cartouche) Carto.cartouche(ctx, this.world, th);
+    if (MA.NameLayers.labels.some((k) => L[k] !== false) && s.cartouche) Carto.cartouche(ctx, this.world, th);
     if (s.legend) Carto.legend(ctx, this.world, th, dm);
     if (s.scaleBar !== false) Carto.scaleBar(ctx, this.world, th);
   };

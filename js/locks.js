@@ -11,16 +11,26 @@
   const U = MA.util, G = MA.geom;
   const BTN = 11; // radius of the hover buttons, in screen px
 
-  const START_LOCKED = new Set(['labels', 'label', 'districts']); // layer groups that start out selection-locked
+  // The names on the world map lie on layers of their own. A label belongs to one by its style; the names of settlements have one too.
+  // Worlds saved while there was one layer for all labels keep what was set for it: hidden, faded or locked goes to each of the three.
+  const NL = MA.NameLayers = {
+    list: [['realmNames', 'Realms & kingdoms'], ['landNames', 'Lands (forests, peaks)'], ['seaNames', 'Seas & water'], ['settlementNames', 'Settlements']], labels: ['realmNames', 'landNames', 'seaNames'],
+    of: (l) => (l.style === 'region' ? 'realmNames' : l.style === 'water' ? 'seaNames' : 'landNames'),
+    split(s) {
+      const L = s.layers || (s.layers = {}); if (L.labels === false) { for (const k of NL.labels) L[k] = false; L.labels = true; }
+      for (const m of [s.layerLocks, s.layerAlpha]) if (m && m.labels !== undefined) { for (const k of NL.labels) if (m[k] === undefined) m[k] = m.labels; delete m.labels; } return s;
+    },
+  };
+  const START_LOCKED = new Set(['labels', 'label', 'districts', ...NL.labels]); // layer groups that start out selection-locked
   const isLabel = (type, o) => type === 'label' || (type === 'obj' && !!o && o.kind === 'label');
   const isDistrict = (type, o) => type === 'poly' && !!o && o.kind === 'district';
   const startsLocked = (type, o) => isLabel(type, o) || isDistrict(type, o);
 
   const Mixin = {
     // settings that hold layer state for this level
-    layerState() { const s = this.kind === 'world' ? this.world.settings : this.settings; if (!s) return { layers: {}, layerLocks: {}, layerAlpha: {}, customLayers: [] }; if (!s.layerLocks) s.layerLocks = {}; if (!s.layerAlpha) s.layerAlpha = {}; if (!s.customLayers) s.customLayers = []; return s; },
+    layerState() { const s = this.kind === 'world' ? this.world.settings : this.settings; if (!s) return { layers: {}, layerLocks: {}, layerAlpha: {}, customLayers: [] }; if (!s.layerLocks) s.layerLocks = {}; if (!s.layerAlpha) s.layerAlpha = {}; if (!s.customLayers) s.customLayers = []; return this.kind === 'world' ? NL.split(s) : s; },
     groupKey(type, o) {
-      if (this.kind === 'world') { if (type === 'settlement') return 'settlements'; if (type === 'marker') return 'markers'; if (type === 'label') return 'labels'; if (type === 'line') return o.kind === 'river' ? 'rivers' : o.kind === 'border' ? 'borders' : 'roads'; return type; }
+      if (this.kind === 'world') { if (type === 'settlement') return 'settlements'; if (type === 'marker') return 'markers'; if (type === 'label') return NL.of(o); if (type === 'line') return o.kind === 'river' ? 'rivers' : o.kind === 'border' ? 'borders' : 'roads'; return type; }
       if (type === 'obj') return this.layerKeyForObj(o.kind); if (type === 'line') return this.layerKeyForLine(o); if (type === 'poly') return this.layerKeyForPoly(o); return type;
     },
     customOf(o) { if (!o || !o.layer) return null; const s = this.layerState(); return s.customLayers.find((c) => c.id === o.layer) || null; },
@@ -31,7 +41,7 @@
     // labels and districts that were just added or pasted can be put in place before their lock takes hold
     markFresh(ids) { this._fresh = new Set(ids); },
     isFresh(o) { return !!this._fresh && this._fresh.has(o.id) && ((!!this.sel && this.sel.id === o.id) || (this.multi || []).some((m) => m.id === o.id)); },
-    layerShown(type, o) { const c = this.customOf(o); return !c || c.visible !== false; },
+    layerShown(type, o) { if (type === 'label' && this.kind === 'world' && this.layers[NL.of(o)] === false) return false; const c = this.customOf(o); return !c || c.visible !== false; },
     layerAlpha(type, o) { const s = this.layerState(); let a = s.layerAlpha[this.groupKey(type, o)]; a = a == null ? 1 : +a; const c = this.customOf(o); if (c && c.alpha != null) a *= +c.alpha; return a; },
     // used by hit tests: mode 'locked' finds only selection-locked objects
     hitOk(type, o, mode) { if (!this.layerShown(type, o)) return false; const sl = this.lockOf(type, o) === 'sel'; return mode === 'locked' ? sl : !sl; },

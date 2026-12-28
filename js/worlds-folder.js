@@ -4,11 +4,13 @@
    A web page can't create or open a folder by itself: the person picks it once (Chrome and Edge). Chrome never lets a page
    have the whole Documents folder, so the person picks Documents\My Games (or any folder) and the app makes
    "D&D Map Builder" inside it. Chrome 122+ offers "Allow on every visit", so it is usually a one-time step.
+   People who are between two maps (js/travel.js) are in none of those files, so they have one of their own, "People on journeys.json",
+   written after every world. It is read first and added to, never just replaced: another computer may have written it.
    Loads after recovery.js and before app.js. */
 'use strict';
 (function (MA) {
   const U = MA.util, { h, $ } = MA.dom; const S = MA.storage;
-  const NAME = 'D&D Map Builder', PARENT = 'My Games', RECOVERY = 'Recovery';
+  const NAME = 'D&D Map Builder', PARENT = 'My Games', RECOVERY = 'Recovery', PEOPLE = 'People on journeys.json';
   const can = () => typeof window.showDirectoryPicker === 'function';
   const pick0 = { save: window.showSaveFilePicker, open: window.showOpenFilePicker };
 
@@ -51,18 +53,28 @@
     // ---------------------------------------------------------------- writing worlds into it
     fileFor(w) {
       if (this.files[w.id]) return this.files[w.id];
-      const base = S.safeName(w.name) || 'World'; const taken = new Set(Object.values(this.files)); let n = base + S.EXT, k = 2; while (taken.has(n)) n = base + ' (' + k++ + ')' + S.EXT;
+      const base = S.safeName(w.name) || 'World'; const taken = new Set(Object.values(this.files).concat(this.names || [])); let n = base + S.EXT, k = 2; while (taken.has(n)) n = base + ' (' + k++ + ')' + S.EXT;
       this.files[w.id] = n; this.store(); return n;
     },
+    // before a world gets its first file: is it there already, and which names are taken by worlds this browser doesn't know?
+    async look() { const names = []; try { for await (const [name] of this.dir.entries()) names.push(name); await this.scan(); } catch (e) { console.warn(e); } this.names = names; },
     async write(w, data) {
-      if (!(await this.ready())) return false; if (this.busy[w.id]) { this.pending[w.id] = w; return true; }
-      this.busy[w.id] = true; try { const fh = await this.dir.getFileHandle(this.fileFor(w), { create: true }); const ws = await fh.createWritable(); await ws.write(data || S.serialize(w)); await ws.close(); this.lastWrite = Date.now(); this.err = null; this.removeRecovery(w); }
+      if (!(await this.ready())) return false; if (!this.files[w.id]) await this.look(); if (this.busy[w.id]) { this.pending[w.id] = w; return true; }
+      this.busy[w.id] = true; try { const fh = await this.dir.getFileHandle(this.fileFor(w), { create: true }); const ws = await fh.createWritable(); await ws.write(data || S.serialize(w)); await ws.close(); this.lastWrite = Date.now(); this.err = null; this.removeRecovery(w); await this.writeTravellers(w.id); }
       catch (e) { console.warn('worlds folder write failed', e); this.err = e; if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) { this.ok = false; this.show(); } return false; }
       finally { this.busy[w.id] = false; const p = this.pending[w.id]; if (p) { delete this.pending[w.id]; this.write(p); } }
       return true;
     },
-    async copyAll() { let n = 0; for (const m of await S.list()) { try { const w = MA.app.world && MA.app.world.id === m.id ? MA.app.world : await S.load(m.id); if (await this.write(w)) n++; } catch (e) { console.warn(e); } } return n; },
-    async writeRecovery(w, why) { if (!(await this.ready())) return; try { const d = await this.dir.getDirectoryHandle(RECOVERY, { create: true }); const fh = await d.getFileHandle(this.fileFor(w).replace(/\.dndmap$/, '') + ' - unsaved changes' + S.EXT, { create: true }); const ws = await fh.createWritable(); await ws.write(S.serialize(w)); await ws.close(); } catch (e) { console.warn(e); } },
+    async copyAll() { let n = 0; const newer = new Set((await this.scan()).filter((f) => f.state === 'newer').map((f) => f.id)); for (const m of await S.list()) { if (newer.has(m.id)) continue; try { const w = MA.app.world && MA.app.world.id === m.id ? MA.app.world : await S.load(m.id); if (await this.write(w)) n++; } catch (e) { console.warn(e); } } return n; },
+    // people between maps: one after the other, so two saves never mix
+    async travellers() { let fh; try { fh = await this.dir.getFileHandle(PEOPLE); } catch (e) { if (e && e.name === 'NotFoundError') return null; throw e; } return (await fh.getFile()).text(); },
+    writeTravellers(id) { this.busy[PEOPLE] = true; const job = this.line = (this.line || Promise.resolve()).then(() => this.putTravellers(id)).catch((e) => console.warn('travellers not written to the worlds folder', e)); return job.then(() => { if (this.line === job) this.busy[PEOPLE] = false; }); },
+    async putTravellers(id) {
+      const T = MA.Travel; if (!T || !T.folderMerge || !(await this.ready())) return; const put = async (name, text) => { const fh = await this.dir.getFileHandle(name, { create: true }), ws = await fh.createWritable(); await ws.write(text); await ws.close(); };
+      const txt = await this.travellers(); let old = null; if (txt) try { old = JSON.parse(txt); } catch (e) { console.warn(e); await put(PEOPLE.replace('.json', ' - damaged.json'), txt); }
+      const o = T.folderMerge(old, id); if (o) { await put(PEOPLE, o.text); T.folderSeen(o.savedAt); }
+    },
+    async writeRecovery(w, why) { if (!(await this.ready())) return; if (!this.files[w.id]) await this.look(); try { const d = await this.dir.getDirectoryHandle(RECOVERY, { create: true }); const fh = await d.getFileHandle(this.fileFor(w).replace(/\.dndmap$/, '') + ' - unsaved changes' + S.EXT, { create: true }); const ws = await fh.createWritable(); await ws.write(S.serialize(w)); await ws.close(); } catch (e) { console.warn(e); } },
     async removeRecovery(w) { try { if (!this.files[w.id]) return; const d = await this.dir.getDirectoryHandle(RECOVERY); await d.removeEntry(this.files[w.id].replace(/\.dndmap$/, '') + ' - unsaved changes' + S.EXT); } catch (e) { /* none there */ } },
 
     // ---------------------------------------------------------------- finding worlds in it
@@ -90,8 +102,16 @@
     async openFile(f) {
       try { const w = S.deserialize(await f.file.text()); const app = MA.app; const exists = (await S.list()).some((m) => m.id === w.id);
         if (exists) { try { await S.snapshot(await S.load(w.id), 'Before loading the newer copy from the worlds folder', true); } catch (e) { /* keep going */ } }
-        if (app.dirty) await app.saveNow(); app.setWorld(w); await app.saveNow(); MA.dom.toast('Loaded "' + w.name + '" from your worlds folder.' + (exists ? ' The copy that was in this browser is kept as a snapshot.' : ''));
+        if (app.dirty) await app.saveNow(); const more = await this.takeTravellers(w); app.setWorld(w); await app.saveNow(); MA.dom.toast('Loaded "' + w.name + '" from your worlds folder.' + (exists ? ' The copy that was in this browser is kept as a snapshot.' : '') + (more.length ? ' ' + more.join(', ') + ' came too, because people are travelling between ' + (more.length > 1 ? 'these maps.' : 'the two.') : ''), '', more.length ? 7000 : undefined);
       } catch (e) { MA.dom.modal({ title: 'Could not load it', body: `<p>${U.esc(e.message)}</p>` }); }
+    },
+
+    // the people between maps, and the newer copies of the maps they are travelling between. Gives the names of those maps
+    async takeTravellers(w) {
+      const T = MA.Travel, names = []; if (!T || !T.folderTake) return names; let f = null; try { f = JSON.parse(await this.travellers()); } catch (e) { console.warn(e); } if (!f) return names;
+      const links = new Set(T.folderLinks(f, w.id)), idx = new Map((await S.list()).map((m) => [m.id, m])), fresh = [w.id]; await S.save(w, (idx.get(w.id) || {}).thumb);
+      if (links.size) for (const q of await this.scan()) if (links.has(q.id) && q.state !== 'same' && !fresh.includes(q.id)) try { const x = S.deserialize(await q.file.text()), m = idx.get(x.id); if (m) await S.snapshot(await S.load(x.id), 'Before loading the newer copy from the worlds folder', true).catch(() => {}); await S.save(x, m && m.thumb); fresh.push(x.id); names.push(x.name); } catch (e) { console.warn(e); }
+      await T.folderTake(f, fresh); return names;
     },
 
     // ---------------------------------------------------------------- status bar and preferences

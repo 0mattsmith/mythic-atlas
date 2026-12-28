@@ -42,14 +42,15 @@
   const turnOf = (s) => (((s.vista ? s.turn : s.postcard && s.postcard.turn) || 0) % VIEWS + VIEWS) % VIEWS;
   const hash = () => { let a = 0x811c9dc5, b = 0x1b873593; const add = (v) => { v |= 0; a = Math.imul(a ^ v, 0x01000193); b = Math.imul(b ^ (v + (a >>> 13)), 0x5bd1e995); b ^= b >>> 15; }; return { num: (v) => add(Math.round((+v || 0) * 100)), text: (t) => { t = String(t == null ? '' : t); add(t.length + 977); for (let i = 0; i < t.length; i++) add(t.charCodeAt(i)); }, end: () => (a >>> 0).toString(36) + (b >>> 0).toString(36) }; };
   P.hash = hash;
-  const ground = (w, s, o, full) => (o.type === 'farm' && s.type !== 'vista' && MA.Farms ? MA.Farms.ground(w, s, o, full) : null); // what a farm looks like, null for crops
+  const ground = (w, s, o, full) => (o.type === 'farm' && s.type !== 'vista' && MA.Farms ? MA.Farms.ground(w, s, o, full) : o.type === 'crops' && MA.Farms ? { kind: 'patch', look: 'patch', grow: [MA.Farms.growth(w)[MA.util.hashStr(o.id) % 3]] } : null); // what a farm or a patch of crops looks like
+  P.farmText = (w, s, o) => { const g = ground(w, s, o); return g ? g.kind + 3 + (g.kept ? 'k' : '') + (g.grow || []).join('') : ''; }; // for the keys
   P.key = (w, s, look) => { // look: the number of an older painter
     if (s.vista) return V().key(w, s, look);
     const H = hash(), t = s.townId && w.towns[s.townId]; for (const v of [look || VERSION, s.id, s.type, s.owner, s.wreck ? 1 : 0, turnOf(s), ...(MA.Decay && MA.Decay.sig(s) ? [MA.Decay.sig(s)] : []), ...(MA.Water.boggy && MA.Water.boggy(w, s) ? ['boggy'] : []), MA.Seasons ? MA.Seasons.sig(w) : '', w.W, w.H, w.seed]) H.text(v); H.num(s.x); H.num(s.y); { const q = P.shot(w, s); if (q.high) { H.text('day'); H.num(q.open); } } H.num(MA.ThroughRoads.frame(w, s, s.townId && w.towns[s.townId]).k);
     const points = (l) => { for (const p of l) { H.num(p[0]); H.num(p[1]); } };
     if (t) {
       H.text(t.terrain); H.num(t.W); H.num(t.H);
-      for (const o of t.objects) { if (o.hidden || o.kind === 'npc' || o.kind === 'label') continue; H.text(o.type); if (o.type === 'bridge' && o.w > o.h) H.text('lying'); H.text(o.style); if (o.type === 'bridge' && o.style === 'rope') H.text('hung'); H.text(o.color); H.text(o.wallColor); for (const v of [o.x, o.y, o.w, o.h, o.rot, o.r, o.burnt ? 1 : 0, o.vacant ? 1 : 0]) H.num(v); const br = P.whole(w, s, t, o); if (br) { H.text('along'); for (const v of [br.x, br.y, br.h, br.rot]) H.num(v); } const hi = P.tall(w, s, t, o); if (hi) H.text(JSON.stringify(hi.high)); const g = ground(w, s, o); if (g) H.text(g.kind + 2); }
+      for (const o of t.objects) { if (o.hidden || o.kind === 'npc' || o.kind === 'label') continue; H.text(o.type); if (o.type === 'bridge' && o.w > o.h) H.text('lying'); H.text(o.style); if (o.type === 'bridge' && o.style === 'rope') H.text('hung'); H.text(o.color); H.text(o.wallColor); for (const v of [o.x, o.y, o.w, o.h, o.rot, o.r, o.burnt ? 1 : 0, o.vacant ? 1 : 0]) H.num(v); const br = P.whole(w, s, t, o); if (br) { H.text('along'); for (const v of [br.x, br.y, br.h, br.rot]) H.num(v); } const hi = P.tall(w, s, t, o); if (hi) H.text(JSON.stringify(hi.high)); const g = P.farmText(w, s, o); if (g) H.text(g); }
       for (const l of t.lines || []) { if (l.hidden) continue; H.text(l.kind); H.text(l.color); H.num(l.width); H.num(l.closed ? 1 : 0); points(l.points); }
       for (const p of t.polys || []) { if (p.hidden) continue; H.text(p.kind); H.text(p.color); points(p.points); for (const q of p.holes || []) points(q); }
     }

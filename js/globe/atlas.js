@@ -99,7 +99,7 @@
 
     // ---------- the whole atlas in one .dndmap file: every planet with every map ----------
     async exportFile() {
-      const S = MA.storage, app = MA.app; if (app.dirty) await app.saveNow(); const list = await S.list(); const parts = [`{"format":"${S.FORMAT}","kind":"atlas","app":"D&D Map Builder","appVersion":${JSON.stringify(window.MA_VERSION || 'dev')},"version":1,"savedAt":${JSON.stringify(new Date().toISOString())},"atlas":${JSON.stringify(this.load())},"worlds":[`]; let n = 0;
+      const S = MA.storage, app = MA.app; if (app.dirty) await app.saveNow(); const list = await S.list(); const parts = [`{"format":"${S.FORMAT}","kind":"atlas","app":"D&D Map Builder","appVersion":${JSON.stringify(window.MA_VERSION || 'dev')},"version":1,"savedAt":${JSON.stringify(new Date().toISOString())},"atlas":${JSON.stringify(this.load())},${MA.Travel && MA.Travel.forFile() ? `"travel":${JSON.stringify(MA.Travel.forFile())},` : ''}"worlds":[`]; let n = 0;
       for (const m of list) { parts.push((n++ ? ',\n' : '\n') + S.serialize(await S.load(m.id))); } parts.push('\n]}');
       S.download(new Blob(parts, { type: 'application/octet-stream' }), 'All_planets_and_maps' + S.EXT); for (const m of list) S.markBackup(m.id); return n;
     },
@@ -116,7 +116,7 @@
         if (!tgt || (plain(tgt) !== plain(p) && tgt.pins.length)) { const copy = !!tgt; tgt = Object.assign({}, p, { pins: [] }); if (copy) { tgt.id = U.uid('planet'); tgt.name += ' (imported)'; } a.planets.push(tgt); } else if (!tgt.pins.length) Object.assign(tgt, p, { pins: [] });
         for (const q of pins) if (!this.find(q.map)) tgt.pins.push(q); }
       for (const x of src.off) if (ids[x] && !this.find(ids[x]) && !a.off.includes(ids[x])) a.off.push(ids[x]);
-      this.save(); return { added, same, planets: src.planets.length, first: worlds[0] && worlds[0].id };
+      this.save(); if (MA.Travel) MA.Travel.fromFile(o.travel, ids); return { added, same, planets: src.planets.length, first: worlds[0] && worlds[0].id };
     },
   };
 

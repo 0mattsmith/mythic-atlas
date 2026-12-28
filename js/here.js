@@ -25,6 +25,7 @@
     group('people', 'Residents'); group('visitors', 'Visitors and travellers'); group('spawned', 'Placed here'); group('creatures', 'Creatures'); group('armies', 'Soldiers'); group('animals', 'Animals');
     // where the user has put somebody by hand. That is where they are now
     const put = new Map(); for (const m of w.markers) if (m.type === 'being' && m.from) put.set(m.from, at(s, m.x, m.y)); for (const q of w.settlements) { const T = q.townId && w.towns[q.townId]; if (T) for (const o of T.objects) if (o.spawned && o.from) put.set(o.from, q === s); }
+    if (MA.Travel) for (const k of MA.Travel.awayKeys(w)) put.set(k, false); // on a journey to another map
     const listed = new Set();
     const person = (rows, n, o) => {
       if (listed.has(n.key)) return; listed.add(n.key); const role = n.leader ? L.role(w, n.rec) : n.rec.age === 'elder' && !n.rec.runs ? 'Retired' : n.rec.role;
