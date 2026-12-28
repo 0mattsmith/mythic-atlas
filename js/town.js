@@ -89,7 +89,7 @@
       if (night) {
         ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = '#334070'; ctx.fillRect(0, 0, s.W, s.H); ctx.restore(); ctx.save(); ctx.globalCompositeOperation = 'lighter';
         const glow = (x, y, r, a) => { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(255,190,90,${a})`); g.addColorStop(1, 'rgba(255,140,40,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
-        for (const o of s.objects) { if (o.hidden && !this.app.dmMode) continue; if (o.kind === 'building' && !['farm', 'bridge', 'dock', 'well', 'wall_section', 'ancient_ruins', 'training_ground'].includes(o.type) && o.style !== 'ruined') glow(o.x, o.y, Math.max(o.w, o.h) * 0.7, 0.32); else if (o.kind === 'decor' && (o.type === 'lamppost' || o.type === 'campfire')) glow(o.x, o.y, o.type === 'campfire' ? 26 : 18, 0.6); }
+        for (const o of s.objects) { if (o.hidden && !this.app.dmMode) continue; if (o.kind === 'building' && o.type === 'lighthouse' && o.style !== 'ruined' && MA.townDraw.beacon) { MA.townDraw.beacon(ctx, o, glow); continue; } if (o.kind === 'building' && !['farm', 'bridge', 'dock', 'well', 'wall_section', 'ancient_ruins', 'training_ground'].includes(o.type) && o.style !== 'ruined') glow(o.x, o.y, Math.max(o.w, o.h) * 0.7, 0.32); else if (o.kind === 'decor' && (o.type === 'lamppost' || o.type === 'campfire')) glow(o.x, o.y, o.type === 'campfire' ? 26 : 18, 0.6); }
         ctx.restore();
       }
     }

@@ -130,8 +130,14 @@
     dock: { name: 'Dock', cat: 'infrastructure', w: 18, h: 64, draw: 'dock', roof: '#8a6a48', style: 'wood', icon: 'wooden-pier' },
     long_pier: { name: 'Long Pier', cat: 'infrastructure', w: 24, h: 120, draw: 'dock', roof: '#8a6a48', style: 'wood', icon: 'wooden-pier' },
     harbour: { name: 'Harbour', cat: 'infrastructure', w: 110, h: 64, draw: 'harbour', roof: '#7e6448', style: 'wood', icon: 'harbor-dock' },
+    lighthouse: { name: 'Lighthouse', cat: 'infrastructure', w: 28, h: 28, draw: 'lighthouse', roof: '#b03a2e', style: 'stone', icon: 'lighthouse' },
     mine: { name: 'Mine Entrance', cat: 'infrastructure', w: 26, h: 20, draw: 'mine', roof: '#6d6256', style: 'stone', icon: 'mine-wagon' },
   };
+  // lighthouse shapes and looks: [name, tower, stripes/trim, cap]. postcard/models.js keeps its own copy (it runs in a worker)
+  MA.LIGHTHOUSE = { shapes: { round: 'Round tower', ancient: 'Ancient (stepped, open fire)', square: 'Square stone keep', wooden: 'Wooden beacon tower' }, looks: { red: ['Red and white', '#f1e9d8', '#b03a2e', '#8a2f26'], black: ['Black and white', '#f1ece2', '#26262a', '#26262a'], white: ['Whitewashed', '#f4f1ea', '#f4f1ea', '#3d4650'], sandstone: ['Sandstone', '#dcc292', '#c4a26c', '#9c7a4a'], grey: ['Grey stone', '#a19d94', '#8a867e', '#5d5a55'], timber: ['Weathered timber', '#8a6a48', '#5e4630', '#4a3a2a'] }, own: { round: 'red', ancient: 'sandstone', square: 'grey', wooden: 'timber' },
+    shape: (b) => (MA.LIGHTHOUSE.shapes[b.shape] ? b.shape : 'round'), finish: (b) => (MA.LIGHTHOUSE.looks[b.finish] ? b.finish : MA.LIGHTHOUSE.own[MA.LIGHTHOUSE.shape(b)]),
+    colours: (b) => { const L = MA.LIGHTHOUSE.looks[MA.LIGHTHOUSE.finish(b)]; return { main: b.wallColor || L[1], band: b.color || L[2], cap: b.color || L[3] }; },
+    fire: (b) => ['ancient', 'wooden'].includes(MA.LIGHTHOUSE.shape(b)) };
   MA.NO_INTERIOR = ['farm', 'bridge', 'ford', 'dock', 'jetty', 'long_pier', 'well', 'wall_section', 'town_square', 'training_ground'];
   MA.ROOF_STYLES = { thatch: 'Thatch', wood: 'Wooden shingles', slate: 'Slate', tile: 'Clay tiles', stone: 'Stone', cloth: 'Cloth awnings', sand: 'Sand', cobble: 'Cobbles', field: 'Field', ruined: 'Ruined' };
 

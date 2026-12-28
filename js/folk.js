@@ -18,7 +18,7 @@
   // who runs a place: portrait, role, and whether they live on the premises
   const shop = ['meeple', 'Shopkeeper'], guard = ['black-knight-helm', 'Captain of the Guard', true], mage = ['wizard-face', 'Wizard', true], priest = ['monk-face', 'High Priest', true];
   const KEEPER = {
-    tavern: ['meeple', 'Barkeep'], inn: ['meeple', 'Innkeeper'], blacksmith: ['dwarf-face', 'Master smith'], general_store: shop, trading_post: shop, bakery: shop, market: shop, stables: ['meeple', 'Stablemaster'], mine: ['dwarf-face', 'Mine foreman'], harbour: ['meeple', 'Harbourmaster'], farm: ['farmer', 'Farmer'],
+    tavern: ['meeple', 'Barkeep'], inn: ['meeple', 'Innkeeper'], blacksmith: ['dwarf-face', 'Master smith'], general_store: shop, trading_post: shop, bakery: shop, market: shop, stables: ['meeple', 'Stablemaster'], mine: ['dwarf-face', 'Mine foreman'], lighthouse: ['meeple', 'Lighthouse keeper', true], harbour: ['meeple', 'Harbourmaster'], farm: ['farmer', 'Farmer'],
     temple: priest, shrine: priest, wizard_tower: mage, magic_academy: mage, barracks: guard, guard_tower: guard, fortress: guard, gate: guard, mansion: ['old-king', 'Owner', true], noble_estate: ['old-king', 'Owner', true],
   };
   // who works under them: portrait, role, how many

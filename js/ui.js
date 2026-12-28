@@ -200,8 +200,11 @@
           { k: 'notes', label: 'Additional notes', type: 'textarea', rows: 3 },
           { k: 'hidden', label: 'Hidden location (visible in DM view only)', type: 'checkbox', refresh: true },
           { type: 'heading', label: 'Appearance' },
+          ...(o.type === 'lighthouse' && MA.LIGHTHOUSE ? [{ k: 'shape', label: 'Shape', type: 'select', opts: Object.entries(MA.LIGHTHOUSE.shapes), get: (x) => MA.LIGHTHOUSE.shape(x), refresh: true },
+            { k: 'finish', label: 'Look', type: 'select', opts: Object.entries(MA.LIGHTHOUSE.looks).map(([k, v]) => [k, v[0]]), get: (x) => MA.LIGHTHOUSE.finish(x), refresh: true, set: (x, v) => { x.finish = v; x.color = ''; x.wallColor = ''; } },
+            { k: 'color', label: 'Own stripe / trim colour', type: 'color', def: MA.LIGHTHOUSE.colours(Object.assign({}, o, { color: '' })).band }, { k: 'wallColor', label: 'Own tower colour', type: 'color', def: MA.LIGHTHOUSE.colours(Object.assign({}, o, { wallColor: '' })).main }] : [
           { k: 'color', label: 'Roof colour', type: 'color', def: def.roof },
-          { k: 'wallColor', label: 'Stone / wall colour', type: 'color', def: '#a39d90' },
+          { k: 'wallColor', label: 'Stone / wall colour', type: 'color', def: '#a39d90' }]),
           o.type === 'bridge' && MA.Suspension ? { k: 'style', label: 'Style', type: 'select', opts: MA.Suspension.options(0), get: (x) => (['stone', 'rope'].includes(x.style) || MA.Suspension.is(x.style) ? x.style : 'wood') } : { k: 'style', label: 'Style', type: 'select', opts: Object.entries(MA.ROOF_STYLES).map(([k, v]) => [k, v]) },
           { k: 'w', label: 'Width (ft)', type: 'number', min: 2, max: 600 }, { k: 'h', label: 'Depth (ft)', type: 'number', min: 2, max: o.type === 'bridge' ? 1500 : 600 },
           { k: 'rot', label: 'Rotation', type: 'range', min: -3.1416, max: 3.1416, step: 0.0436, fmt: (v) => Math.round(v * 57.3) + '°' },
