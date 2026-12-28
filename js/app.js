@@ -164,13 +164,15 @@
       if (this.sceneDirty && dr && c.ed === ed && c.x === cam.x && c.y === cam.y && c.z === cam.z) { const z = cam.z; const X = (wx) => (wx - c.x) * z + c.cw / 2, Y = (wy) => (wy - c.y) * z + c.ch / 2; this.renderCache(c, [X(dr[0]), Y(dr[1]), X(dr[2]), Y(dr[3])]); }
       else if (this.sceneDirty) this.renderCache(c, this._pointerDown || zooming);
       else { const p = place();
-        if (!p.covered) this.renderCache(c, false);
-        else if (p.s !== 1 && !(zooming && p.s > 0.55 && p.s < 1.9)) this.renderCache(c, false);
+        // While the wheel is turning the last picture is stretched or shrunk, with the bare map round it. The real thing follows when it rests.
+        const quick = zooming && p.s !== 1 && p.s > 0.4 && p.s < 2.6;
+        if (!p.covered) { if (!(quick && ed.backdrop)) this.renderCache(c, zooming); }
+        else if (p.s !== 1 && !quick) this.renderCache(c, zooming);
         else if (c.stale && !this._pointerDown && !zooming && now - c.t > 220) this.renderCache(c, false); }
       const p = place();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       if (p.s === 1) { ctx.imageSmoothingEnabled = false; ctx.drawImage(c.cv, Math.round(p.ox * dpr), Math.round(p.oy * dpr)); }
-      else { ctx.fillStyle = '#2a1f17'; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low'; ctx.setTransform(p.s, 0, 0, p.s, p.ox * dpr, p.oy * dpr); ctx.drawImage(c.cv, 0, 0); ctx.setTransform(1, 0, 0, 1, 0, 0); }
+      else { if (p.covered || !ed.backdrop || !ed.backdrop(ctx)) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#2a1f17'; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height); } ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low'; ctx.setTransform(p.s, 0, 0, p.s, p.ox * dpr, p.oy * dpr); ctx.drawImage(c.cv, 0, 0); ctx.setTransform(1, 0, 0, 1, 0, 0); }
       ctx.imageSmoothingEnabled = true;
       const o = this.octx; o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, this.ocv.width, this.ocv.height); if (ed.renderOverlay) ed.renderOverlay(o);
     },

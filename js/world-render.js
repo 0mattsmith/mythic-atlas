@@ -113,8 +113,11 @@
       const ax = (g) => this.latAxis(g, rw, px0 - mg, W, g.gw), ay = (g) => this.latAxis(g, rh, py0 - mg, H, g.gh);
       const { I: iAx, F: fAx } = ax(nA), { I: iAy, F: fAy } = ay(nA), { I: iBx, F: fBx } = ax(nB), { I: iBy, F: fBy } = ay(nB), { I: iDx, F: fDx } = ax(nD), { I: iDy, F: fDy } = ay(nD);
       const lerp2 = (a, i, gw, fx, fy) => { const top = a[i] + (a[i + 1] - a[i]) * fx, bot = a[i + gw] + (a[i + gw + 1] - a[i + gw]) * fx; return top + (bot - top) * fy; };
+      // the fine noise of a row is worked out in one go (carto.js)
+      const FN = this.fine ? [0, 1, 2].map(() => new Float64Array(rw)) : null, CU = FN && Float64Array.from({ length: rw }, (_, i) => U.clamp((px0 - mg + i + 0.5) / S - 0.5, 0, W - 1)), F0 = FN && FN[0], F1 = FN && FN[1], F2 = FN && FN[2]; if (FN) this.smoothFresh();
       for (let j = 0; j < rh; j++) {
         const py = py0 - mg + j; const wv = (py + 0.5) / S - 0.5;
+        if (FN) { const v = U.clamp(wv, 0, H - 1); this.fineRow(F0, CU, 0, v, rw); this.fineRow(F1, CU, 31.7, v, rw); this.fineRow(F2, CU, 0, v + 17.3, rw); }
         let y0 = Math.floor(wv); let fy = wv - y0; if (y0 < 0) { y0 = 0; fy = 0; } if (y0 >= H - 1) { y0 = H - 2; fy = wv >= H - 1 ? 1 : fy; }
         for (let i = 0; i < rw; i++) {
           const px = px0 - mg + i; const u = (px + 0.5) / S - 0.5;
@@ -122,9 +125,9 @@
           const k = y0 * W + x0; const e00 = E[k], e10 = E[k + 1], e01 = E[k + W], e11 = E[k + W + 1];
           const t = e00 + (e10 - e00) * fx, b = e01 + (e11 - e01) * fx; let e = t + (b - t) * fy;
           const cu = U.clamp(u, 0, W - 1), cv = U.clamp(wv, 0, H - 1);
-          e += lerp2(aA, iAy[j] * gA + iAx[i], gA, fAx[i], fAy[j]) * 4.5; if (this.fine && e > -14 && e < 14) e += this.fineN(cu, cv);
+          e += lerp2(aA, iAy[j] * gA + iAx[i], gA, fAx[i], fAy[j]) * 4.5; if (FN && e > -14 && e < 14) e += F0[i];
           const idx = j * rw + i; V[idx] = e;
-          const kB = iBy[j] * gB + iBx[i]; let tx = cu + lerp2(aB, kB, gB, fBx[i], fBy[j]) * 0.7, ty = cv + lerp2(aC, kB, gB, fBx[i], fBy[j]) * 0.7; if (this.fine) { tx += this.fineN(cu + 31.7, cv) * 0.11; ty += this.fineN(cu, cv + 17.3) * 0.11; } tx = Math.round(tx); ty = Math.round(ty);
+          const kB = iBy[j] * gB + iBx[i]; let tx = cu + lerp2(aB, kB, gB, fBx[i], fBy[j]) * 0.7, ty = cv + lerp2(aC, kB, gB, fBx[i], fBy[j]) * 0.7; if (FN) { tx += F1[i] * 0.11; ty += F2[i] * 0.11; } tx = Math.round(tx); ty = Math.round(ty);
           tx = tx < 0 ? 0 : tx >= W ? W - 1 : tx; ty = ty < 0 ? 0 : ty >= H ? H - 1 : ty;
           const tt = T[ty * W + tx]; TT[idx] = tt; WAT[idx] = (e <= 0 || tt === LAKE) ? 1 : 0;
         }

@@ -74,7 +74,7 @@
   };
   // one at a time, the one in the middle of the screen first, and never while the map is being dragged or is flying somewhere
   const work = () => {
-    timer = 0; const a = app(), ed = a.worldEd; if (!on || a.mode !== 'world' || !want.length) return; if (a._pointerDown || a.anims.length) { timer = setTimeout(work, 120); return; }
+    timer = 0; const a = app(), ed = a.worldEd; if (!on || a.mode !== 'world' || !want.length) return; if (a._pointerDown || a.anims.length || performance.now() - (a._zoomT || 0) < 250) { timer = setTimeout(work, 120); return; }
     const j = want.pop(); if (j.w !== ed.world || !j.w.settlements.includes(j.s)) return;
     let q; try { q = make(j.w, j.s, j.px, j.key); } catch (e) { console.error(e); q = { empty: true, key: j.key, px: j.px, top: 0 }; }
     const had = pics.get(j.s.id); if (q.t && MA.Berths) MA.Berths.learn(j.w, j.s, q.t); /* boats go to the docks as they are in the picture */ pics.delete(j.s.id); pics.set(j.s.id, q); while (pics.size > KEEP) pics.delete(pics.keys().next().value);

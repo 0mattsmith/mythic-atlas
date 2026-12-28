@@ -49,14 +49,14 @@
     const points = (l) => { for (const p of l) { H.num(p[0]); H.num(p[1]); } };
     if (t) {
       H.text(t.terrain); H.num(t.W); H.num(t.H);
-      for (const o of t.objects) { if (o.hidden || o.kind === 'npc' || o.kind === 'label') continue; H.text(o.type); if (o.type === 'bridge' && o.w > o.h) H.text('lying'); H.text(o.style); H.text(o.color); H.text(o.wallColor); for (const v of [o.x, o.y, o.w, o.h, o.rot, o.r, o.burnt ? 1 : 0, o.vacant ? 1 : 0]) H.num(v); const br = P.whole(w, s, t, o); if (br) { H.text('along'); for (const v of [br.x, br.y, br.h, br.rot]) H.num(v); } const hi = P.tall(w, s, t, o); if (hi) H.text(JSON.stringify(hi.high)); const g = ground(w, s, o); if (g) H.text(g.kind + 2); }
+      for (const o of t.objects) { if (o.hidden || o.kind === 'npc' || o.kind === 'label') continue; H.text(o.type); if (o.type === 'bridge' && o.w > o.h) H.text('lying'); H.text(o.style); if (o.type === 'bridge' && o.style === 'rope') H.text('hung'); H.text(o.color); H.text(o.wallColor); for (const v of [o.x, o.y, o.w, o.h, o.rot, o.r, o.burnt ? 1 : 0, o.vacant ? 1 : 0]) H.num(v); const br = P.whole(w, s, t, o); if (br) { H.text('along'); for (const v of [br.x, br.y, br.h, br.rot]) H.num(v); } const hi = P.tall(w, s, t, o); if (hi) H.text(JSON.stringify(hi.high)); const g = ground(w, s, o); if (g) H.text(g.kind + 2); }
       for (const l of t.lines || []) { if (l.hidden) continue; H.text(l.kind); H.text(l.color); H.num(l.width); H.num(l.closed ? 1 : 0); points(l.points); }
       for (const p of t.polys || []) { if (p.hidden) continue; H.text(p.kind); H.text(p.color); points(p.points); for (const q of p.holes || []) points(q); }
     }
     // the land and the roads around it, as far as they matter in the picture
     const x0 = Math.max(0, Math.floor(s.x - NEAR)), x1 = Math.min(w.W - 1, Math.ceil(s.x + NEAR)), y0 = Math.max(0, Math.floor(s.y - NEAR)), y1 = Math.min(w.H - 1, Math.ceil(s.y + NEAR));
     for (let y = y0; y <= y1; y++) for (let x = x0, c = y * w.W + x0; x <= x1; x++, c++) H.num(w.terrain[c] * 7 + w.elev[c]);
-    for (const l of w.lines) { if (l.hidden || !/road|path|trail|river|stream/.test(l.kind)) continue; if (l.points.some((p) => Math.abs(p[0] - s.x) < 8 && Math.abs(p[1] - s.y) < 8)) { H.text(l.kind); H.num(l.width); for (const p of l.points) if (Math.abs(p[0] - s.x) < 12 && Math.abs(p[1] - s.y) < 12) { H.num(p[0]); H.num(p[1]); } } }
+    for (const l of w.lines) { if (l.hidden || !/road|path|trail|river|stream/.test(l.kind)) continue; if (l.points.some((p) => Math.abs(p[0] - s.x) < 8 && Math.abs(p[1] - s.y) < 8)) { H.text(l.kind); if (l.kind === 'river' && MA.Water.hillsOf && MA.Water.hillsOf(l)) H.text(MA.Water.hillsOf(l)); H.num(l.width); for (const p of l.points) if (Math.abs(p[0] - s.x) < 12 && Math.abs(p[1] - s.y) < 12) { H.num(p[0]); H.num(p[1]); } } }
     return H.end();
   };
 
@@ -97,7 +97,7 @@
   };
   // a bridge on a plan that was made higher: its ramps and the line it follows, in feet of the plan. null for all others
   P.tall = (w, s, t, o) => {
-    const B = MA.BridgeHeight; if (o.type !== 'bridge' || !B || (o.tall == null && !o.fromCross)) return null; const r = B.plan(w, t, o), high = B.vista(r, 1, 1, true); if (!high) return null; const l = r.line, n = l.length - 1, out = high.ends.map((e, i) => (e.kind === 'long' ? r.ends[i].line : [])), far = (a, b) => { const d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; return [a[0] + (a[0] - b[0]) / d * 60, a[1] + (a[1] - b[1]) / d * 60]; };
+    const B = MA.BridgeHeight; if (o.type !== 'bridge' || !B || (o.tall == null && !o.fromCross)) return null; const r = B.plan(w, t, o), high = B.vista(r, 1, 1, true); if (!high) return null; const l = r.line, n = l.length - 1, out = high.ends.map((e, i) => (r.ends[i].up ? r.ends[i].all : e.kind ? r.ends[i].line : [])), far = (a, b) => { const d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; return [a[0] + (a[0] - b[0]) / d * 60, a[1] + (a[1] - b[1]) / d * 60]; };
     const pts = (out[0].length ? out[0].slice(1).reverse() : [far(l[0], l[1])]).concat(l, out[1].length ? out[1].slice(1) : [far(l[n], l[n - 1])]), run = (q) => q.reduce((v, p, i) => (i ? v + Math.hypot(p[0] - q[i - 1][0], p[1] - q[i - 1][1]) : 0), 0), len = run(l);
     return { high, along: { pts, s: run(pts.slice(0, pts.indexOf(l[0]) + 1)) + len / 2, len } };
   };
@@ -108,7 +108,7 @@
       data: { T: MA.T, TERRAIN: Object.fromEntries(Object.entries(MA.TERRAIN).map(([k, v]) => [k, { key: v.key }])), BUILDINGS: Object.fromEntries(Object.entries(MA.BUILDINGS).map(([k, v]) => [k, flat(v)])) },
       k: F.k, stl: flat(s, { boggy: MA.Water.boggy && MA.Water.boggy(w, s) ? 1 : 0, wreck: s.wreck ? 1 : 0, empty: MA.Decay && MA.Decay.empty(s) ? 1 : 0 }), seasons: { now, town: S && S.townCover ? S.townCover(w, s, t) : 0, grid, iced },
       town: flat(t, { objects: t.objects.filter((o) => seen(o) && o.kind !== 'npc' && o.kind !== 'label').map((o) => flat(o, Object.assign({ ground: ground(w, s, o, true) }, P.whole(w, s, t, o), P.tall(w, s, t, o), MA.Decay && MA.Decay.look(s, o)))), lines: (t.lines || []).filter(seen).map((l) => flat(l, { points: l.points })), polys: (t.polys || []).filter(seen).map((p) => flat(p, { points: p.points, holes: p.kind === 'water' && W.holesOf ? W.holesOf(p) : p.holes || [] })) }),
-      world: { W: w.W, H: w.H, terrain: w.terrain, elev: w.elev, settings: { season: now }, lines: w.lines.filter((l) => l.kind === 'river' && seen(l) && l.points && l.points.length > 1).map((l) => ({ id: l.id, kind: 'river', points: l.points, wide: W.riverWidth(l) })) },
+      world: { W: w.W, H: w.H, terrain: w.terrain, elev: w.elev, settings: { season: now }, lines: w.lines.filter((l) => l.kind === 'river' && seen(l) && l.points && l.points.length > 1).map((l) => ({ id: l.id, kind: 'river', points: l.points, wide: W.riverWidth(l), hills: W.hillsOf ? W.hillsOf(l) : '' })) },
     };
   };
   // The painter has a thread of its own. Where a browser does not allow that for a page opened from a folder, it works here, in small steps.

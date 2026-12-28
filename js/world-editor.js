@@ -230,6 +230,11 @@
     // ---------- rendering ----------
     labelFont(l, size) { return l.style === 'region' ? `700 ${size}px "Cinzel", serif` : l.style === 'water' ? `italic ${size}px "IM Fell English", serif` : `${size}px "MedievalSharp", serif`; }
     labelBox(l) { return MA.LabelTurn.box(l.text, { size: l.size, font: l.style === 'region' ? 'Cinzel' : l.style === 'water' ? 'IM Fell English' : 'MedievalSharp', weight: l.style === 'region' ? 700 : '', italic: l.style === 'water', spacing: l.style === 'region' ? 0.25 : 0.05, stack: l.stack, curve: l.curve }); }
+    // the bare map without names, roads or icons: shown for a moment round the edges while zooming out (app.js paint)
+    backdrop(ctx) {
+      const w = this.world, v = this.view, R = this.renderer, L = this.layers; if (!L.terrain || !L.symbols || !R.sheet) return false;
+      v.screen(ctx); ctx.fillStyle = '#2a1f17'; ctx.fillRect(0, 0, v.vw, v.vh); v.apply(ctx); D.sheetShadow(ctx, w.W, w.H, v.cam.z); const pick = R.sheetFor(v.cam.z * (v.dpr || 1) / R.S); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low'; ctx.drawImage(pick.img, 0, 0, w.W, w.H); return true;
+    }
     render(ctx, opts = {}) {
       const w = this.world, v = this.view, z = v.cam.z, th = this.renderer.theme, L = this.layers; const exporting = !!opts.export; const dm = this.app.dmMode && !exporting;
       if (!exporting) { this.renderer.flush(); v.screen(ctx); ctx.fillStyle = '#2a1f17'; ctx.fillRect(0, 0, v.vw, v.vh); }

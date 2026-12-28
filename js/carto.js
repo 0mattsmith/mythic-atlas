@@ -48,14 +48,23 @@
     const s = 9137; const a = U.hash2(x0, y0, s), b = U.hash2(x0 + 1, y0, s), c = U.hash2(x0, y0 + 1, s), d = U.hash2(x0 + 1, y0 + 1, s);
     const t = a + (b - a) * fx, bo = c + (d - c) * fx; return (t + (bo - t) * fy - 0.5) * 3.2;
   };
+  // a whole row of fineN at once: out[i] = fineN(U0[i] + du, v), with the four corners looked up only when a pixel enters a new square
+  R0.fineRow = function (out, U0, du, v, n) {
+    const f = 5, s = 9137, y = v * f, y0 = Math.floor(y); let fy = y - y0; fy = fy * fy * (3 - 2 * fy); let at = NaN, a = 0, b = 0, c = 0, d = 0;
+    for (let i = 0; i < n; i++) { const x = (U0[i] + du) * f, x0 = Math.floor(x); if (x0 !== at) { if (x0 === at + 1) { a = b; c = d; } else { a = U.hash2(x0, y0, s); c = U.hash2(x0, y0 + 1, s); } b = U.hash2(x0 + 1, y0, s); d = U.hash2(x0 + 1, y0 + 1, s); at = x0; }
+      let fx = x - x0; fx = fx * fx * (3 - 2 * fx); const t = a + (b - a) * fx, bo = c + (d - c) * fx; out[i] = (t + (bo - t) * fy - 0.5) * 3.2; }
+  };
   // hillshade gradient that is smooth across cell edges (central differences, bilinear): no banding when zoomed in
-  const GB = [0, 0];
+  const GB = [0, 0], GC = { E: null, x: -1, y: -1, v: new Float64Array(8) }; // GC: the corners of the last cell, the same for all its pixels. renderBase empties it
+  R0.smoothFresh = () => { GC.E = null; };
   R0.smoothGrad = function (x0, y0, fx, fy) {
-    const W = this.W, H = this.H, E = this._sE || this.world.elev;
+    const W = this.W, H = this.H, E = this._sE || this.world.elev, G = GC.v;
+    if (GC.E !== E || GC.x !== x0 || GC.y !== y0) { GC.E = E; GC.x = x0; GC.y = y0;
     const gxAt = (x, y) => E[y * W + Math.min(W - 1, x + 1)] - E[y * W + Math.max(0, x - 1)], gyAt = (x, y) => E[Math.min(H - 1, y + 1) * W + x] - E[Math.max(0, y - 1) * W + x];
     const x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
-    const a = gxAt(x0, y0), b = gxAt(x1, y0), c = gxAt(x0, y1), d = gxAt(x1, y1); const t = a + (b - a) * fx, u = c + (d - c) * fx; GB[0] = (t + (u - t) * fy) * 0.5;
-    const e = gyAt(x0, y0), f = gyAt(x1, y0), g = gyAt(x0, y1), h = gyAt(x1, y1); const t2 = e + (f - e) * fx, u2 = g + (h - g) * fx; GB[1] = (t2 + (u2 - t2) * fy) * 0.5; return GB;
+    G[0] = gxAt(x0, y0); G[1] = gxAt(x1, y0); G[2] = gxAt(x0, y1); G[3] = gxAt(x1, y1); G[4] = gyAt(x0, y0); G[5] = gyAt(x1, y0); G[6] = gyAt(x0, y1); G[7] = gyAt(x1, y1); }
+    const a = G[0], b = G[1], c = G[2], d = G[3]; const t = a + (b - a) * fx, u = c + (d - c) * fx; GB[0] = (t + (u - t) * fy) * 0.5;
+    const e = G[4], f = G[5], g = G[6], h = G[7]; const t2 = e + (f - e) * fx, u2 = g + (h - g) * fx; GB[1] = (t2 + (u2 - t2) * fy) * 0.5; return GB;
   };
   // stale tiles in a region the renderer re-drew (painting), all tiles when everything is re-drawn (style change)
   const origRegion = R0.renderRegion, origAll = R0.renderAll;
@@ -76,14 +85,14 @@
   const LEVELS = [16, 24, 32, 48, 64, 96, 128, 160];
   const MAX_TILES = 72;
   class Detail {
-    constructor(R) { this.R = R; this.tiles = new Map(); this.want = []; this.timer = 0; this.tick = 0; this.onReady = null; }
-    clear() { this.tiles.clear(); this.want = []; }
-    stale(cx0, cy0, cx1, cy1) { for (const t of this.tiles.values()) if (t.cx1 > cx0 && t.cx0 < cx1 && t.cy1 > cy0 && t.cy0 < cy1) t.stale = true; }
+    constructor(R) { this.R = R; this.tiles = new Map(); this.want = []; this.timer = 0; this.tick = 0; this.onReady = null; this.job = null; this.fresh = null; this.shown = 0; }
+    clear() { this.tiles.clear(); this.want = []; this.job = null; }
+    stale(cx0, cy0, cx1, cy1) { const q = this.job; if (q && q.ax1 > cx0 && q.ax0 < cx1 && q.ay1 > cy0 && q.ay0 < cy1) this.job = null; for (const t of this.tiles.values()) if (t.cx1 > cx0 && t.cx0 < cx1 && t.cy1 > cy0 && t.cy0 < cy1) t.stale = true; }
     level(ppc) { if (ppc < this.R.S * 1.3) return 0; let S2 = LEVELS[LEVELS.length - 1]; for (const l of LEVELS) if (l >= ppc * 0.85) { S2 = l; break; } return S2 > this.R.S * 1.2 ? S2 : 0; }
     // draw the tiles that are ready over the baked sheet; queue the rest
     draw(ctx, view, busy) {
       const R = this.R, W = R.W, H = R.H; const ppc = view.cam.z * (view.dpr || 1); const S2 = this.level(ppc); this.tick++;
-      if (!S2) { this.want = []; return; }
+      if (!S2) { this.want = []; this.job = null; return; }
       const tc = Math.max(2, Math.round(640 / S2)); const b = view.cullBox(0);
       const tx0 = Math.max(0, Math.floor(b.x0 / tc)), ty0 = Math.max(0, Math.floor(b.y0 / tc)), tx1 = Math.min(Math.ceil(W / tc) - 1, Math.floor(b.x1 / tc)), ty1 = Math.min(Math.ceil(H / tc) - 1, Math.floor(b.y1 / tc));
       if (tx1 < tx0 || ty1 < ty0) return;
@@ -96,16 +105,25 @@
       ctx.restore(); want.sort((a, b) => a.d - b.d); this.want = want.slice(0, MAX_TILES - 12);
       if (want.length && !busy) this.schedule();
     }
-    schedule() { if (this.timer) return; this.timer = setTimeout(() => this.work(), 16); }
+    schedule(ms = 16) { if (this.timer) return; this.timer = setTimeout(() => this.work(), ms); }
+    // Tiles are painted a few milliseconds at a time, and not at all while the map is being zoomed or dragged, so the app never
+    // waits for them. What is ready is shown a few times a second, by drawing only that part of the map again.
     work() {
-      this.timer = 0; const t0 = performance.now(); let did = 0;
-      if (MA.app && MA.app._pointerDown) { this.schedule(); return; }
-      while (this.want.length && performance.now() - t0 < 28) { const j = this.want.shift(); this.build(j); did++; }
-      if (did) { this.evict(); if (this.onReady) this.onReady(); }
-      if (this.want.length) this.schedule();
+      this.timer = 0; const t0 = performance.now(), a = MA.app;
+      if (a && a._pointerDown) { this.schedule(); return; } if (a && t0 - (a._zoomT || 0) < 200) { this.schedule(80); return; }
+      while ((this.job || this.want.length) && performance.now() - t0 < 10) {
+        let q = this.job; if (q && !this.want.some((w) => w.key === q.key)) q = this.job = null; // no longer on screen
+        if (!q) { if (!this.want.length) break; q = this.job = this.begin(this.want[0]); }
+        if (!this.step(q)) continue;
+        this.job = null; this.want = this.want.filter((w) => w.key !== q.key); const f = this.fresh; this.fresh = f ? [Math.min(f[0], q.cx0), Math.min(f[1], q.cy0), Math.max(f[2], q.cx1), Math.max(f[3], q.cy1)] : [q.cx0, q.cy0, q.cx1, q.cy1];
+      }
+      const more = !!(this.job || this.want.length);
+      if (this.fresh && (!more || performance.now() - this.shown > 300)) { this.evict(); const f = this.fresh; this.fresh = null; this.shown = performance.now(); if (this.onReady) this.onReady(f); }
+      if (more) this.schedule(4);
     }
     evict() { if (this.tiles.size <= MAX_TILES) return; const arr = [...this.tiles.entries()].sort((a, b) => (a[1].used || 0) - (b[1].used || 0)); for (let i = 0; i < arr.length - MAX_TILES; i++) this.tiles.delete(arr[i][0]); }
-    build(j) {
+    build(j) { const q = this.begin(j); while (!this.step(q)); }
+    begin(j) {
       const R = this.R, W = R.W, H = R.H, S2 = j.S2, m = 1;
       const cx0 = j.tx * j.tc, cy0 = j.ty * j.tc, cx1 = Math.min(W, cx0 + j.tc), cy1 = Math.min(H, cy0 + j.tc);
       const ax0 = Math.max(0, cx0 - m), ay0 = Math.max(0, cy0 - m), ax1 = Math.min(W, cx1 + m), ay1 = Math.min(H, cy1 + m);
@@ -116,11 +134,19 @@
       const P = Object.create(R); P.S = S2; P.fine = true; P.detail = null;
       P.bctx = { createImageData: (w2, h2) => x.createImageData(w2, h2), putImageData: (img, px, py) => x.putImageData(img, px - ax0 * S2, py - ay0 * S2) };
       P.sctx = sc;
-      try { P.renderBase(ax0, ay0, ax1, ay1); if (R.world.settings.layers.symbols !== false) P.renderSymbols(ax0, ay0, ax1, ay1); } catch (e) { console.error(e); return; }
+      return { key: j.key, S2, P, c, x, sc, pw, ph, cx0, cy0, cx1, cy1, ax0, ay0, ax1, ay1, y: ay0, drawn: false };
+    }
+    // one piece of a tile: a strip of ground, then the trees and hills, then all of it together. True when the tile is finished
+    step(q) {
+      const { P, x, S2, ax0, ay0, ax1, ay1, pw, ph } = q, R = this.R, W = R.W, H = R.H;
+      try {
+        if (q.y < ay1) { const y1 = Math.min(ay1, q.y + Math.max(1, Math.round(48 / S2))); P.renderBase(ax0, q.y, ax1, y1); q.y = y1; return false; }
+        if (!q.drawn) { q.drawn = true; if (R.world.settings.layers.symbols !== false) { P.renderSymbols(ax0, ay0, ax1, ay1); return false; } }
+      } catch (e) { console.error(e); return true; }
       x.drawImage(this.symC, 0, 0, pw, ph, 0, 0, pw, ph);
       const vg = vignetteOf(R.world, R.theme);
       if (vg) { x.save(); x.setTransform(S2, 0, 0, S2, -ax0 * S2, -ay0 * S2); const g = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, vg); x.fillStyle = g; x.fillRect(ax0, ay0, ax1 - ax0, ay1 - ay0); x.restore(); }
-      this.tiles.set(j.key, { c, cx0, cy0, cx1, cy1, mx: cx0 - ax0, my: cy0 - ay0, used: this.tick });
+      this.tiles.set(q.key, { c: q.c, cx0: q.cx0, cy0: q.cy0, cx1: q.cx1, cy1: q.cy1, mx: q.cx0 - ax0, my: q.cy0 - ay0, used: this.tick }); return true;
     }
   }
   MA.Detail = Detail;
@@ -304,7 +330,7 @@
   const WE = MA.WorldEditor.prototype;
   // called by WorldEditor.render after the baked sheet is drawn
   WE.drawDetail = function (ctx, exporting) {
-    if (exporting) return; const R = this.renderer; if (!R.detail) { R.detail = new Detail(R); R.detail.onReady = () => this.app.requestRender(); }
+    if (exporting) return; const R = this.renderer; if (!R.detail) { R.detail = new Detail(R); R.detail.onReady = (r) => this.app.requestRender(r); }
     R.detail.draw(ctx, this.view, !!(this.app && this.app._pointerDown && this.isBrush && this.isBrush()));
   };
   // furniture drawn on top of everything else on the sheet
