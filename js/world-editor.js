@@ -337,6 +337,7 @@
     flyTo(o, type) { this.app.animateCam(this.view, { x: o.x, y: o.y, z: Math.max(this.view.cam.z, 10) }, 650); this.select({ type, id: o.id }); }
     layerList() { return [['terrain', 'Terrain'], ['symbols', 'Mountains & forests'], ['rivers', 'Rivers'], ['roads', 'Roads & trails'], ['borders', 'Borders'], ['settlements', 'Settlements'], ['labels', 'Labels'], ['markers', 'Markers'], ['grid', 'Grid']]; }
     exportCanvas(maxSide = 4096) {
+      const live = this.renderer; if (live.opts.live && MA.Speed.light()) { this.renderer = new MA.WorldRenderer(this.world, {}); try { return this.exportCanvas(maxSide); } finally { this.renderer = live; } } // the map on screen is drawn lighter, its pictures are not
       this.renderer.flush(); this.renderer.finish();
       const w = this.world; const sc = Math.min(maxSide / Math.max(w.W, w.H), this.renderer.S * 1.25); const cw = Math.round(w.W * sc), ch = Math.round(w.H * sc);
       const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const ctx = cv.getContext('2d');

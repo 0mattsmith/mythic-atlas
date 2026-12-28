@@ -13,11 +13,13 @@
   const FROM = 0.13, FULL = 0.21; // pixels to a foot at which the buildings start to show, and are there completely
   const SIZES = [0.3, 0.6, 1.2, 2.4], KEEP = 40;
   const BY_DEFAULT = true; // for now (December 2026): set to false to have it off again until it is ticked
-  let on = BY_DEFAULT; try { const v = localStorage.getItem(KEY); if (v) on = v === '1'; } catch (e) { /* the default */ }
+  const start = () => { const free = BY_DEFAULT && !MA.Speed.light(); try { const v = localStorage.getItem(KEY); return v ? v === '1' : free; } catch (e) { return free; } }; // lighter drawing leaves it out, unless it was ticked
+  let on = start();
   const pics = new Map(); let ed2 = null, want = [], timer = 0, stamp = '', keys = new Map(), last = null;
   const app = () => MA.app;
   C.on = () => on; C.pictures = pics;
   C.set = (v) => { on = !!v; try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* for this visit only */ } const ed = app() && app().worldEd; if (!ed) return; if (!on) { pics.clear(); want = []; } limit(ed); if (ed.renderer.detail) ed.renderer.detail.clear(); app().requestRender(); };
+  C.again = () => { const v = start(); if (v === on) return; on = v; const ed = app() && app().worldEd; pics.clear(); want = []; if (ed) limit(ed); };
   const limit = (ed) => { ed.view.maxZ = on ? NEAR : FAR; if (ed.view.cam.z > ed.view.maxZ) ed.view.cam.z = ed.view.maxZ; };
 
   // ---------------------------------------------------------------- the picture of one settlement
@@ -75,6 +77,7 @@
   // one at a time, the one in the middle of the screen first, and never while the map is being dragged or is flying somewhere
   const work = () => {
     timer = 0; const a = app(), ed = a.worldEd; if (!on || a.mode !== 'world' || !want.length) return; if (a._pointerDown || a.anims.length || performance.now() - (a._zoomT || 0) < 250) { timer = setTimeout(work, 120); return; }
+    if (want.length && !pics.has(want[want.length - 1].s.id) && performance.now() - (a._zoomT || 0) < 600) { timer = setTimeout(work, 120); return; } // laying out a plan takes a moment: not until the zooming is really over
     const j = want.pop(); if (j.w !== ed.world || !j.w.settlements.includes(j.s)) return;
     let q; try { q = make(j.w, j.s, j.px, j.key); } catch (e) { console.error(e); q = { empty: true, key: j.key, px: j.px, top: 0 }; }
     const had = pics.get(j.s.id); if (q.t && MA.Berths) MA.Berths.learn(j.w, j.s, q.t); /* boats go to the docks as they are in the picture */ pics.delete(j.s.id); pics.set(j.s.id, q); while (pics.size > KEEP) pics.delete(pics.keys().next().value);

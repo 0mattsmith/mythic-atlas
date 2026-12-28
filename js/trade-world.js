@@ -12,7 +12,7 @@
   // ---------------------------------------------------------------- wars
   const WAR = { iron: 35, food: 15, horse: 25, tools: 10, herbs: 15, fine: -10 }, SIEGE = { food: 60, iron: 25, herbs: 40, fine: -30 };
   const besieged = (w, s) => !!(w.war && w.war.sieges.some((g) => g.town === s.id)), troubled = (w) => !!w.war || W.armies(w).length > 0;
-  T.foes = (w, a, b) => troubled(w) && W.relation(w, W.townSide(a), W.townSide(b)) === 'war';
+  T.foes = (w, a, b) => troubled(w) && T.ctl(w, 'foes') !== 'no' && W.relation(w, W.townSide(a), W.townSide(b)) === 'war';
   // whom a settlement is at war with: realms it has a war with, and hostile armies close by
   let seen = null;
   T.wars = (w) => {
@@ -38,8 +38,11 @@
   const pct = (v) => `${v > 0 ? '+' : '−'}${Math.abs(Math.round(v))}%`, label = (k) => (k === 'stuff' ? 'cloth and materials' : k === 'ore' ? 'metals' : k === 'fine' ? 'luxuries' : k === 'food' ? 'food' : low(CATS[k] || (G[k] || { name: k }).name)), say = (g) => { const l = Object.entries(g || {}).filter(([, v]) => v); return l.length ? l.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => `${label(k)} ${pct(v)}`).join(', ') : 'no change'; };
   const marks = (w) => (w.trade && w.trade.marks) || [], mark = (w, m) => { const o = w.trade || (w.trade = {}); (o.marks = (o.marks || []).filter((q) => q.until > hours(w) && !(q.s === m.s && (m.by ? q.by === m.by : q.short && q.short === m.short)))).push(m); T.forget(); };
   if (EV) {
-    EV.FX.trade = { name: 'Change prices', icon: 'coins', once: true, make: { goods: { food: 20 }, days: 20, when: 'start' }, say: (x) => `Prices: ${say(x.goods)}, for ${EV.count(Math.round(x.days || 1), 'day')}`, run: (w, e, s, x) => { if (T.folk(s) && Object.values(x.goods || {}).some(Boolean)) mark(w, { s: s.id, name: e.name, icon: e.icon || (EV.def(w, e.def) || {}).icon || 'coins', goods: Object.assign({}, x.goods), until: hours(w) + (x.days || 1) * 24, by: e.id || 'e' + hours(w) }); } };
-    EV.FX.purse = { name: 'Change the treasury', icon: 'open-treasure-chest', once: true, main: () => true, make: { pct: -10, when: 'start' }, say: (x) => `The treasury ${x.pct < 0 ? 'shrinks' : 'grows'} by ${Math.abs(Math.round(x.pct))}%`, run: (w, e, s, x) => { if (T.folk(s)) T.pay(w, s, Math.round(T.treasury(w, s) * x.pct / 100)); } };
+    // an event the DM started by hand always counts. The others may have to wait for the DM
+    const counts = (w, e, s, x, fx) => !T.days(w) || !!e.hand || T.may(w, 'event', () => ({ kind: 'event', s: s.id, route: fx + (e.id || ''), fx, x: JSON.parse(JSON.stringify(x)), e: { id: e.id, def: e.def, name: e.name, icon: e.icon }, text: `${e.name} in ${s.name}. ${EV.FX[fx].say(x)}. Does it count?` }));
+    T.kinds.event = (w, q, yes) => { const s = byId(w, q.s); if (yes && s) EV.FX[q.fx].run(w, Object.assign({}, q.e, { hand: 1 }), s, q.x); };
+    EV.FX.trade = { name: 'Change prices', icon: 'coins', once: true, make: { goods: { food: 20 }, days: 20, when: 'start' }, say: (x) => `Prices: ${say(x.goods)}, for ${EV.count(Math.round(x.days || 1), 'day')}`, run: (w, e, s, x) => { if (T.folk(s) && Object.values(x.goods || {}).some(Boolean) && counts(w, e, s, x, 'trade')) mark(w, { s: s.id, name: e.name, icon: e.icon || (EV.def(w, e.def) || {}).icon || 'coins', goods: Object.assign({}, x.goods), until: hours(w) + (x.days || 1) * 24, by: e.id || 'e' + hours(w) }); } };
+    EV.FX.purse = { name: 'Change the treasury', icon: 'open-treasure-chest', once: true, main: () => true, make: { pct: -10, when: 'start' }, say: (x) => `The treasury ${x.pct < 0 ? 'shrinks' : 'grows'} by ${Math.abs(Math.round(x.pct))}%`, run: (w, e, s, x) => { if (T.folk(s) && counts(w, e, s, x, 'purse')) T.pay(w, s, Math.round(T.treasury(w, s) * x.pct / 100)); } };
     for (const k in EVENTS) { const d = MA.EVENTS[k], [goods, days, gp] = EVENTS[k]; if (!d) continue; if (goods) d.fx.push({ do: 'trade', when: 'start', goods, days }); if (gp) d.fx.push({ do: 'purse', when: 'start', pct: gp }); }
     const { line, number } = MA.EventsUI.parts, ROWS = Object.keys(CATS).concat('iron', 'timber', 'stone', 'herbs', 'ale');
     MA.EventsUI.FIELDS.trade = (x) => [h('div', { class: 'ev-goods' }, [...new Set(ROWS.concat(Object.keys(x.goods || {})))].map((k) => { const name = CATS[k] || (G[k] || { name: k }).name, i = number(name, Math.round((x.goods || {})[k] || 0), -80, 200, (v) => { x.goods = x.goods || {}; if (v) x.goods[k] = v; else delete x.goods[k]; mk(); }, 5), l = h('label', {}, h('span', { html: icon(G[k] ? G[k].icon : { food: 'wheat', stock: 'cow', stuff: 'wood-pile', ore: 'ore', gem: 'gems', fine: 'mushrooms' }[k] || 'coins') }), h('em', {}, name), i, '%'), mk = () => { const v = (x.goods || {})[k] || 0; l.className = v > 0 ? 'down' : v < 0 ? 'up' : ''; }; mk(); return l; })), line('For', number('Days', x.days || 1, 1, 2000, (v) => { x.days = v; }), 'days')];
@@ -51,9 +54,9 @@
   // ---------------------------------------------------------------- what presses on the prices of a settlement now
   // [{ name, icon, goods, left (days), short }]
   T.woes = (w, s) => {
-    const out = [], at = hours(w); if (besieged(w, s)) out.push({ name: 'Under siege', icon: 'stone-tower', goods: SIEGE }); const v = T.wars(w), q = v && v.get(s.id);
+    const out = [], at = hours(w), war = T.ctl(w, 'war') !== 'no'; if (war && besieged(w, s)) out.push({ name: 'Under siege', icon: 'stone-tower', goods: SIEGE }); const v = war && T.wars(w), q = v && v.get(s.id);
     if (q) out.push({ name: q.foes.length ? `At war with ${names(q.foes.slice(0, 3))}` : `${q.army[0].name} is close by`, icon: 'crossed-swords', goods: WAR, army: !q.foes.length });
-    for (const m of marks(w)) if (m.s === s.id && m.until > at) out.push({ name: m.name, icon: m.icon, goods: m.goods, left: Math.ceil((m.until - at) / 24), short: m.short }); return out;
+    for (const m of marks(w)) if (m.s === s.id && m.until > at) out.push({ name: m.name, icon: m.icon, goods: m.goods, left: m.until > 1e9 ? 0 : Math.ceil((m.until - at) / 24), short: m.short }); return out;
   };
   let felt = null;
   T.press = (w, s, k) => {
@@ -64,7 +67,11 @@
 
   // ---------------------------------------------------------------- lost and late caravans
   const place = (w, r) => [byId(w, r.a), byId(w, r.b)], short = (w, s, r, name, days) => mark(w, { s: s.id, name, icon: G[r.g].icon, goods: { [r.g]: 40 }, until: hours(w) + days * 24, by: '', short: r.g });
-  T.lost = (w, r, at, who) => {
+  // a caravan that is lost or late leaves a town short, unless the DM decides about shortages
+  T.lost = (w, r, at, who) => { const [, b] = place(w, r); if (b && T.folk(b) && T.may(w, 'short', () => ({ kind: 'short', s: b.id, r: { a: r.a, b: r.b, g: r.g, n: r.n, buy: r.buy }, at, who, text: `${b.name} lost its ${low(G[r.g].name)} caravan. Does it run short?` }))) miss(w, r, at, who); };
+  const late = (w, r) => { const b = byId(w, r.b); if (!b || marks(w).some((m) => m.s === r.b && m.short === r.g)) return; short(w, b, r, `Short of ${low(G[r.g].name)}: a caravan is late`, 20); T.say(w, G[r.g].icon, `${b.name} runs short of ${low(G[r.g].name)}, because its caravan is late.`, r.b); };
+  T.kinds.short = (w, q, yes) => { if (yes && G[q.r.g]) (q.late ? late(w, q.r) : miss(w, q.r, q.at, q.who)); };
+  const miss = (w, r, at, who) => {
     const [, b] = place(w, r), g = G[r.g], worth = r.n * r.buy, d = T.days(w); if (!b || !T.folk(b)) return; short(w, b, r, `Short of ${low(g.name)}: a caravan was lost`, 30); if (worth < 4000 || d.bounties.some((q) => q.by === b.id && q.help === r.g)) return;
     T.postBounty(w, { title: `help for ${b.name}, short of ${low(g.name)}`, text: `${who} took ${T.many(g, r.n)}, worth ${T.text(worth)}. ${b.name} pays more for it until somebody brings it back or finds more.`, pay: Math.round(U.clamp(worth * 0.3, 2000, 50000) / 1000) * 1000, by: b.id, x: at ? at[0] : b.x, y: at ? at[1] : b.y, help: r.g });
   };
@@ -88,7 +95,7 @@
   };
   T.daily.push((w, d, at) => {
     if (w.trade.marks) { w.trade.marks = w.trade.marks.filter((m) => m.until > at && byId(w, m.s)); if (!w.trade.marks.length) delete w.trade.marks; }
-    for (const id in d.runs) { const r = d.runs[id]; if (!r.stop) continue; r.late = (r.late || 0) + 1; if (r.late === 7) { const b = byId(w, r.b); if (b && !marks(w).some((m) => m.s === r.b && m.short === r.g)) { short(w, b, r, `Short of ${low(G[r.g].name)}: a caravan is late`, 20); T.say(w, G[r.g].icon, `${b.name} runs short of ${low(G[r.g].name)}, because its caravan is late.`, r.b); } } }
+    for (const id in d.runs) { const r = d.runs[id]; if (!r.stop) continue; r.late = (r.late || 0) + 1; if (r.late === 7 && byId(w, r.b) && T.may(w, 'short', () => ({ kind: 'short', s: r.b, late: 1, r: { a: r.a, b: r.b, g: r.g }, text: `The ${low(G[r.g].name)} caravan to ${byId(w, r.b).name} is a week late. Does the town run short?` }))) late(w, r); }
     for (const q of d.bounties.filter((b) => b.help && !marks(w).some((m) => m.s === b.by && m.short === b.help))) T.payBounty(w, q.id, false);
   });
   // whoever takes a settlement empties its treasury

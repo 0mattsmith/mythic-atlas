@@ -32,7 +32,7 @@
     if (ed.world.settings.labelInk === false) return { off: true }; const L = ed.layers, th = ed.renderer.theme, m = L.terrain !== false && small(ed.renderer), flat = rgb(th.paper || '#efe0b9');
     return { night: ed.app.night, at: m ? (x, y) => { const i = (U.clamp(y * m.k | 0, 0, m.H - 1) * m.W + U.clamp(x * m.k | 0, 0, m.W - 1)) * 4; return [m.d[i], m.d[i + 1], m.d[i + 2]]; } : () => flat };
   };
-  const during = (o, k) => { const base = o[k]; o[k] = function (...a) { const was = scene; try { scene = sceneOf(this); } catch (e) { scene = null; console.error(e); } try { return base.apply(this, a); } finally { scene = was; } }; };
+  const during = (o, k) => { const base = o[k]; o[k] = function (...a) { const was = scene; try { scene = sceneOf(this); } catch (e) { scene = null; console.error(e); } const t = LI.time(k === 'render' && !(a[1] && a[1].export) && MA.app && this === MA.app.worldEd ? 14 : 1e9); try { return base.apply(this, a); } finally { scene = was; LI.time(t); } }; };
   for (const k of ['render', 'renderOverlay']) during(MA.WorldEditor.prototype, k);
 
   // remember whose name is being written, and the way the map lies on the canvas
@@ -46,17 +46,23 @@
   };
 
   // ---------------------------------------------------------------- shadows: painted once, kept, and laid under the letters
+  let left = 1e9, again = 0; const sizes = new Map(), later = () => { if (!again) again = setTimeout(() => { again = 0; const a = MA.app; if (a && a.mode === 'world') a.requestRender(); }, 120); }; LI.time = (ms) => { const was = left; left = ms; return was; };
   const kept = new Map(); if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => kept.clear());
   // runs in shares of the letter size, so one picture serves every zoom. paint: colour at x (a gradient) or one colour
   const picture = (font, size, runs, box, blur, fat, stops, px, space, align) => {
-    const w = box[2] - box[0], hh = box[3] - box[1]; let k = 8; while (k < px && k * 1.5 * Math.max(w, hh) < 1400) k *= 1.5; k = Math.min(k, 96); // dots for one letter height
+    const w = box[2] - box[0], hh = box[3] - box[1]; let k = 8; while (k < px && k * 1.5 * Math.max(w, hh) < 1400) k *= 1.5; k = Math.min(k, MA.Speed.light() ? 27 : 96); // dots for one letter height
     const key = [font, space, align, Math.round(k), blur, fat, stops.join(), runs.map((r) => [r.t, r.x.toFixed(2), r.y.toFixed(2), r.a.toFixed(2)].join()).join('|')].join('~'); let p = kept.get(key); if (p) { kept.delete(key); kept.set(key, p); return p; }
+    // Many names at a new size at once would stop everything for a moment. So each picture of the screen has a little time for new shadows;
+    // after that a softer one from another size serves until the next picture
+    const any = key.replace('~' + Math.round(k) + '~', '~'), t0 = performance.now(); if (left <= 0) { const o = sizes.get(any); later(); if (o && kept.has(o)) return kept.get(o); k = Math.min(k, 12); return paintIt(k); }
+    p = paintIt(k); left -= performance.now() - t0; sizes.set(any, key); kept.set(key, p); if (kept.size > 160) kept.delete(kept.keys().next().value); if (sizes.size > 600) sizes.clear(); return p;
+    function paintIt(k) {
     const mk = () => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w * k)); c.height = Math.max(1, Math.ceil(hh * k)); return c; }; const A = mk(), a = A.getContext('2d'), B = mk(), b = B.getContext('2d');
     a.scale(k, k); a.translate(-box[0], -box[1]); a.scale(1 / size, 1 / size); a.font = font; a.textAlign = align; a.textBaseline = 'middle'; if ('letterSpacing' in a) a.letterSpacing = space * size + 'px'; a.lineJoin = 'round'; a.lineWidth = fat * size;
     for (const r of runs) { a.save(); a.translate(r.x * size, r.y * size); a.rotate(r.a); a.fillText(r.t, 0, 0); if (fat) a.strokeText(r.t, 0, 0); a.restore(); }
     if (blur > 0) b.filter = `blur(${(blur * k).toFixed(2)}px)`; b.drawImage(A, 0, 0); b.filter = 'none'; b.globalCompositeOperation = 'source-in';
     if (stops.length > 1) { const g = b.createLinearGradient(0, 0, B.width, 0); stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c)); b.fillStyle = g; } else b.fillStyle = stops[0]; b.fillRect(0, 0, B.width, B.height);
-    A.width = A.height = 0; p = { c: B }; kept.set(key, p); if (kept.size > 160) kept.delete(kept.keys().next().value); return p;
+    A.width = A.height = 0; return { c: B }; }
   };
 
   // ---------------------------------------------------------------- drawing what lies under the letters

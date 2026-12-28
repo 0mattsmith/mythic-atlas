@@ -88,7 +88,7 @@
     constructor(R) { this.R = R; this.tiles = new Map(); this.want = []; this.timer = 0; this.tick = 0; this.onReady = null; this.job = null; this.fresh = null; this.shown = 0; }
     clear() { this.tiles.clear(); this.want = []; this.job = null; }
     stale(cx0, cy0, cx1, cy1) { const q = this.job; if (q && q.ax1 > cx0 && q.ax0 < cx1 && q.ay1 > cy0 && q.ay0 < cy1) this.job = null; for (const t of this.tiles.values()) if (t.cx1 > cx0 && t.cx0 < cx1 && t.cy1 > cy0 && t.cy0 < cy1) t.stale = true; }
-    level(ppc) { if (ppc < this.R.S * 1.3) return 0; let S2 = LEVELS[LEVELS.length - 1]; for (const l of LEVELS) if (l >= ppc * 0.85) { S2 = l; break; } return S2 > this.R.S * 1.2 ? S2 : 0; }
+    level(ppc) { if (MA.Speed.light()) ppc *= 0.7; if (ppc < this.R.S * 1.3) return 0; let S2 = LEVELS[LEVELS.length - 1]; for (const l of LEVELS) if (l >= ppc * 0.85) { S2 = l; break; } return S2 > this.R.S * 1.2 ? S2 : 0; }
     // draw the tiles that are ready over the baked sheet; queue the rest
     draw(ctx, view, busy) {
       const R = this.R, W = R.W, H = R.H; const ppc = view.cam.z * (view.dpr || 1); const S2 = this.level(ppc); this.tick++;

@@ -125,9 +125,10 @@
   // ---------- a picture of a map, for the globe ----------
   const SIDE = 1792, VER = 4;
   // Drawn by the normal map painter with the furniture switched off. Hidden things never appear: players may be looking.
-  const paint = (w, theme) => {
+  // Painted a little at a time, and only while nobody moves the globe (busy)
+  const paint = async (w, theme, busy) => {
     const same = w.settings.theme === theme; const s = Object.assign({}, w.settings, { theme, colors: Object.assign({}, same ? w.settings.colors : {}, { vignette: null, rhumb: false }), frame: false, compass: false, cartouche: false, legend: false, scaleBar: false, season: '', grid: { type: 'none' } });
-    const ed = Object.create(MA.WorldEditor.prototype); Object.assign(ed, { app: { dmMode: false, night: false, ctx: document.createElement('canvas').getContext('2d'), ui: MA.ui, requestRender() {} }, kind: 'world', view: new MA.View(), sel: null, hover: null, tool: 'select' }); ed.world = Object.assign({}, w, { settings: s }); ed.renderer = new MA.WorldRenderer(ed.world, { maxPx: 1500 }); const cv = ed.exportCanvas(SIDE); ed.renderer = null; return cv;
+    const ed = Object.create(MA.WorldEditor.prototype); Object.assign(ed, { app: { dmMode: false, night: false, ctx: document.createElement('canvas').getContext('2d'), ui: MA.ui, requestRender() {} }, kind: 'world', view: new MA.View(), sel: null, hover: null, tool: 'select' }); ed.world = Object.assign({}, w, { settings: s }); await new Promise((done) => { ed.renderer = new MA.WorldRenderer(ed.world, { maxPx: 1500, live: { current: () => true, centre: () => null, painted() {}, done, busy } }); }); await breathe(); const cv = ed.exportCanvas(SIDE); ed.renderer = null; return cv;
   };
   const edges = (w) => { const { W, H, elev } = w, g = (x, y) => { const v = elev[y * W + x]; return w.terrain[y * W + x] === T.lake && v > 0 ? 6 : v; }; const row = (y) => Int8Array.from({ length: W }, (_, x) => g(x, y)), col = (x) => Int8Array.from({ length: H }, (_, y) => g(x, y)); return { t: row(1), b: row(H - 2), l: col(1), r: col(W - 2) }; };
 
@@ -154,8 +155,8 @@
     // what the globe needs to know about a map besides its picture; quick, so the coasts can be settled before anything is shown
     facts: (w) => Object.assign(outline(w), { W: w.W, H: w.H, mpc: w.settings.milesPerCell || 5, preset: w.preset || '', edge: edges(w), towns: w.settlements.filter((s) => !s.hidden && !/ruin|ghost|abandon|flood/.test(s.type)).map((s) => [s.x, s.y, (MA.SETTLEMENTS[s.type] || {}).r || 1]) }),
     fresh: (rec, meta) => !!rec && rec.ver === VER && rec.updated === meta.updated,
-    async make(meta, theme) {
-      const w = await MA.storage.load(meta.id); await breathe(); const cv = paint(w, theme); const blob = await new Promise((r) => cv.toBlob(r, 'image/webp', 0.92));
+    async make(meta, theme, busy) {
+      const w = await MA.storage.load(meta.id); await breathe(); const cv = await paint(w, theme, busy); const blob = await new Promise((r) => cv.toBlob(r, 'image/webp', 0.92));
       const rec = Object.assign({ id: meta.id + '|' + theme, map: meta.id, ver: VER, updated: meta.updated, blob }, Surfaces.facts(w));
       await idb('readwrite', (s) => s.put(rec)); return Object.assign({ canvas: cv }, rec);
     },

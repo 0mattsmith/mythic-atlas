@@ -120,7 +120,7 @@
         this.anims = this.anims.filter((x) => x.view !== view); a.view = view; this.anims.push(a); this.requestRender(); });
     },
     // ---------- rendering ----------
-    resize() { const st = $('#stage'); const r = st.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
+    resize() { const st = $('#stage'); const r = st.getBoundingClientRect(); const dpr = MA.Speed.dpr();
       const W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr)); const same = this.canvas.width === W && this.canvas.height === H && this._dpr === dpr; this._dpr = dpr;
       for (const ed of [this.worldEd, this.townEd, this.intEd, this.caveEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
       if (same) { this.needsRender = true; return; }
@@ -137,7 +137,7 @@
       const run = this._loopRun = (this._loopRun || 0) + 1; // calling this again replaces the old loop
       const frame = (now) => { if (run !== this._loopRun) return; this._frameT = performance.now();
         if (this.anims.length) { this.anims = this.anims.filter((a) => { try { return a.step(now); } catch (e) { console.error(e); return false; } }); this.needsRender = true; this._zoomT = now; }
-        const ed = this.ed;
+        const ed = this.ed; MA.Speed.frame(now, !!this._pointerDown || now - (this._zoomT || 0) < 180);
         if (ed) { const cam = ed.view.cam, L = this._drawn;
           const camMoved = !L || L.ed !== ed || L.x !== cam.x || L.y !== cam.y || L.z !== cam.z;
           const upgrade = this._cache && this._cache.stale && !this._pointerDown && now - this._cache.t > 220 && now - (this._zoomT || 0) > 200;
@@ -159,13 +159,16 @@
       const place = () => { const s = cam.z / c.z; const ox = (c.x - cam.x) * cam.z + v.vw / 2 - s * c.cw / 2, oy = (c.y - cam.y) * cam.z + v.vh / 2 - s * c.ch / 2;
         const vx0 = -ox / s, vy0 = -oy / s, vx1 = (v.vw - ox) / s, vy1 = (v.vh - oy) / s, k = c.valid, e = 0.5;
         return { s, ox, oy, covered: vx0 >= k[0] - e && vy0 >= k[1] - e && vx1 <= k[2] + e && vy1 <= k[3] + e }; };
-      const zooming = now - (this._zoomT || 0) < 180;
+      // on a computer that needs long to draw this map (c.ms), the last picture is stretched further before it is drawn again
+      const slow = c.ms > 50, zooming = now - (this._zoomT || 0) < (slow ? 260 : 180);
+      const stretch = (s) => zooming && s !== 1 && (slow ? s > 0.12 && s < 8 : s > 0.4 && s < 2.6);
       const dr = this._dirtyRect;
       if (this.sceneDirty && dr && c.ed === ed && c.x === cam.x && c.y === cam.y && c.z === cam.z) { const z = cam.z; const X = (wx) => (wx - c.x) * z + c.cw / 2, Y = (wy) => (wy - c.y) * z + c.ch / 2; this.renderCache(c, [X(dr[0]), Y(dr[1]), X(dr[2]), Y(dr[3])]); }
+      else if (this.sceneDirty && !this._pointerDown && c.ed === ed && ed.backdrop && c.valid && stretch(cam.z / c.z)) { if (!this._rest) this._rest = setTimeout(() => { this._rest = 0; this.requestOverlay(); }, 280); } // something changed while zooming (a name got its shadow): shown when the wheel rests
       else if (this.sceneDirty) this.renderCache(c, this._pointerDown || zooming);
       else { const p = place();
         // While the wheel is turning the last picture is stretched or shrunk, with the bare map round it. The real thing follows when it rests.
-        const quick = zooming && p.s !== 1 && p.s > 0.4 && p.s < 2.6;
+        const quick = stretch(p.s); if (quick && !this._rest) this._rest = setTimeout(() => { this._rest = 0; this.requestOverlay(); }, 280);
         if (!p.covered) { if (!(quick && ed.backdrop)) this.renderCache(c, zooming); }
         else if (p.s !== 1 && !quick) this.renderCache(c, zooming);
         else if (c.stale && !this._pointerDown && !zooming && now - c.t > 220) this.renderCache(c, false); }
@@ -177,7 +180,7 @@
       const o = this.octx; o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, this.ocv.width, this.ocv.height); if (ed.renderOverlay) ed.renderOverlay(o);
     },
     renderCache(c, tight) {
-      const ed = this.ed, v = ed.view, cam = v.cam, M = c.M, dpr = c.dpr; const vw = v.vw, vh = v.vh;
+      const ed = this.ed, v = ed.view, cam = v.cam, M = c.M, dpr = c.dpr; const vw = v.vw, vh = v.vh, t0 = performance.now();
       const mx = (c.cw - vw) / 2, my = (c.ch - vh) / 2; v.vw = c.cw; v.vh = c.ch; const x = c.cx; x.setTransform(1, 0, 0, 1, 0, 0); x.save();
       const part = Array.isArray(tight);
       if (part) { const r = tight; x.beginPath(); x.rect(Math.floor(r[0] * dpr) - 2, Math.floor(r[1] * dpr) - 2, Math.ceil((r[2] - r[0]) * dpr) + 4, Math.ceil((r[3] - r[1]) * dpr) + 4); x.clip(); }
@@ -185,7 +188,7 @@
       v.clipRect = part ? tight : null;
       try { ed.render(x); } finally { x.restore(); v.vw = vw; v.vh = vh; v.clipRect = null; }
       this.sceneDirty = false; this._dirtyRect = null; if (part) return;
-      c.ed = ed; c.x = cam.x; c.y = cam.y; c.z = cam.z; c.t = performance.now(); c.stale = !!tight;
+      c.ed = ed; c.x = cam.x; c.y = cam.y; c.z = cam.z; c.t = performance.now(); c.ms = c.t - t0; c.stale = !!tight;
       c.valid = tight ? [mx, my, mx + vw, my + vh] : [0, 0, c.cw, c.ch];
     },
     baseZoom() { const b = this.ed.bounds(); return this.ed.view.fitZ(b.w, b.h, 0.94); },

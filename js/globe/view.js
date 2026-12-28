@@ -15,7 +15,7 @@
     // ---------- start / stop ----------
     async start(opt) {
       const r = this.root; r.innerHTML = ''; const cv = this.cv = h('canvas', { class: 'gl-3d' }), ov = this.ov = h('canvas', { class: 'gl-over' }); this.stage = h('div', { class: 'gl-stage' }, cv, ov, this.note = h('div', { class: 'gl-note hidden' }), this.zoomBar()); this.left = h('div', { class: 'gl-side gl-left' }); this.right = h('div', { class: 'gl-side gl-right' }); this.top = h('div', { class: 'gl-top' }); r.append(this.top, this.left, this.stage, this.right); this.ox = ov.getContext('2d');
-      const R = this.R = new THREE.WebGLRenderer({ canvas: cv, antialias: (window.devicePixelRatio || 1) < 1.5, powerPreference: 'high-performance' }); R.setClearColor(0x0d0a12, 1); this.maxAniso = R.capabilities.getMaxAnisotropy(); this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 60);
+      const R = this.R = new THREE.WebGLRenderer({ canvas: cv, antialias: (window.devicePixelRatio || 1) < 1.5 && !MA.Speed.light(), powerPreference: 'high-performance' }); R.setClearColor(0x0d0a12, 1); this.maxAniso = R.capabilities.getMaxAnisotropy(); this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 60);
       cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (this.alive) this.say('The graphics card reset the picture. Close the globe and open it again.'); });
       this.build(); this.bind(); this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(this.stage); this.resize();
       await this.readMaps(); if (!this.alive) return; const at = opt.map && A.find(opt.map); this.planet = (at && at.planet) || (opt.planet && A.planet(opt.planet)) || A.load().planets[0];
@@ -34,7 +34,7 @@
 
     // ---------- the scene ----------
     build() {
-      const S = this.scene, V3 = () => new THREE.Vector3(1, 1, 1); this.u = { uSun: { value: V3() }, uDay: { value: 0 }, uGlow: { value: V3() } }; const mat = (o) => new THREE.ShaderMaterial(o); const tall = window.innerHeight * (window.devicePixelRatio || 1); this.bake = new G.Bake(this.R, tall > 1150 ? 1536 : 1024);
+      const S = this.scene, V3 = () => new THREE.Vector3(1, 1, 1); this.u = { uSun: { value: V3() }, uDay: { value: 0 }, uGlow: { value: V3() } }; const mat = (o) => new THREE.ShaderMaterial(o); const tall = window.innerHeight * MA.Speed.dpr(); this.bake = new G.Bake(this.R, MA.Speed.light() ? 768 : tall > 1150 ? 1536 : 1024);
       this.ball = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), mat({ vertexShader: G.SH.VERT, fragmentShader: G.SH.PLANET, uniforms: Object.assign({ tC: { value: this.bake.cube.texture }, tN: { value: null }, uNear: { value: 0 }, uC: { value: V3() }, uE: { value: V3() }, uN: { value: V3() }, uX: { value: new THREE.Vector2(1, 1) }, cInk: this.bake.ink.cInk, uGrid: { value: 0 } }, this.u) })); this.ball.visible = false; S.add(this.ball);
       this.air = new THREE.Mesh(new THREE.SphereGeometry(1.16, 96, 48), mat({ vertexShader: G.SH.VERT, fragmentShader: G.SH.AIR, side: THREE.BackSide, transparent: true, depthWrite: false, uniforms: Object.assign({ uR: { value: 1.16 } }, this.u) })); this.air.visible = false; S.add(this.air);
       const n = 2600, p = new Float32Array(n * 3), c = new Float32Array(n * 3), r = U.rng(99); for (let i = 0; i < n; i++) { const y = r() * 2 - 1, a = r() * 6.283, q = Math.sqrt(1 - y * y), b = 0.25 + Math.pow(r(), 5) * 0.75, w = r(); p.set([Math.cos(a) * q * 40, y * 40, Math.sin(a) * q * 40], i * 3); c.set([b, b * (0.86 + w * 0.1), b * (0.7 + w * 0.3)], i * 3); }
@@ -98,7 +98,7 @@
     }
     // pictures for maps that have just joined this planet
     async catchUp() { const run = this.run, live = () => this.alive && run === this.run; await this.paintMaps(await this.readyMaps(live), live); if (live()) this.reblendSoon(); }
-    async paintOne(m, live) { try { await this.wear(m, await G.Surfaces.make(m.meta, this.planet.theme), live); } catch (e) { console.error('map', m.id, e); m.done = true; } }
+    async paintOne(m, live) { try { await this.wear(m, await G.Surfaces.make(m.meta, this.planet.theme, () => this.alive && this.moving(300)), live); } catch (e) { console.error('map', m.id, e); m.done = true; } }
     // painting a map stops everything for a moment, so it waits until nobody is moving the globe
     async paintMaps(slow, live) {
       let i = 0; for (const m of slow) { this.say(`Painting your maps onto the globe (${++i} of ${slow.length})…`); do await new Promise((r) => setTimeout(r, 60)); while (live() && this.moving(600)); if (!live()) return; if (this.maps.get(m.id) === m) await this.paintOne(m, live); }
@@ -114,13 +114,13 @@
     reblendSoon() { clearTimeout(this.blendT); this.blendT = setTimeout(() => (this.moving(200) ? this.reblendSoon() : this.reblend()), 260); }
 
     // ---------- drawing ----------
-    resize() { const r = this.stage.getBoundingClientRect(); const w = Math.max(1, r.width), hh = Math.max(1, r.height), d = Math.min(2, window.devicePixelRatio || 1); this.w = w; this.hh = hh; this.R.setPixelRatio(d * this.sharp); this.R.setSize(w, hh, false); this.ov.width = Math.round(w * d); this.ov.height = Math.round(hh * d); this.dpr = d; this.camera.aspect = w / hh; this.camera.updateProjectionMatrix(); this.dirty = true; this.draw(performance.now()); }
+    resize() { const r = this.stage.getBoundingClientRect(); const w = Math.max(1, r.width), hh = Math.max(1, r.height), d = MA.Speed.dpr(); this.w = w; this.hh = hh; this.R.setPixelRatio(d * this.sharp); this.R.setSize(w, hh, false); this.ov.width = Math.round(w * d); this.ov.height = Math.round(hh * d); this.dpr = d; this.camera.aspect = w / hh; this.camera.updateProjectionMatrix(); this.dirty = true; this.draw(performance.now()); }
     frame(t) {
       const dt = Math.min(0.05, (t - (this.t0 || t)) / 1000); this.t0 = t;
       if (this.fly) { const f = this.fly, k = U.clamp((t - f.t) / f.ms, 0, 1), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; this.cam.lat = f.a.lat + (f.b.lat - f.a.lat) * e; this.cam.lon = lonWrap(f.a.lon + f.dl * e); const hop = Math.sin(Math.PI * e) * f.hop; this.cam.a = Math.exp(Math.log(f.a.a) + (Math.log(f.b.a) - Math.log(f.a.a)) * e) + hop; this.dirty = true; if (k >= 1) { this.fly = null; f.done(); } }
       else if (this.vel && !this.ptrs.size) { this.cam.lon = lonWrap(this.cam.lon + this.vel[0] * dt); this.cam.lat = U.clamp(this.cam.lat + this.vel[1] * dt, -86, 86); const q = Math.exp(-dt * 2.6); this.vel[0] *= q; this.vel[1] *= q; if (Math.hypot(...this.vel) < 0.4) this.vel = null; this.dirty = true; }
       else if (this.opt.spin && !this.ptrs.size) { this.cam.lon = lonWrap(this.cam.lon - dt * 5 * Math.min(1, this.cam.a / HOME)); this.dirty = true; }
-      if (this.moons && this.moons.length && this.cam.a > 0.7) { for (const m of this.moons) m.a += m.v * dt; if (t - (this.tm || 0) > 66) this.dirty = true; }
+      if (this.moons && this.moons.length && this.cam.a > 0.7 && !MA.Speed.light()) { for (const m of this.moons) m.a += m.v * dt; if (t - (this.tm || 0) > 66) this.dirty = true; }
       if (this.zq) { const k = Math.abs(this.zq) < 0.004 ? this.zq : this.zq * (1 - Math.exp(-dt * 16)); this.zq -= k; this.zoomAt(this.zx, this.zy, Math.exp(k)); }
       if (this.moved) this.flush();
       for (const m of this.order || []) if (m.old) { const u = m.mesh.material.uniforms.uMix; u.value = Math.min(1, u.value + dt / 0.4); if (u.value >= 1) { m.old.dispose(); m.old = null; m.mesh.material.uniforms.tO.value = null; } this.dirty = true; }
@@ -138,7 +138,7 @@
       const q = tx * tx + ty * ty, k = d * d - (1 + q) * (d * d - 1), lim = Math.sqrt(1 - 1 / (d * d)), t = k >= 0 ? (d - Math.sqrt(k)) / (1 + q) : d - 1 / d, vx = Math.min(lim, tx * t), vy = Math.min(lim, ty * t);
       const c = Geo.vec(this.cam.lat, this.cam.lon), n = B.near && B.near.view; let need = !n || B.stale;
       if (n) { const ox = Math.abs(Geo.dot(c, n.e)), oy = Math.abs(Geo.dot(c, n.n)), r = vx / n.v[0], still = !this.moving(150); need = need || r < 0.85 || r > 1.12 || ox > vx * 0.14 || oy > vy * 0.14 || (still && (Math.abs(r - 1) > 0.03 || ox > vx * 0.04 || oy > vy * 0.04)); }
-      if (need) { const lo = this.cam.lon * RAD, e = [Math.cos(lo), 0, -Math.sin(lo)], nn = [c[1] * e[2] - c[2] * e[1], c[2] * e[0] - c[0] * e[2], c[0] * e[1] - c[1] * e[0]], big = (s) => Math.min(3072, Math.ceil(s * this.dpr * this.sharp * 1.5 / 64) * 64); B.begin({ c, e, n: nn, v: [vx, vy], x: [Math.min(0.995, vx * 1.32), Math.min(0.995, vy * 1.32)] }, big(this.w), big(this.hh)); }
+      if (need) { const lo = this.cam.lon * RAD, e = [Math.cos(lo), 0, -Math.sin(lo)], nn = [c[1] * e[2] - c[2] * e[1], c[2] * e[0] - c[0] * e[2], c[0] * e[1] - c[1] * e[0]], big = (s) => Math.min(MA.Speed.light() ? 1600 : 3072, Math.ceil(s * this.dpr * this.sharp * 1.5 / 64) * 64); B.begin({ c, e, n: nn, v: [vx, vy], x: [Math.min(0.995, vx * 1.32), Math.min(0.995, vy * 1.32)] }, big(this.w), big(this.hh)); }
       else if (B.faces.length) { B.face(); if (!B.faces.length) this.ball.material.uniforms.tC.value = B.cube.texture; this.dirty = true; }
     }
     // put the camera where this.cam says

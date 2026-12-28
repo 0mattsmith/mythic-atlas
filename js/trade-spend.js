@@ -42,8 +42,8 @@
   const wanted = (w, s) => { const v = T.wars(w), war = !!(v && v.get(s.id)), purse = T.treasury(w, s); return Object.keys(WORKS).filter((k) => !T.whyNot(w, s, k) && T.costOf(w, s, k) <= purse * 0.35).flatMap((k) => Array(war ? (WORKS[k].war ? 5 : 1) : WORKS[k].farm ? 3 : 1).fill(k)); };
   T.kinds.buy = (w, q, yes) => { const s = T.byId(w, q.s); if (!s) return; if (!yes) { T.say(w, 'coins', `${s.name} kept its gold.`, s.id); return; } T.buy(w, s, q.work); };
   T.daily.push((w, d, at, dm) => {
-    const live = w.settlements.filter((s) => T.folk(s)); if (Math.floor(at / 24) % 7 === 0) for (const s of live) if (!T.shut(s)) T.pay(w, s, T.folk(s) * 2); // two coppers from everybody
-    if (!live.length || T.rand(w) > 0.2 || (dm && d.asks.some((q) => q.kind === 'buy'))) return; const s = T.pick(w, live), l = wanted(w, s); if (!l.length) return; const k = T.pick(w, l); if (!dm) { T.buy(w, s, k); return; }
+    const live = w.settlements.filter((s) => T.folk(s)); if (Math.floor(at / 24) % 7 === 0 && T.ctl(w, 'tax') !== 'no') for (const s of live) if (!T.shut(s)) T.pay(w, s, T.folk(s) * 2); // two coppers from everybody
+    if (!live.length || T.rand(w) > T.pace(w).spend || (dm && d.asks.some((q) => q.kind === 'buy'))) return; const s = T.pick(w, live), l = wanted(w, s); if (!l.length) return; const k = T.pick(w, l); if (!dm) { T.buy(w, s, k); return; }
     T.ask(w, { kind: 'buy', s: s.id, work: k, text: `${s.name} wants to spend ${T.text(T.costOf(w, s, k))} on ${low(T.workName(w, s, k))}. ${text(WORKS[k].about, w, s)}` });
   });
 

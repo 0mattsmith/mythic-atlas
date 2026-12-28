@@ -177,11 +177,12 @@
     for (let q = 0; q < times; q++) { const B = A.map((p) => p.slice()); for (let i = 1; i < n - 1; i++) if (w[i] > 0) for (const d of [0, 1]) B[i][d] = A[i][d] + ((A[i - 1][d] + A[i + 1][d]) / 2 - A[i][d]) * w[i]; A = B; } return A;
   };
   function geom(ln, seedless) {
-    const pts0 = ln.points; let sum = pts0.length; for (let i = 0; i < pts0.length; i++) sum = sum * 1.0000001 + pts0[i][0] * (i + 1) + pts0[i][1] * (i + 1.7); const wd = W.riverWidth(ln); const key = sum + '|' + wd + '|' + (ln.meander === false || !!ln.channelOf || !!ln.link); const c = GEOM.get(ln); if (c && c.key === key) return c;
+    const now = W.holding, was = now ? GEOM.get(ln) : null; if (was && was.held === now) return was; // checked already while this picture is being drawn (W.still)
+    const pts0 = ln.points; let sum = pts0.length; for (let i = 0; i < pts0.length; i++) sum = sum * 1.0000001 + pts0[i][0] * (i + 1) + pts0[i][1] * (i + 1.7); const wd = W.riverWidth(ln); const key = sum + '|' + wd + '|' + (ln.meander === false || !!ln.channelOf || !!ln.link); const c = GEOM.get(ln); if (c && c.key === key) { c.held = now; return c; }
     const pts = roundBends(finer(D.smoothPts(pts0), 0.22), wd, !!ln.link), n = pts.length; const seed = U.hash2(pts0.length, Math.round(pts0[0][0] * 7), 5) * 6.28, amp = ln.meander === false || ln.channelOf || ln.link ? 0 : Math.min(0.22, wd * 0.45); // links that must meet a town or a gate exactly keep the plain curve
     const cum = [0]; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); const L = cum[n - 1] || 1; const P = [], Nn = []; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (let i = 0; i < n; i++) { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; Nn.push([-dy, dx]); const fade = U.clamp(Math.min(cum[i], L - cum[i]) / 1.5, 0, 1); const wob = (Math.sin(cum[i] * 1.9 + seed) * 0.6 + Math.sin(cum[i] * 4.3 + seed * 2.1) * 0.4) * amp * fade; const p = [pts[i][0] - dy * wob, pts[i][1] + dx * wob]; P.push(p); if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
-    const g = { key, P, N: Nn, cum, L, x0, y0, x1, y1 }; GEOM.set(ln, g); return g;
+    const g = { key, P, N: Nn, cum, L, x0, y0, x1, y1, held: now }; GEOM.set(ln, g); return g;
   }
   W.riverPath = (ln) => geom(ln).P;
   W.geom = (ln) => geom(ln); W.measure = (g) => measure(g); W.freshGeom = (ln) => GEOM.delete(ln);

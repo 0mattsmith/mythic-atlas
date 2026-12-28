@@ -37,13 +37,16 @@ window.MA = window.MA || {};
 
   // ---------- geometry ----------
   const G = MA.geom = {};
-  G.distToSeg = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay; const l2 = dx * dx + dy * dy; let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0; t = U.clamp(t, 0, 1); return Math.hypot(px - (ax + t * dx), py - (ay + t * dy)); };
+  G.distToSeg = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay; const l2 = dx * dx + dy * dy; let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; return Math.hypot(px - (ax + t * dx), py - (ay + t * dy)); };
+  // is any part of the line closer than r? The same answer as distToPolyline(...) < r, but quick: stretches far away are passed over
+  G.nearLine = (px, py, pts, r) => { const n = pts.length; if (n === 1) return Math.hypot(px - pts[0][0], py - pts[0][1]) < r; const x0 = px - r, x1 = px + r, y0 = py - r, y1 = py + r; for (let i = 1; i < n; i++) { const a = pts[i - 1], b = pts[i]; if ((a[0] < x0 && b[0] < x0) || (a[0] > x1 && b[0] > x1) || (a[1] < y0 && b[1] < y0) || (a[1] > y1 && b[1] > y1)) continue; if (G.distToSeg(px, py, a[0], a[1], b[0], b[1]) < r) return true; } return false; };
   G.distToPolyline = (px, py, pts, closed) => { let m = Infinity; const n = pts.length; if (n === 1) return Math.hypot(px - pts[0][0], py - pts[0][1]); for (let i = 0; i < n - 1; i++) m = Math.min(m, G.distToSeg(px, py, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1])); if (closed && n > 2) m = Math.min(m, G.distToSeg(px, py, pts[n - 1][0], pts[n - 1][1], pts[0][0], pts[0][1])); return m; };
   G.pointInPoly = (x, y, pts) => { let ins = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) ins = !ins; } return ins; };
   G.rectCorners = (o) => { const c = Math.cos(o.rot || 0), s = Math.sin(o.rot || 0); const hw = o.w / 2, hh = o.h / 2; return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => [o.x + x * c - y * s, o.y + x * s + y * c]); };
   G.pointInRect = (px, py, o, pad = 0) => { const c = Math.cos(-(o.rot || 0)), s = Math.sin(-(o.rot || 0)); const dx = px - o.x, dy = py - o.y; const lx = dx * c - dy * s, ly = dx * s + dy * c; return Math.abs(lx) <= o.w / 2 + pad && Math.abs(ly) <= o.h / 2 + pad; };
   G.toLocal = (px, py, o) => { const c = Math.cos(-(o.rot || 0)), s = Math.sin(-(o.rot || 0)); const dx = px - o.x, dy = py - o.y; return [dx * c - dy * s, dx * s + dy * c]; };
   G.rectsOverlap = (a, b, pad = 0) => { // SAT on oriented rects
+    { const far = (Math.abs(a.w) + Math.abs(a.h) + Math.abs(b.w) + Math.abs(b.h)) / 2 + Math.abs(pad) * 4 + 1; if (Math.abs(a.x - b.x) > far || Math.abs(a.y - b.y) > far) return false; } // nowhere near each other
     const A = G.rectCorners({ ...a, w: a.w + pad * 2, h: a.h + pad * 2 }), B = G.rectCorners({ ...b, w: b.w + pad * 2, h: b.h + pad * 2 });
     for (const poly of [A, B]) for (let i = 0; i < 4; i++) { const p1 = poly[i], p2 = poly[(i + 1) % 4]; const nx = p2[1] - p1[1], ny = p1[0] - p2[0]; let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity; for (const p of A) { const d = p[0] * nx + p[1] * ny; minA = Math.min(minA, d); maxA = Math.max(maxA, d); } for (const p of B) { const d = p[0] * nx + p[1] * ny; minB = Math.min(minB, d); maxB = Math.max(maxB, d); } if (maxA < minB || maxB < minA) return false; }
     return true;

@@ -27,7 +27,7 @@
     constructor(world, opts) { this.opts = opts || {}; this.setWorld(world); }
     setWorld(world) {
       this.world = world; const W = (this.W = world.W), H = (this.H = world.H);
-      this.S = this.opts && this.opts.maxPx ? U.clamp(Math.floor(this.opts.maxPx / Math.max(W, H)), 2, 10) : U.clamp(Math.floor(4096 / Math.max(W, H)), 4, 10);
+      this.S = this.opts && this.opts.maxPx ? U.clamp(Math.floor(this.opts.maxPx / Math.max(W, H)), 2, 10) : U.clamp(Math.floor((this.opts && this.opts.live && MA.Speed.light() ? 2600 : 4096) / Math.max(W, H)), 4, 10);
       this.PW = W * this.S; this.PH = H * this.S;
       this.base = document.createElement('canvas'); this.base.width = this.PW; this.base.height = this.PH;
       this.sym = document.createElement('canvas'); this.sym.width = this.PW; this.sym.height = this.PH;
@@ -73,8 +73,9 @@
     stopPass() { if (this.pass) clearTimeout(this.pass.timer); this.pass = null; }
     paintTile(t) { this.renderBase(t.x0, t.y0, t.x1, t.y1); this.renderSymbols(t.x0, t.y0, t.x1, t.y1); this.composite(t.x0, t.y0, t.x1, t.y1); }
     stepPass() {
-      const p = this.pass, live = this.opts.live; if (!p) return; if (!live.current(this)) { this.stopPass(); return; }
-      const t0 = performance.now(); do { const t = p.todo.pop(); this.paintTile(t); const r = p.rect; p.rect = r ? [Math.min(r[0], t.x0), Math.min(r[1], t.y0), Math.max(r[2], t.x1), Math.max(r[3], t.y1)] : [t.x0, t.y0, t.x1, t.y1]; } while (p.todo.length && performance.now() - t0 < 20);
+      const p = this.pass, live = this.opts.live; if (!p) return; if (!live.current(this)) { this.stopPass(); return; } if (live.busy && live.busy()) { p.timer = setTimeout(() => this.stepPass(), 90); return; }
+      const a = MA.app, ms = a && (a._pointerDown || performance.now() - (a._zoomT || 0) < 200) ? 7 : 20; // shorter turns while someone zooms or drags
+      const t0 = performance.now(); do { const t = p.todo.pop(); this.paintTile(t); const r = p.rect; p.rect = r ? [Math.min(r[0], t.x0), Math.min(r[1], t.y0), Math.max(r[2], t.x1), Math.max(r[3], t.y1)] : [t.x0, t.y0, t.x1, t.y1]; } while (p.todo.length && performance.now() - t0 < ms);
       const last = !p.todo.length; if (last || performance.now() - p.shown > 150) { live.painted(p.rect); p.rect = null; p.shown = performance.now(); }
       if (last) { this.pass = null; live.done(); } else p.timer = setTimeout(() => this.stepPass(), 0);
     }

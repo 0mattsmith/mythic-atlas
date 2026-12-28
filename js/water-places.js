@@ -185,8 +185,14 @@
   W.flowKey = () => (FK ? FK.key + '#' + FK.n : ''); let RUN = 0;
   // a fingerprint of every river, cheap enough to take often
   const flowPrint = (world, L) => { let a = 7, b = 11; const add = (v) => { v = +v || 0; a = (a * 31.7 + v * 1009.3 + 1.3) % 1000000007; b = (b * 17.3 + v * 7919.1 + 2.9) % 998244353; }; for (const l of L) { for (const p of l.points) { a = (a * 31.7 + p[0] * 1009.3 + p[1] * 577.7) % 1000000007; b = (b * 17.3 + p[0] * 263.9 + p[1] * 7919.1) % 998244353; } add(l.points.length); add(l.width); add(l.taper == null ? -1 : l.taper); add(l.mouth); add(l.grow === false ? 5 : l.grow ? 6 : 0); add(l.meander === false ? 5 : l.meander === true ? 6 : l.meander == null ? 0 : typeof l.meander === 'number' ? 10 + l.meander : 7); add(l.link ? 1 : 0); add(l.channelOf ? 1 : 0); const rg = W.roughness ? W.roughness(l) : 0; if (rg) add(100 + rg); } return (world.water && world.water.ver) + ':' + L.length + ':' + a + ':' + b; };
+  // Drawing looks the rivers up thousands of times and never changes them. So inside W.still(world, fn) they are only checked once;
+  // everywhere else every call checks them again, and an edit is noticed at once. fn must not wait for anything (no await)
+  let HOLD = null, HN = 0; W.holding = 0;
+  W.still = (world, fn) => { if (HOLD && HOLD.world === world) return fn(); const was = HOLD, n = W.holding; HOLD = { world, fk: null }; W.holding = ++HN; try { return fn(); } finally { HOLD = was; W.holding = n; } };
+  const held = (world) => { if (HOLD && HOLD.world === world) { HOLD.fk = FK; HOLD.src = world.lines; HOLD.n = world.lines.length; HOLD.ver = world.water && world.water.ver; } return FK.joins; };
   W.flows = (world) => {
-    const L = (world.lines || []).filter((l) => l.kind === 'river' && l.points && l.points.length > 1); const key = flowPrint(world, L); if (FK && FK.world === world && FK.key === key && FK.lines.every((l, i) => l === L[i])) return FK.joins; FK = null;
+    if (HOLD && HOLD.fk && HOLD.fk === FK && HOLD.world === world && HOLD.src === world.lines && HOLD.n === world.lines.length && HOLD.ver === (world.water && world.water.ver)) return FK.joins;
+    const L = (world.lines || []).filter((l) => l.kind === 'river' && l.points && l.points.length > 1); const key = flowPrint(world, L); if (FK && FK.world === world && FK.key === key && FK.lines.every((l, i) => l === L[i])) return held(world); FK = null;
     const S = W.shoreOf(world); // first: it can look the rivers over by itself, and every course has to start afresh after that
     for (const l of L) { GROW.delete(l); FLOOR.delete(l); FLARE.delete(l); MEETS.delete(l); W.freshGeom(l); }
     const joins = [], at = new Map(); const inTown = (l, p) => l.link && world.settlements.some((s) => (s.id === l.link.a || s.id === l.link.b) && Math.hypot(s.x - p[0], s.y - p[1]) < 3);
@@ -203,7 +209,7 @@
     // upstream first, so a river that has already grown adds its full size
     const done = new Set(), busy = new Set(); const grow = (l) => { if (done.has(l) || busy.has(l)) return; busy.add(l); const a = (at.get(l) || []).slice().sort((p, q) => p.t - q.t); const base = W.riverWidth(l); let extra = 0; const steps = [], floor = []; for (const j of a) { grow(j.from); const wf = W.riverWidth(j.from) * W.riverShare(j.from, 1); if (j.t >= 0.02) extra += 0.55 * Math.pow(wf / base, 2); steps.push([j.t, Math.min(2.2, Math.sqrt(1 + extra))]); floor.push([j.t < 0.02 ? -1 : j.t, wf / base]); } if (steps.length && l.grow !== false) { GROW.set(l, steps); FLOOR.set(l, floor); } busy.delete(l); done.add(l); }; for (const l of L) grow(l);
     if (W.roughen) W.roughen(world, L); // last of all, so joins and mouths are worked out from the calm course
-    FK = { world, key, joins, lines: L, n: ++RUN }; return joins;
+    FK = { world, key, joins, lines: L, n: ++RUN }; return held(world);
   };
   W.growth = (ln, t) => { const s = GROW.get(ln); if (!s) return 1; let g = 1; for (const [a, v] of s) { if (t <= a) break; g += (v - g) * Math.min(1, (t - a) / 0.05); } return g; };
   // below a join a river is never narrower than the one that came in
