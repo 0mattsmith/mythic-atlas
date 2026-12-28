@@ -3,7 +3,7 @@
 'use strict';
 (function (MA) {
   const { h, toast } = MA.dom, P = MA.Party, R = MA.HeroRules, G = MA.HeroGear, D = MA.Dice, T = MA.Trade, icon = (n) => MA.icon.svg(n), sg = R.sign;
-  const TABS = [['do', 'Actions'], ['magic', 'Spells'], ['things', 'Belongings'], ['about', 'Traits'], ['story', 'Story']]; let tab = 'do', adv = 0;
+  const TABS = [['do', 'Actions'], ['magic', 'Spells'], ['things', 'Belongings'], ['about', 'Traits'], ['folk', 'People'], ['story', 'Story']]; let tab = 'do', adv = 0;
   const btn = (label, go, more) => h('button', Object.assign({ type: 'button', class: 'btn', onclick: go }, more), label);
   P.sheet = (id) => {
     if (!P.get(id)) return; const root = h('div', { class: 'cs' }); let shut = () => {}, amount = '';
@@ -50,6 +50,7 @@
         s.sp.traits.forEach((x) => out.push(t(x[0], x[1], P.kin(pc))));
         const f = (n, v) => (v ? h('div', {}, h('dt', {}, n), h('dd', {}, v)) : null); return [h('dl', { class: 'cs-facts' }, f('Size', pc.size || s.sp.size), f('Darkvision', s.sp.dark ? s.sp.dark + ' feet' : ''), f('Takes half damage from', s.sp.resist.join(', ')), f('Languages', ['Common', ...(k.langs || []), c.cant ? 'Thieves’ cant' : ''].filter(Boolean).join(', ')), f('Tools', [...new Set([...(c.tools || []), ...(s.bg.game ? [R.GAMES[k.game]] : s.bg.tools)])].join(', ')), f('Proficiency bonus', sg(s.prof))), out];
       },
+      folk: (pc) => [MA.Talk.page(pc)],
       story: (pc) => [['looks', 'What they look like', 3], ['story', 'Where they come from', 6], ['notes', 'Notes', 6]].map(([k, l, n]) => { const x = h('textarea', { rows: n }, pc[k] || ''); let first = true; x.addEventListener('focus', () => { first = true; }); x.addEventListener('input', () => { hold = true; act('edit', { [k]: x.value, quiet: !first }); first = false; hold = false; }); return h('label', { class: 'fld' }, h('span', {}, l), x); }).concat(h('label', { class: 'fld' }, h('span', {}, 'Who plays them'), (() => { const x = h('input', { type: 'text', value: pc.player || '' }); x.addEventListener('change', () => act('edit', { player: x.value.trim() })); return x; })())),
     };
     let hold = false; const draw = () => {

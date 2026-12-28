@@ -61,12 +61,12 @@
     const L = opts && opts.pal && opts.pal.season; if (!L || L.s !== 'winter' || !L.c) return base(ctx, b, z, opts); const def = drawOf(b); if (def.draw === 'square' && L.c >= 0.52) return base(ctx, b, z, Object.assign({}, opts, { pal: Object.assign({}, opts.pal, { water: hex(L.ice) }) })); if (def.draw && !ROOFED.has(def.draw)) return base(ctx, b, z, opts);
     const v = 0.82 + 0.12 * U.hash2(U.hashStr(b.id) % 997, 3, 5); return base(ctx, Object.assign({}, b, { color: mix(b.color || def.roof || '#8a6a4a', L.snow, v * L.c), wallColor: mix(b.wallColor || '#a8a294', L.snow, 0.3 * L.c) }), z, opts);
   });
-  const VEIL = { farm: 0.74, training: 0.66, ruins: 0.5, mine: 0.35, dock: 0.4, harbour: 0.3, wallseg: 0.35 };
+  const VEIL = { farm: 0.6, training: 0.66, ruins: 0.5, mine: 0.35, dock: 0.4, harbour: 0.3, wallseg: 0.35 };
   // called by town-draw.js in the building's own frame, before its badge and name
   S.onBuilding = (ctx, b, def, w, h, pal) => {
     const L = pal.season, d = def.draw; const veil = (col, a, x, y, W, H) => { ctx.save(); ctx.globalAlpha *= a; ctx.fillStyle = col; ctx.fillRect(x, y, W, H); ctx.restore(); };
     if (L.s === 'winter') { if (!L.c) return; const a = VEIL[d] || (b.style === 'ruined' ? 0.45 : 0); if (a) veil(L.snow, a * L.c, -w / 2, -h / 2, w, h); if (d === 'estate') { veil(L.snow, 0.78 * L.c, -w * 0.32, -h * 0.14, w * 0.64, h * 0.64); for (const x of [-0.5, 0.32]) veil(L.snow, 0.78 * L.c, w * x, h * 0.38, w * 0.18, h * 0.12); } }
-    else if (d === 'farm') veil(L.s === 'autumn' ? '#9a7038' : '#8cc152', L.s === 'autumn' ? 0.36 : 0.4, -w / 2, -h / 2, w, h); else if (d === 'estate') veil(L.s === 'autumn' ? '#c08a38' : '#a5d86a', 0.25, -w * 0.32, -h * 0.13, w * 0.64, h * 0.63);
+    else if (d === 'estate') /* farms show the season themselves: farms-look.js */ veil(L.s === 'autumn' ? '#c08a38' : '#a5d86a', 0.25, -w * 0.32, -h * 0.13, w * 0.64, h * 0.63);
   };
 
   // ---------------------------------------------------------------- trees and gardens
@@ -83,8 +83,8 @@
       if (t === 'flowers') return undefined; const veil = { crops: ['#c2b25a', 0.75], animal_pen: ['#a8b56a', 0.75], rock: ['#9a958a', 0.4], boulder: ['#9a958a', 0.4], tent: ['#c9b48a', 0.55] }[t]; return veil ? as({ color: mix(o.color || veil[0], L.snow, veil[1] * L.c) }) : base(ctx, o, z, opts);
     }
     if (t === 'pine_tree') return o.color ? base(ctx, o, z, opts) : as({ color: L.firs });
-    if (L.s === 'autumn') { if (tree && !o.color) return as({ color: L.leaves[Math.floor(v * 6) % 6] }); if (t === 'bush' && !o.color) return as({ color: L.leaves[(2 + Math.floor(v * 4)) % 6] }); if (t === 'crops' && !o.color) return as({ color: '#b8923f' }); return base(ctx, o, z, opts); }
-    if (t === 'fruit_tree') return as({ type: 'oak_tree', color: L.blossom[Math.floor(v * 3) % 3] }); if (t === 'oak_tree' && !o.color && v < 0.16) return as({ color: L.blossom[Math.floor(v * 18) % 3] }); if (t === 'crops' && !o.color) return as({ color: '#9ec45a' }); return base(ctx, o, z, opts);
+    if (L.s === 'autumn') { if (tree && !o.color) return as({ color: L.leaves[Math.floor(v * 6) % 6] }); if (t === 'bush' && !o.color) return as({ color: L.leaves[(2 + Math.floor(v * 4)) % 6] }); return base(ctx, o, z, opts); }
+    if (t === 'fruit_tree') return as({ type: 'oak_tree', color: L.blossom[Math.floor(v * 3) % 3] }); if (t === 'oak_tree' && !o.color && v < 0.16) return as({ color: L.blossom[Math.floor(v * 18) % 3] }); return base(ctx, o, z, opts);
   });
 
   // ---------------------------------------------------------------- ice

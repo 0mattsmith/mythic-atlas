@@ -36,7 +36,7 @@
     return out;
   };
   const planFor = (w, s) => {
-    const t0 = P.planOf(w, s), t = Object.assign({}, t0, { id: t0.id + ':near', objects: t0.objects.filter((o) => seen(o) && (o.kind === 'building' || o.kind === 'decor')).map((o) => Object.assign({}, o)), lines: (t0.lines || []).filter(seen), polys: (t0.polys || []).filter((p) => seen(p) && p.kind !== 'district'), settings: Object.assign(MA.Town.defaultSettings(), { showNames: false, showIcons: false, grid: null }) });
+    const t0 = P.planOf(w, s), pv = !s.townId && MA.Farms ? MA.Farms.preview(w, s, t0) : null, t = Object.assign({}, t0, { id: t0.id + ':near', herds: pv && pv.herds, objects: t0.objects.filter((o) => seen(o) && (o.kind === 'building' || o.kind === 'decor')).map((o) => (o.type === 'farm' && !o.farm && MA.Farms ? Object.assign({}, o, { farm: (pv && pv.kinds[o.id]) || MA.Farms.typeOf(w, s, o) }) : Object.assign({}, o))), lines: (t0.lines || []).filter(seen), polys: (t0.polys || []).filter((p) => seen(p) && p.kind !== 'district'), settings: Object.assign(MA.Town.defaultSettings(), { showNames: false, showIcons: false, grid: null }) });
     if (W.townState(w, s, t) !== 'none') { if (W.townState(w, s, t) !== 'ok') { W.matchTown(w, s, t, true); t.lines = ashore(t); W.moor(t, true); } if (W.unflood(t, s).left) { const wet = (o) => W.townWaterAt(t, o.x, o.y); t.objects = t.objects.filter((o) => o.kind !== 'building' || /bridge|ford|dock|harbour|pier|jetty|mill|lighthouse/.test(o.type) || !wet(o)); } }
     if (t0.waterMatch === 'off') t.objects = t.objects.filter((o) => o.kind !== 'decor' || o.type === 'boat' || !W.townWaterAt(t, o.x, o.y));
     t.mapWater = Object.assign({}, t, { lines: t.lines.filter(tagged), polys: t.polys.filter(tagged) }); // on the map already: the plan's own canals and streams open into it (W.drawTown)
@@ -45,8 +45,8 @@
   const make = (w, s, px, key) => {
     const a = app(), was = a.dmMode, old = pics.get(s.id), t = old && old.key === key ? old.t : planFor(w, s); ed2 = ed2 || new MA.TownEditor(a);
     const cv = document.createElement('canvas'); cv.width = Math.round(t.W * px); cv.height = Math.round(t.H * px); const x = cv.getContext('2d'), v = new MA.View(); Object.assign(v, { vw: cv.width, vh: cv.height, dpr: 1, cam: { x: t.W / 2, y: t.H / 2, z: px } });
-    Object.assign(ed2, { world: w, stl: s, town: t, view: v, sel: null, draft: null, ownFrame: true, drawOverlay() {}, drawBackground(c, z) { W.drawTown(c, this, z, t.mapWater); } }); // no ground: the map's own shows
-    a.dmMode = false; try { ed2.render(x, { export: true }); } finally { a.dmMode = was; }
+    Object.assign(ed2, { world: w, stl: s, town: t, view: v, sel: null, draft: null, ownFrame: true, still: true, drawOverlay() {}, drawBackground(c, z) { W.drawTown(c, this, z, t.mapWater); } }); // no ground: the map's own shows
+    a.dmMode = false; try { ed2.render(x, { export: true }); if (MA.FaunaUI && MA.FaunaUI.still) { x.save(); v.apply(x); MA.FaunaUI.still(x, ed2, px); x.restore(); } } finally { a.dmMode = was; }
     const B = t.objects.filter((o) => o.kind === 'building'); const top = B.reduce((m, o) => Math.min(m, o.y - Math.hypot(o.w, o.h) / 2), t.H / 2);
     return { cv, t, px, key, empty: !B.length, spot: old && old.key === key ? old.spot : nearSpot(w, s, t), top: t.H / 2 - Math.max(0, top) };
   };
@@ -61,7 +61,8 @@
     for (const [s, F] of L) { ctx.beginPath(); ctx.rect(-1e4, -1e4, 3e4, 3e4); ctx.ellipse(s.x, s.y, F.rx * 0.9, F.ry * 0.9, 0, 0, 7); ctx.clip('evenodd'); }
   };
   // keys are worked out again only when something in the world changed
-  const keyOf = (w, s) => { const st = [w.id, app()._miniVersion, w.settings.theme, w.settings.season].join('|'); if (st !== stamp) { stamp = st; keys.clear(); } let k = keys.get(s.id); if (!k) keys.set(s.id, k = P.key(w, s) + '|' + w.settings.theme + '|' + W.of(w).ver); return k; };
+  const herdsOf = (w, s) => ((w.fauna && w.fauna.on && w.fauna.herds && w.fauna.herds[s.id]) || []).map((e) => e.kind + (e.b || '') + Math.round(Math.log2(e.n + 1))).join(); // a few animals more do not show
+  const keyOf = (w, s) => { const grow = MA.Farms ? MA.Farms.growth(w).join('') : '', st = [w.id, app()._miniVersion, w.settings.theme, w.settings.season, grow].join('|'); if (st !== stamp) { stamp = st; keys.clear(); } let k = keys.get(s.id); if (!k) keys.set(s.id, k = P.key(w, s) + '|' + w.settings.theme + '|' + W.of(w).ver + '|' + grow + '|' + herdsOf(w, s)); return k; };
   C.draw = (ctx, ed, z) => {
     if (!on) return; const w = ed.world, dpr = ed.view.dpr || 1, b = ed.view.cullBox(0); if (last !== w) { last = w; pics.clear(); } want = []; const cam = ed.view.cam, moving = ed.drag && ed.drag.kind === 'move';
     if (z < FROM * 60) return; // far out: nothing to work out

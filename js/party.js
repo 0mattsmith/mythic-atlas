@@ -66,7 +66,7 @@
   const step = () => { const w = app().worldEd; if (w) w.checkpoint(); };
   const put = (pc, id, n, more) => { const it = pc.items.find((q) => q.id === id && !q.on && id !== 'own'); if (it) it.n += n; else pc.items.push(Object.assign({ id, n }, more)); };
   const wear = P.wear = (pc, it, on) => { const q = G.get(it.id); if (on) { for (const o of pc.items) { const z = G.get(o.id); if (o.on && z && z.type === q.type) delete o.on; } if (it.n > 1) { it.n--; pc.items.push({ id: it.id, n: 1, on: 1 }); } else it.on = 1; } else { delete it.on; const twin = pc.items.find((o) => o !== it && o.id === it.id && !o.on); if (twin) { twin.n += it.n; pc.items.splice(pc.items.indexOf(it), 1); } } };
-  const DO = {
+  const DO = P.DO = { // talk.js adds to these
     // d.n below 0 hurts, above 0 heals. Temporary hit points go first
     hp(pc, d) { const s = P.stats(pc); let n = Math.round(d.n) || 0; if (n < 0) { const t = Math.min(pc.temp || 0, -n); pc.temp = (pc.temp || 0) - t; n += t; const was = s.now; pc.hurt = Math.min(s.hp, (pc.hurt || 0) - n); if (n < 0 && -n - was >= s.hp) pc.death = [0, 3]; /* a blow that big kills at once */ else if (was <= 0 && n < 0) { pc.death = [(pc.death || [0, 0])[0], Math.min(3, (pc.death || [0, 0])[1] + 1)]; } } else if (n) { pc.hurt = Math.max(0, (pc.hurt || 0) - n); delete pc.death; } if (!pc.temp) delete pc.temp; if (!pc.hurt) delete pc.hurt; },
     temp(pc, d) { pc.temp = Math.max(pc.temp || 0, Math.max(0, Math.round(d.n) || 0)); if (d.set || !pc.temp) pc.temp = Math.max(0, d.n); if (!pc.temp) delete pc.temp; },
