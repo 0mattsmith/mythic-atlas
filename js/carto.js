@@ -360,7 +360,7 @@
         { k: 'legend', label: 'Show legend', type: 'checkbox', noHistory: true },
         { k: 'legendPos', label: 'Legend position', type: 'select', opts: pos, get: (o) => o.legendPos || 'tr', noHistory: true },
       ], () => { app.changed(); rr(); }));
-      sec.appendChild(MA.dom.h('p', { class: 'hint' }, 'Map styles: Ink & Wash, Monochrome Sketch, Sea Chart and Old Vellum are in "Map style" at the top. Everything here is included in PNG and PDF exports.'));
+      sec.appendChild(MA.dom.h('p', { class: 'hint' }, 'Map styles: Ink & Wash, Monochrome Sketch, Sea Chart and Old Vellum are under "Map appearance". Everything here is included in PNG and PDF exports.'));
       const heads = [...wrap.querySelectorAll('.form-h')]; const before = heads.find((x) => x.textContent === 'Map size'); if (before) wrap.insertBefore(sec, before); else wrap.appendChild(sec);
       return wrap;
     };

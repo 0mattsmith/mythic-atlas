@@ -36,5 +36,5 @@
 
   // when zooming or dragging stays slow, say once that the switch exists
   let last = 0, slow = 0, seen = 0;
-  S.frame = (now, busy) => { const d = now - last; last = now; if (!busy || light || d > 400 || seen < 0) return; seen++; if (d > 45) slow++; if (seen < 240) return; const bad = slow > seen * 0.4; seen = slow = 0; if (!bad) return; seen = -1; if (get(ASKED)) return; put(ASKED, '1'); MA.dom.toast('The map is having a hard time on this computer. "Lighter drawing" in the Settings tab makes it quicker.', 'info', 9000); };
+  S.frame = (now, busy) => { const d = now - last; last = now; if (!busy || light || d > 400 || seen < 0) return; seen++; if (d > 45) slow++; if (seen < 240) return; const bad = slow > seen * 0.4; seen = slow = 0; if (!bad) return; seen = -1; if (get(ASKED)) return; put(ASKED, '1'); MA.dom.toast('The map is having a hard time on this computer. "Lighter drawing" in Settings makes it quicker.', 'info', 9000); };
 })(window.MA);

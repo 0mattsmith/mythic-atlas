@@ -26,6 +26,7 @@
 <link rel="stylesheet" href="css/ores.css">
 <link rel="stylesheet" href="css/trade.css">
 <link rel="stylesheet" href="css/bars.css">
+<link rel="stylesheet" href="css/settings.css">
 </head>
 <body data-mode="world">
 <div id="app">
@@ -58,7 +59,7 @@
       <button id="btn-theme" class="tb minor" title="Change the map style (parchment, colour, ink &amp; wash, sketch, sea chart, vellum)"></button>
       <button id="btn-night" class="tb minor" title="Day / night view (N)"></button>
       <button id="btn-dm" class="tb minor" title="Toggle DM view (show hidden locations) / Player view"></button>
-      <button id="btn-settings" class="tb icon-only" title="Map settings"><span data-icon="cog"></span></button>
+      <button id="btn-settings" class="tb icon-only" title="Settings"><span data-icon="cog"></span></button>
     </div>
     <div class="searchbox"><span data-icon="magnifying-glass"></span><input id="search" type="search" placeholder="Search settlements, buildings, NPCs…  (Ctrl+K)" autocomplete="off"><div id="search-results" class="hidden"></div></div>
     <button id="btn-help" class="tb icon-only" title="Help & shortcuts (?)">?</button>
@@ -76,7 +77,7 @@
     <div id="loading"><div class="spinner"></div><p>Unrolling the parchment…</p></div>
   </main>
   <aside id="right">
-    <div class="ptabs"><button class="ptab active" data-tab="props">Properties</button><button class="ptab" data-tab="layers">Layers</button><button class="ptab" data-tab="map">Settings</button></div>
+    <div class="ptabs"><button class="ptab active" data-tab="props">Properties</button><button class="ptab" data-tab="layers">Layers</button></div>
     <div id="panel"></div>
   </aside>
   <footer id="status"><span id="status-pos"></span><span id="save-status">Ready</span></footer>
@@ -169,6 +170,7 @@
 <script src="js/water-joints.js"></script>
 <script src="js/water-shape.js"></script>
 <script src="js/water-split.js"></script>
+<script src="js/water-split-town.js"></script>
 <script src="js/water-reshape.js"></script>
 <script src="js/water-rough.js"></script>
 <script src="js/water-rocks.js"></script>
@@ -226,6 +228,7 @@
 <script src="js/trade-land.js"></script>
 <script src="js/trade-finds.js"></script>
 <script src="js/trade-dm.js"></script>
+<script src="js/settings-window.js"></script>
 <script src="js/still.js"></script>
 <script>document.querySelectorAll('[data-icon]').forEach(function (e) { e.outerHTML = MA.icon.svg(e.getAttribute('data-icon')); }); document.getElementById('brand-ico').innerHTML = MA.icon.svg('compass');</script>
 </body>

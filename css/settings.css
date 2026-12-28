@@ -1,0 +1,24 @@
+/* The Settings window: headings on the left, the chosen one on the right. The map behind stays clear so changes can be seen. */
+.modal-back.sw-back { background: rgba(15,8,2,.12); }
+.modal.sw-modal { width: min(760px, 94vw); height: min(620px, 86vh); }
+.sw-modal > .modal-title { cursor: move; user-select: none; touch-action: none; display: flex; align-items: center; justify-content: space-between; }
+.sw-x { background: none; border: 0; font-size: 24px; line-height: 1; color: #5a3b22; cursor: pointer; padding: 0 6px; border-radius: 4px; }
+.sw-x:hover { background: rgba(90,59,34,.15); }
+.sw-modal > .modal-body { flex: 1; min-height: 0; padding: 0; overflow: hidden; }
+.sw { display: grid; grid-template-columns: 200px minmax(0, 1fr); height: 100%; }
+.sw-nav { overflow-y: auto; min-height: 0; padding: 10px 8px 12px 14px; border-right: 1px solid #c9b07a; }
+.sw-group { font-family: var(--title); font-weight: 700; font-size: 12px; letter-spacing: .05em; color: #6b4e33; padding: 4px 8px; }
+.sw-group small { display: block; font-family: var(--hand); font-weight: 400; font-size: 14px; letter-spacing: 0; color: var(--ink2); overflow-wrap: anywhere; }
+.sw-item + .sw-group { margin-top: 12px; }
+.sw-item { display: block; width: 100%; text-align: left; font: inherit; font-size: 15px; color: var(--ink); background: none; border: 0; border-radius: 4px; padding: 6px 8px; cursor: pointer; }
+.sw-item:hover { background: rgba(90,59,34,.12); }
+.sw-item[aria-current="true"] { background: #6b4e33; color: #f8eed4; }
+.sw-item:focus-visible, .sw-x:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.sw-body { overflow-y: auto; min-height: 0; padding: 12px 20px 20px; }
+.sw-title { font-family: var(--title); font-size: 17px; margin: 0 0 8px; color: #3a2817; }
+.sw-body .hint { font-size: 13.5px; max-width: 62ch; }
+@media (max-width: 620px) { .sw { grid-template-columns: 130px minmax(0, 1fr); } .sw-nav { padding-left: 8px; } .sw-body { padding: 10px 14px 16px; } }
+.sw-part + .sw-part { margin-top: 14px; }
+.sw-part > .form-h { margin-top: 18px; }
+.sw-part[data-part="Colours"] .form.two-col { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sw-part[data-part="Map size"] .form, .sw-part[data-part="Town map size"] .form, .sw-part[data-part="Interior size"] .form { grid-template-columns: 1fr 1fr; }

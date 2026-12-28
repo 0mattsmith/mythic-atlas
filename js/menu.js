@@ -108,7 +108,7 @@
       }
       if (t.closest('#right')) {
         const head = t.closest('.form-fold'); if (head) items.push({ title: head.textContent.trim() }, { label: head.classList.contains('shut') ? 'Open this section' : 'Close this section', action: () => press(head) }, 'sep');
-        for (const [k, label] of [['props', 'Properties'], ['layers', 'Layers'], ['map', 'Settings']]) items.push({ label, check: (MA.ui.tab || 'props') === k, action: () => MA.ui.setTab(k) }); items.push('sep');
+        for (const [k, label] of [['props', 'Properties'], ['layers', 'Layers']]) items.push({ label, check: (MA.ui.tab || 'props') === k, action: () => MA.ui.setTab(k) }); items.push({ label: 'Settings…', icon: 'cog', action: () => MA.ui.setTab('map') }, 'sep');
       }
       items.push(...MA.ui.barMenu(t));
       if (t.closest('#minimap-wrap')) items.push({ label: $('#minimap-wrap').classList.contains('hidden') ? 'Show the minimap' : 'Hide the minimap', action: () => press('#btn-minimap') }, 'sep');

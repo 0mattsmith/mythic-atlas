@@ -346,7 +346,7 @@
       const UI = MA.ui, app = this.app, h = MA.dom.h, rr = () => app.requestRender(); const st = this.settings; wrap.appendChild(head('cog', 'Cave Settings', ''));
       wrap.appendChild(UI.form(st.grid, [{ k: 'type', label: 'Grid', type: 'select', opts: [['none', 'None'], ['square', 'Square'], ['hex', 'Hexagonal']], noHistory: true }, { k: 'size', label: 'Grid size (ft)', type: 'range', min: 1, max: 50, step: 1, noHistory: true }, { k: 'opacity', label: 'Grid opacity', type: 'range', min: 0.05, max: 1, step: 0.05, noHistory: true }, { k: 'color', label: 'Grid colour', type: 'color', noHistory: true }], rr));
       wrap.appendChild(UI.form(st, [{ k: 'snap', label: 'Snap to grid', type: 'checkbox', noHistory: true }], rr));
-      wrap.appendChild(h('p', { class: 'hint' }, 'The cave uses the world\'s map style (parchment or colourful). Switch it in the world map\'s Settings tab. Night view (N) shows the cave by torchlight.'));
+      wrap.appendChild(h('p', { class: 'hint' }, 'The cave uses the world\'s map style (parchment or colourful). Switch it in Settings while you are on the world map. Night view (N) shows the cave by torchlight.'));
       return wrap;
     }
   }
