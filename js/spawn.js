@@ -104,6 +104,7 @@
   const clearOf = (ed, x, y) => { if (!inWorld(ed)) return [x, y]; const z = ed.view.cam.z; for (const s of ed.world.settlements) { const need = ed.stlSize(s) / 2 / z + 20 / z, dx = x - s.x, dy = y - s.y, d = Math.hypot(dx, dy); if (d < need) { const a = d > 1e-6 ? Math.atan2(dy, dx) : -0.8; x = s.x + Math.cos(a) * need; y = s.y + Math.sin(a) * need; } } return [U.clamp(x, 0, ed.world.W), U.clamp(y, 0, ed.world.H)]; };
   // puts it on the map that is open. it: an entry of the list, with n: how many (0 = the usual number)
   const put = SP.put = (it, ed, x, y) => {
+    if (it.put) { SP.spot = null; it.put(ed, x, y); show(); return; } // something of its own, such as a player character (party.js)
     if (it.t === 'army') { ed.layers.markers = true; SP.spot = null; WX.placeArmy(ed, it.id, x, y, it.n); UI.setTab('props'); show(); return; } // makes its own undo step
     const w = world(), r = rng(), big = inWorld(ed), z = ed.view.cam.z; let sel = null, text = ''; const box = big ? w.markers : ed.town.objects;
     const add = (o) => { if (big) w.markers.push(o); else ed.town.objects.push(o); sel = { type: big ? 'marker' : 'obj', id: o.id }; };
@@ -161,6 +162,8 @@
     win = { el, find, tabs, list, note }; $('#stage').appendChild(el); fill(); place(); show(); find.focus({ preventScroll: true });
   };
   const close = SP.close = () => { if (!win) return; win.el.remove(); win = null; show(); };
+  // waits for a click on the map, and then calls it.put(ed, x, y)
+  SP.hold = (it) => { close(); if (app().ed.tool !== 'select') app().setTool('select'); SP.armed = it; show(); app().requestOverlay(); };
   const disarm = () => { if (!SP.armed) return; SP.armed = null; app().canvas.style.cursor = ''; show(); app().requestOverlay(); };
 
   // ---------------------------------------------------------------- the button, and the line that says what to do next
@@ -169,7 +172,7 @@
   let btn = null, hint = null;
   const show = () => {
     if (!btn) return; btn.classList.toggle('on', !!(win || SP.armed)); btn.classList.toggle('spot', !!SP.spot && !SP.armed); btn.setAttribute('aria-expanded', String(!!win)); btn.title = SP.spot ? 'Spawn a character, species, animal or monster at the spot you clicked' : 'Spawn a character, species, animal or monster';
-    hint.hidden = !SP.armed; if (SP.armed) { hint.firstChild.textContent = `Click the map to place: ${SP.armed.label}. Hold Shift to place more than one.`; } if (win) { fill(); place(); }
+    hint.hidden = !SP.armed; if (SP.armed) { hint.firstChild.textContent = `Click the map to place: ${SP.armed.label}.${SP.armed.put ? '' : ' Hold Shift to place more than one.'}`; } if (win) { fill(); place(); }
   };
   const start = () => {
     const a = app(); btn = h('button', { id: 'btn-spawn', type: 'button', class: 'wbtn', 'aria-haspopup': 'dialog', onclick: () => (win ? close() : SP.armed ? disarm() : open()), html: ICON + '<span>Spawn</span>' });
