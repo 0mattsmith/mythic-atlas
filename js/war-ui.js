@@ -20,7 +20,7 @@
   S.play = () => {
     const w = world(); if (S.running || !canRun()) return;
     if (!S.timely(w)) { S.open('realms'); MA.dom.toast('There are no armies yet. Place some from the Armies tools, or let the app set up a war for you.'); return; }
-    ed().checkpoint(); W.state(w); S.running = true; S.last = performance.now(); S.saveT = S.last; S.panelT = 0; app().requestRender(); S.bar(); requestAnimationFrame(frame);
+    ed().checkpoint(); W.state(w); S.running = true; S.last = performance.now(); S.saveT = S.last; S.panelT = 0; S.panelNext = 0; app().requestRender(); S.bar(); requestAnimationFrame(frame);
   };
   S.pause = () => { if (!S.running) return; S.running = false; app().changed(); UI.refreshPanel(); S.bar(); S.refresh(); };
   S.toggle = () => (S.running ? S.pause() : S.play());
@@ -37,7 +37,7 @@
   };
   const shownBattle = (w, b) => app().dmMode || !b.sides.some((s) => s.ids.some((id) => { const m = w.markers.find((x) => x.id === id); return m && m.hidden; }));
   // keep the right-hand panel current while time runs, unless the user is typing or dragging in it
-  const livePanel = () => { const e = ed(); const o = e && e.getSel(); if (!o || UI.tab !== 'props' || app()._pointerDown) return; if (o.type !== 'army' && e.sel.type !== 'settlement') return; const p = $('#panel'); if (p.contains(document.activeElement) || p.matches(':active')) return; UI.refreshPanel(); };
+  const livePanel = () => { const e = ed(); const o = e && e.getSel(); if (!o || UI.tab !== 'props' || app()._pointerDown) return; if (o.type !== 'army' && e.sel.type !== 'settlement') return; const p = $('#panel'); if (p.contains(document.activeElement) || p.matches(':active')) return; const t = performance.now(); if (t < S.panelNext) return; UI.refreshPanel(); const cost = performance.now() - t; S.panelNext = t + cost + Math.min(4000, cost * 15); /* a long panel on a slow computer is refreshed less often, so that time runs smoothly */ };
   W.listeners.push((type, d) => {
     if (type === 'capture' || type === 'gone') S.redraw = true;
     if (type === 'gone' && app() && ed() && ed().sel && ed().sel.id === d.id) { ed().sel = null; UI.refreshPanel(); }

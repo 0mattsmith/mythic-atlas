@@ -163,7 +163,7 @@
         { label: 'Lock selection', check: lk === 'sel', tip: 'Cannot be selected; hover it to unlock or edit', action: () => MA.Lock.set(ed, type, o, 'sel') }] });
       items.push({ label: 'Move to layer', icon: 'stack', sub: [{ label: 'Its usual layer', check: !o.layer, action: () => L.moveTo(ed, o, null) }].concat(st.customLayers.map((c) => ({ label: c.name, check: o.layer === c.id, action: () => L.moveTo(ed, o, c.id) })), ['sep', { label: 'New layer…', icon: 'stack', action: () => L.newLayer(ed, o) }]) });
       items.push('sep');
-      items.push({ label: 'Delete', icon: 'trash-can', kbd: 'Del', danger: true, disabled: !!eff, tip: eff ? 'Unlock it first' : '', action: () => { ed.sel = { type, id: o.id }; ed.deleteSel(); } });
+      items.push({ label: 'Delete', icon: 'trash-can', kbd: 'Del', danger: true, disabled: !!eff && MA.Lock.chosen(ed, type, o), tip: eff ? 'It is locked, so you are asked first' : '', action: () => { ed.sel = { type, id: o.id }; ed.deleteSel(); } });
       return items;
     },
     groundItems(ed, wx, wy) {

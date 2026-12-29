@@ -203,7 +203,7 @@
         else if (hit) { const o = this.getSel(hit);
           if (o && o.group && !e.altKey && !this.inMulti(hit)) { const mem = this.groupMembers(o.group); if (mem.length > 1) this.setMulti(mem, { type: hit.type, id: hit.id }); }
           if (this.multiList() && this.inMulti(hit)) { this.downAt = [sx, sy]; this.moved = false; if (this.sel.id !== hit.id) { this.sel = { type: hit.type, id: hit.id }; this.app.ui.refreshPanel(); }
-            const items = this.multiList().filter((m) => !this.posLocked(m.type, m.o)).map((m) => ({ o: m.o, orig: origOf(m.o) })); this.drag = { kind: 'multimove', start: [wx, wy], items }; return; } }
+            const items = this.multiList().filter((m) => !this.posLocked(m.type, m.o)).map((m) => ({ o: m.o, orig: origOf(m.o) })); if (!items.length) { this.drag = this.panLocked(sx, sy); return; } this.drag = { kind: 'multimove', start: [wx, wy], items }; return; } }
         else if (this.multi) this.multi = null;
       }
       return oDown.call(this, e, wx, wy, sx, sy);

@@ -91,7 +91,7 @@
     wallIndex(f = this.F) { const m = new Map(); for (const w of this.walls(f)) m.set(segKey(w.points[0], w.points[1]), w); return m; }
     findWall(f, id) { return (f.lines || []).find((l) => l.id === id); }
     snapshot() { return JSON.stringify({ floors: this.it.floors, build: this.it.build, W: this.it.W, H: this.it.H }); }
-    checkpoint() { this.undoStack.push(this.snapshot()); if (this.undoStack.length > 150) this.undoStack.shift(); this.redoStack.length = 0; this.updateUndo(); }
+    checkpoint() { this.undoStack.push(this.snapshot()); if (this.undoStack.length > 600) this.undoStack.shift(); this.redoStack.length = 0; this.updateUndo(); }
     restore(s) { const o = JSON.parse(s); this.it.floors = o.floors; this.it.build = o.build; this.sel = null; if (!this.floorAt(this.active)) this.active = 0; this.rebuild(); this.refreshUi(); }
     undo() { if (!this.undoStack.length) return; this.redoStack.push(this.snapshot()); this.restore(this.undoStack.pop()); this.updateUndo(); }
     redo() { if (!this.redoStack.length) return; this.undoStack.push(this.snapshot()); this.restore(this.redoStack.pop()); this.updateUndo(); }

@@ -89,6 +89,7 @@
     if (closed) { out.push(mid(pts[n - 1], pts[0])); for (let i = 0; i < n; i++) seg(mid(pts[(i + n - 1) % n], pts[i]), pts[i], mid(pts[i], pts[(i + 1) % n])); return out; }
     out.push(pts[0].slice()); for (let i = 1; i < n - 1; i++) seg(i === 1 ? pts[0] : mid(pts[i - 1], pts[i]), pts[i], mid(pts[i], pts[i + 1])); out.push(pts[n - 1].slice()); return out; });
 
+  Links.findWay = findWay;
   const wetCell = (w, x, y) => { x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= w.W || y >= w.H) return true; const i = y * w.W + x; return w.elev[i] <= 0 || w.terrain[i] === T.lake; };
   Links.wet = wetCell;
   const GROUND = { grass: 1, plains: 1, farmland: 1.05, valley: 1, beach: 1.3, forest: 1.5, ancient: 1.9, hills: 1.8, desert: 1.4, dunes: 1.8, tundra: 1.4, snow: 1.7, marsh: 2.4, swamp: 3, mountains: 6, cliffs: 5, volcanic: 4, lake: 16 };
@@ -140,7 +141,7 @@
 { c = wet ? 16 : GROUND[key] || 1; const r = x < w.W - 1 ? w.elev[i + 1] - e : 0, d = y < w.H - 1 ? w.elev[i + w.W] - e : 0; if (!wet) c += Math.min(3, Math.hypot(r, d) * 0.06); }
       if (rv.has(i)) c += 7;
       for (const [s, F] of others) if (qOf(F, s, [x + 0.5, y + 0.5]) < 1.05) { c += 8; break; } // go round other places rather than through them
-      return 1 + (c - 1) * care; };
+      return 1 + (c - 1) * care + (wet ? 14 : 0); /* however direct it is, a road keeps out of lakes and the sea */ };
     const cl = (p) => [U.clamp(Math.floor(p[0]) - x0, 0, gw - 1), U.clamp(Math.floor(p[1]) - y0, 0, gh - 1)];
     const cells = findWay(gw, gh, cl(A), cl(B), cost); const pts = cells.map((c) => [c[0] + x0 + 0.5, c[1] + y0 + 0.5]); pts[0] = A; if (pts.length > 1) pts[pts.length - 1] = B; else pts.push(B);
     return relax(G.simplify(relax(pts, 3), 0.25), 0);
@@ -201,11 +202,11 @@
   // Links one end of a road or river that is already on the map to a settlement. The rest of its course stays where it is.
   // e: 'a' (its first point), 'b' (its last), or nothing for whichever free end is nearer.
   Links.attach = (w, ln, e, s) => {
-    const water = ln.kind === 'river';
+    const water = ln.kind === 'river', auto = !!ln.link && !Links.isManual(ln);
     if (!ln.link) Links.adopt(w, ln);
     const L = ln.link; if (L.a === s.id || L.b === s.id) return null; const d = (k) => { const p = endPoint(ln, k); return L[k] ? Infinity : Math.hypot(p[0] - s.x, p[1] - s.y); }; if (!e) e = d('a') <= d('b') ? 'a' : 'b'; if (L[e]) return null;
-    const auto = !Links.isManual(ln); L[e] = s.id; delete L['p' + e]; L['j' + e] = 'centre'; L['s' + e] = '';
-    if (auto) Links.retrace(w, ln); else Links.reend(w, ln, e); return e;
+    L[e] = s.id; delete L['p' + e]; L['j' + e] = 'centre'; L['s' + e] = '';
+    Links.reend(w, ln, e); if (auto) L.h = fingerprint(ln.points); return e;
   };
   // ends of roads and rivers that already touch or stop beside a settlement without being linked to it: [{ ln, e, s, d }], nearest first
   Links.loose = (w, ln, only) => {
@@ -292,17 +293,18 @@
   // a link moved along with its settlements by hand, as part of a selection: it is as settled as it was before
   Links.settled = (w, ln, orig) => { const L = ln.link, man = !!L.drawn || (L.h != null && Array.isArray(orig) && Array.isArray(orig[0]) && L.h !== fingerprint(orig)); for (const e of ['a', 'b']) if (!L[e]) L['p' + e] = endPoint(ln, e).slice(); if (!man) L.h = fingerprint(ln.points); L.at = frameSig(w, L); Links.extras(w, ln); };
   // Puts everything that was held where it belongs now that the settlements are somewhere else. Always works from what was
-  // remembered, so it can run on every step of a drag. Links still following their settings find a new route
-  // quick: in the middle of a drag that is getting slow, no route is planned: the old one is only taken to the new place
+  // remembered, so it can run on every step of a drag. No route is planned again: every course stays as it is, and only the end at
+  // the settlement is taken along (user, 2026-12-29). A new route is made only when it is asked for
+  // quick: in the middle of a drag that is getting slow, bridges and the like wait until the pointer rests
   // keep: roads and rivers keep the shape they had and are not planned again (Shift while dragging)
   Links.follow = (w, h, quick, keep) => {
     const pull = (ln, first, v) => { const p = first ? ln.points[0] : ln.points[ln.points.length - 1]; ln.points = reachTo(ln.points, first, [[p[0] + v[0], p[1] + v[1]]]); };
     for (const [ln, o] of h.held) { ln.points = o.points; if (o.link) ln.link = JSON.parse(o.link); for (const q of o.marks) { q.m.x = q.x; q.m.y = q.y; } }
     h.moved = keep ? new Map() : null; const shaped = (ln, q) => { ln.points = q.pts; h.moved.set(ln, q.move); };
     for (const [ln, o] of h.held) { if (keep && o.mid) { const s = stlById(w, o.mid.id), p = h.was.get(o.mid.id); if (s && (s.x !== p[0] || s.y !== p[1])) { shaped(ln, carry(ln, true, [s.x - p[0], s.y - p[1]], w, o.mid.s)); if (ln.link && !quick) { ln.link.at = frameSig(w, ln.link); Links.extras(w, ln); } } continue; }
-      if (!o.ends.length) continue; const L = ln.link; if (L && !quick && !keep && !Links.isManual(ln)) { Links.retrace(w, ln); continue; }
+      if (!o.ends.length) continue; const L = ln.link, auto = L && !Links.isManual(ln); // it goes on following its settings when those are changed
       const both = keep && o.ends.length === 2; // the whole line goes along
-      for (const e of o.ends) { const s = stlById(w, e.id), p = h.was.get(e.id); if (!s) continue; const v = [s.x - p[0], s.y - p[1]]; if (!v[0] && !v[1]) continue; if (both) { shaped(ln, { pts: ln.points.map((q) => round([q[0] + v[0], q[1] + v[1]])), move: () => v }); break; } if (keep) shaped(ln, carry(ln, e.first, v, w)); else pull(ln, e.first, v); } if (L && !quick) { L.at = frameSig(w, L); Links.extras(w, ln); } }
+      for (const e of o.ends) { const s = stlById(w, e.id), p = h.was.get(e.id); if (!s) continue; const v = [s.x - p[0], s.y - p[1]]; if (!v[0] && !v[1]) continue; if (both) { shaped(ln, { pts: ln.points.map((q) => round([q[0] + v[0], q[1] + v[1]])), move: () => v }); break; } if (keep) shaped(ln, carry(ln, e.first, v, w)); else pull(ln, e.first, v); } if (auto && !keep) L.h = fingerprint(ln.points); if (L && !quick) { L.at = frameSig(w, L); Links.extras(w, ln); } }
     channels(w, h.ids);
   };
 
@@ -407,9 +409,11 @@
       if (L.at && Links.isManual(ln)) for (const [e, i] of [['a', 0], ['b', 3]]) if (!L[e] && L['p' + e]) { const p = endPoint(ln, e); L['p' + e] = p.slice(); L.at[i] = p[0]; L.at[i + 1] = p[1]; } // a free end is wherever the user left it
       const a = endOf(w, L, 'a'), b = endOf(w, L, 'b'); if (!a || !b) { delete ln.link; w.markers = w.markers.filter((m) => m.linkOf !== ln.id || m.type !== 'boathouse'); changed = true; continue; }
       if (ln.kind === 'border') { delete ln.link; continue; }
-      const sig = frameSig(w, L); if (L.at && sig.every((v, i) => Math.abs(v - L.at[i]) < 0.002)) continue; changed = true;
-      if (!Links.isManual(ln) || !L.at) { Links.retrace(w, ln); continue; }
-      const da = [sig[0] - L.at[0], sig[1] - L.at[1]], db = [sig[3] - L.at[3], sig[4] - L.at[4]]; const c = cumLen(ln.points), T1 = c[c.length - 1] || 1; ln.points = ln.points.map((p, i) => { let t = c[i] / T1; if (L.flow === 'ba') t = 1 - t; return round([p[0] + da[0] * (1 - t) + db[0] * t, p[1] + da[1] * (1 - t) + db[1] * t]); }); L.at = sig; Links.extras(w, ln);
+      // only where its ends are counts here, never how big a settlement is or what stands near it
+      const sig = frameSig(w, L); if (!L.at && ln.points.length > 1) L.at = sig; if (L.at && [0, 1, 3, 4].every((i) => Math.abs(sig[i] - L.at[i]) < 0.002)) continue; changed = true; const auto = !Links.isManual(ln);
+      if (!L.at) { Links.retrace(w, ln); continue; }
+      for (const [e, i] of [['a', 0], ['b', 3]]) { const v = [sig[i] - L.at[i], sig[i + 1] - L.at[i + 1]]; if (Math.hypot(v[0], v[1]) < 0.002) continue; const p = endPoint(ln, e); ln.points = reachTo(ln.points, p === ln.points[0], [[p[0] + v[0], p[1] + v[1]]]); }
+      if (auto) L.h = fingerprint(ln.points); L.at = sig; Links.extras(w, ln);
     }
     const n0 = w.markers.length + w.lines.length; w.markers = w.markers.filter((m) => !m.linkOf || lines.has(m.linkOf)); channels(w, w.lines.filter((l) => l.channelOf).map((l) => l.channelOf)); if (w.markers.length + w.lines.length !== n0) changed = true;
     return changed;
@@ -451,13 +455,14 @@
     if (nCache && nCache.w === w && nCache.sig === sig) return nCache.net;
     const nodes = new Map(); const edge = (a, b, e) => { if (a === b) return; (nodes.get(a) || nodes.set(a, []).get(a)).push(Object.assign({ to: b }, e)); (nodes.get(b) || nodes.set(b, []).get(b)).push(Object.assign({ to: a }, e, { rev: !e.rev, days: e.back })); };
     const X = Links.crossings(w).filter((c) => { const k = Links.getCross(c.a, c.b); return !k || k.mode === 'join'; }); const mi = +w.settings.milesPerCell || 5; const frames = w.settlements.map((s) => [s, frameOf(w, s)]);
-    const rivers = w.lines.filter((l) => l.kind === 'river' && l.points.length > 1).map((ln) => { const pts = curve(ln); return { ln, pts, cum: cumLen(pts) }; });
-    for (const ln of w.lines) { if (ln.kind === 'border' || ln.points.length < 2) continue; const pts = curve(ln), cum = cumLen(pts), L = cum[cum.length - 1]; const st = styleOf(ln), river = ln.kind === 'river'; const stops = [];
-      for (const [s, F] of frames) { const r = nearestOn(pts, cum, s.x, s.y); const p = at(pts, cum, r.s); const tied = ln.link && (ln.link.a === s.id || ln.link.b === s.id); if (tied || ln.channelOf === s.id || qOf(F, s, p) < 1.02) { if (ln.channelOf === s.id) { for (const g of gatedAt(w, s.id)) { const e = endPoint(g, g.link.a === s.id ? 'a' : 'b'); stops.push([nearestOn(pts, cum, e[0], e[1]).s, 'g:' + s.id + ':' + g.id]); } }
+    const boxOf = (pts) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; } return { x0, y0, x1, y1 }; }, off = (B, x, y, rx, ry) => B.x0 > x + rx || B.x1 < x - rx || B.y0 > y + ry || B.y1 < y - ry; // a line whose box is further off than that can not come within reach
+    const rivers = w.lines.filter((l) => l.kind === 'river' && l.points.length > 1).map((ln) => { const pts = curve(ln); return { ln, pts, cum: cumLen(pts), box: boxOf(pts) }; });
+    for (const ln of w.lines) { if (ln.kind === 'border' || ln.points.length < 2) continue; const pts = curve(ln), cum = cumLen(pts), L = cum[cum.length - 1]; const st = styleOf(ln), river = ln.kind === 'river', box = boxOf(pts); const stops = [];
+      for (const [s, F] of frames) { const tied = ln.link && (ln.link.a === s.id || ln.link.b === s.id); if (!tied && ln.channelOf !== s.id && off(box, s.x, s.y, F.rx * 1.03, F.ry * 1.03)) continue; const r = nearestOn(pts, cum, s.x, s.y); const p = at(pts, cum, r.s); if (tied || ln.channelOf === s.id || qOf(F, s, p) < 1.02) { if (ln.channelOf === s.id) { for (const g of gatedAt(w, s.id)) { const e = endPoint(g, g.link.a === s.id ? 'a' : 'b'); stops.push([nearestOn(pts, cum, e[0], e[1]).s, 'g:' + s.id + ':' + g.id]); } }
         else if (river && tied && (ln.link.a === s.id ? ln.link.ja : ln.link.jb) === 'gated') { const e = endPoint(ln, ln.link.a === s.id ? 'a' : 'b'), g = 'g:' + s.id + ':' + ln.id; stops.push([nearestOn(pts, cum, e[0], e[1]).s, g]); edge(g, 's:' + s.id, { gate: true, miles: 0, days: 0, back: 0, mode: 'boat' }); } // boats call at the boathouse, but only the channel leads past the town
         else stops.push([r.s, 's:' + s.id]); } }
       if (!river) for (const c of X) if (c.a === ln || c.b === ln) stops.push([c.a === ln ? c.sa : c.sb, 'x:' + pairKey(c.a, c.b) + ':' + c.x.toFixed(2)]);
-      if (river) for (const o of rivers) { if (o.ln === ln) continue; for (const [P, Q, mine] of [[{ pts, cum }, o, true], [o, { pts, cum }, false]]) { const e = P.pts[P.pts.length - 1], r = nearestOn(Q.pts, Q.cum, e[0], e[1]); if (r.d < 0.6) stops.push([mine ? L : r.s, 'r:' + (mine ? ln.id : o.ln.id)]); } } // a tributary meets its river
+      if (river) for (const o of rivers) { if (o.ln === ln) continue; for (const [P, Q, mine] of [[{ pts, cum }, o, true], [o, { pts, cum, box }, false]]) { const e = P.pts[P.pts.length - 1]; if (off(Q.box, e[0], e[1], 0.61, 0.61)) continue; const r = nearestOn(Q.pts, Q.cum, e[0], e[1]); if (r.d < 0.6) stops.push([mine ? L : r.s, 'r:' + (mine ? ln.id : o.ln.id)]); } } // a tributary meets its river
       if (river && Sea) for (const m of Sea.mouths(w, ln, pts, cum)) { mouths.push(m); stops.push([m[0], m[1]]); }
       stops.sort((p, q) => p[0] - q[0]);
       for (let i = 1; i < stops.length; i++) { const d = Math.max(0.01, (stops[i][0] - stops[i - 1][0]) * mi); const s0 = stops[i - 1][0], s1 = stops[i][0]; const slow = !SE ? [1, 1] : river ? SE.riverSpeed(w) : [SE.roadSpeed(w, ln, pts, s0, s1)]; const down = d / st.speed / slow[0], up = river ? d / (st.speed * 0.55) / slow[1] : down; let fits = 2; if (river) { fits = Links.limits(w, ln, s0, s1).fits; if (fits < 0) continue; } else if (ln.barred || crossingsOn(w, ln, pts, cum).some((q) => (q.m.barred || (SE && SE.flooded(w, q.m))) && q.s >= s0 && q.s <= s1)) continue; edge(stops[i - 1][1], stops[i][1], { ln, s0, s1, miles: d, days: down, back: up, mode: river ? 'boat' : 'road', fits }); } }

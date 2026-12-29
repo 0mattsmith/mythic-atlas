@@ -45,7 +45,7 @@
 
   // ---------------------------------------------------------------- rolling
   const start = (ed) => { const S = stateOf(ed), cur = ed.snap(), alike = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]), same = (s) => (typeof s === 'string' ? s === cur : s.vec === cur.vec && alike(s.terrain, cur.terrain) && alike(s.elev, cur.elev)); ed.checkpoint(); if (S.base && S.rolls.some(same)) { ed.restore(S.base); return; } S.base = cur; S.rolls = []; };
-  const land = (ed) => ({ held: (type, o) => type !== 'label' && ed.posLocked(type, o), hand: track(ed).m, keep: keepMask(ed.world) });
+  const land = (ed) => ({ held: (type, o) => type !== 'label' && MA.Lock.chosen(ed, type, o), hand: track(ed).m, keep: keepMask(ed.world) });
   const optsOf = (S) => Object.assign({ change: S.change, all: S.all }, S.what);
   RR.roll = (ed, everything) => {
     const S = stateOf(ed); if (!Object.values(S.what).some(Boolean)) { toast('Tick at least one thing to reroll.'); return null; } let area = S.area;

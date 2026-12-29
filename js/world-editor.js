@@ -153,13 +153,13 @@
       const t = this.tool; this.downAt = [sx, sy]; this.moved = false;
       if (t === 'select') {
         if (this.lockButtonDown(sx, sy)) return;
-        if (this.sel && this.lockOf(this.sel.type, this.getSel()) === 'sel' && MA.geom.pointInPoly(wx, wy, this.outlineOf(this.sel.type, this.getSel()))) { this.drag = { kind: 'locked' }; return; }
+        if (this.sel && this.lockOf(this.sel.type, this.getSel()) === 'sel' && MA.geom.pointInPoly(wx, wy, this.outlineOf(this.sel.type, this.getSel()))) { this.drag = this.panLocked(sx, sy); return; }
         if (this.lockHover) { if (this.sel) this.select(null); if (this.lockHover.type === 'label' && MA.WorldExtras && MA.WorldExtras.crossingClick(this, wx, wy, sx, sy)) return; this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam } }; return; }
         const ln = this.sel && this.sel.type === 'line' ? this.getSel() : null;
         if (ln && !this.posLocked('line', ln)) { const z = this.view.cam.z; const vi = ln.points.findIndex((p) => Math.hypot(p[0] - wx, p[1] - wy) < 7 / z); if (vi >= 0) { this.drag = { kind: 'vertex', obj: ln, vi }; return; } }
         const hit = this.hitTest(wx, wy);
         if ((!hit || hit.type === 'line') && MA.WorldExtras && MA.WorldExtras.crossingClick(this, wx, wy, sx, sy)) return;
-        if (hit) { if (!this.sel || this.sel.id !== hit.id) this.select(hit); const o = this.getSel(); if (this.posLocked(hit.type, o)) { this.drag = { kind: 'locked' }; return; } this.drag = { kind: 'move', obj: o, type: hit.type, start: [wx, wy], orig: hit.type === 'line' ? o.points.map((p) => p.slice()) : [o.x, o.y] }; }
+        if (hit) { if (!this.sel || this.sel.id !== hit.id) this.select(hit); const o = this.getSel(); if (this.posLocked(hit.type, o)) { this.drag = this.panLocked(sx, sy); return; } this.drag = { kind: 'move', obj: o, type: hit.type, start: [wx, wy], orig: hit.type === 'line' ? o.points.map((p) => p.slice()) : [o.x, o.y] }; }
         else { if (this.sel) this.select(null); this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam } }; }
         return;
       }
@@ -181,7 +181,7 @@
       if (this.downAt && Math.hypot(sx - this.downAt[0], sy - this.downAt[1]) > 4) this.moved = true;
       if (this.lineDraft && this.lineDraft.pressed && this.moved) { const ld = this.lineDraft; ld.free = true; const lp = ld.points[ld.points.length - 1]; if (Math.hypot(wx - lp[0], wy - lp[1]) > 0.6) ld.points.push([wx, wy]); this.app.requestOverlay(); return; }
       if (!d) { if (this.lineDraft || this.isBrush() || this.tool === 'eraser') this.app.requestOverlay(); let hv = this.tool === 'select' ? this.hitTest(wx, wy) : null; if (this.tool === 'select') { if (this.trackLockHover(wx, wy, sx, sy, hv)) hv = null; } else if (this.lockHover) { this.lockHover = null; this.app.requestOverlay(); } if ((hv && hv.id) !== (this.hover && this.hover.id)) { this.hover = hv; this.app.requestOverlay(); } this.app.canvas.style.cursor = this.hover || this._lockBtnHover ? 'pointer' : ''; this.app.hoverTip(this.hover && this.hover.type === 'settlement' ? this.getSel(this.hover) : null, sx, sy); return; }
-      if (d.kind === 'locked') { if (this.moved && !d.told) { d.told = true; MA.dom.toast('Locked in place: it can be edited but not moved.'); } return; }
+      if (d.kind === 'pan' && d.locked && this.moved && !d.told) { d.told = true; this.sayLocked(); }
       if (d.kind === 'pan') { this.view.cam.x = d.cam.x - (sx - d.start[0]) / this.view.cam.z; this.view.cam.y = d.cam.y - (sy - d.start[1]) / this.view.cam.z; }
       else if (d.kind === 'move' && this.moved) { if (!d.cp) { this.checkpoint(); d.cp = true; } const dx = wx - d.start[0], dy = wy - d.start[1]; if (d.type === 'line') d.obj.points = d.orig.map((p) => [p[0] + dx, p[1] + dy]); else { d.obj.x = U.clamp(d.orig[0] + dx, 0, this.world.W); d.obj.y = U.clamp(d.orig[1] + dy, 0, this.world.H); } }
       else if (d.kind === 'vertex') { if (!d.cp) { this.checkpoint(); d.cp = true; } const pts = d.obj.points.map((p) => p.slice()); pts[d.vi] = [wx, wy]; d.obj.points = pts; }
@@ -218,7 +218,7 @@
       if (e.key === ']') { this.brush = Math.min(40, this.brush < 0.8 ? this.brush * 1.3 : this.brush < 3 ? this.brush + 0.5 : Math.floor(this.brush) + 1); this.app.ui.refreshPanel(); this.app.requestRender(); return true; }
       return false;
     }
-    eraseAt(wx, wy) { const hit = this.hitTest(wx, wy); if (!hit) { const lk = !this.moved && this.hitTest(wx, wy, 'locked'); if (lk && MA.Lock.startsLocked(lk.type, this.getSel(lk))) MA.dom.toast('That label is locked. Hover it with the Select tool to unlock it, or unlock all labels in the Layers tab.'); return; } if (this.posLocked(hit.type, this.getSel(hit))) return; this.sel = hit; this.deleteSel(); }
+    eraseAt(wx, wy) { const hit = this.hitTest(wx, wy); if (!hit) { const lk = !this.moved && this.hitTest(wx, wy, 'locked'); if (lk && MA.Lock.startsLocked(lk.type, this.getSel(lk))) MA.dom.toast('That label is locked. Hover it with the Select tool to unlock it, or unlock all labels in the Layers tab.'); return; } if (this.posLocked(hit.type, this.getSel(hit))) { if (!this.moved) this.sayLocked('erase'); return; } this.sel = hit; this.deleteSel(); }
     placeSettlement(type, wx, wy) {
       if (wx < 0 || wy < 0 || wx > this.world.W || wy > this.world.H) return; this.checkpoint(); const r = U.rng((Math.random() * 1e9) | 0);
       const s = { id: U.uid('stl'), name: MA.names.place(r), type, x: wx, y: wy, townId: null, notes: '', hidden: false };
@@ -335,7 +335,7 @@
       return out.slice(0, 30);
     }
     flyTo(o, type) { this.app.animateCam(this.view, { x: o.x, y: o.y, z: Math.max(this.view.cam.z, 10) }, 650); this.select({ type, id: o.id }); }
-    layerList() { return [['terrain', 'Terrain'], ['symbols', 'Mountains & forests'], ['rivers', 'Rivers'], ['roads', 'Roads & trails'], ['borders', 'Borders'], ['settlements', 'Settlements'], ['markers', 'Markers'], ['grid', 'Grid'], ...MA.NameLayers.list]; }
+    layerList() { return [['terrain', 'Terrain'], ['symbols', 'Mountains & forests'], ['rivers', 'Rivers, lakes & seas'], ['roads', 'Roads & trails'], ['borders', 'Borders'], ['settlements', 'Settlements'], ['markers', 'Markers'], ['grid', 'Grid'], ...MA.NameLayers.list]; }
     exportCanvas(maxSide = 4096) {
       const live = this.renderer; if (live.opts.live && MA.Speed.light()) { this.renderer = new MA.WorldRenderer(this.world, {}); try { return this.exportCanvas(maxSide); } finally { this.renderer = live; } } // the map on screen is drawn lighter, its pictures are not
       this.renderer.flush(); this.renderer.finish();

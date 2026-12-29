@@ -206,7 +206,7 @@
     zoomBy(f) { this.flyTo(this.cam.lat, this.cam.lon, this.cam.a * f, 220); }
 
     // ---------- changes, with undo ----------
-    checkpoint() { this.undoS.push(JSON.stringify(A.data)); if (this.undoS.length > 80) this.undoS.shift(); this.redoS.length = 0; }
+    checkpoint() { this.undoS.push(JSON.stringify(A.data)); if (this.undoS.length > 1000) this.undoS.shift(); this.redoS.length = 0; }
     commit() { A.save(); MA.ui.updateBreadcrumb(); this.panels(); }
     step(from, to) { if (!from.length) { MA.dom.toast(from === this.undoS ? 'Nothing to undo.' : 'Nothing to redo.'); return; } const old = this.planet; to.push(JSON.stringify(A.data)); A.data = JSON.parse(from.pop()); A.save(); this.planet = A.planet(old.id) || A.data.planets[0]; MA.ui.updateBreadcrumb();
       if (this.planet.id !== old.id || this.planet.theme !== old.theme || G.Field.key(this.planet) !== this.fieldKey) { this.showPlanet(); return; } // otherwise nothing big has to be drawn again

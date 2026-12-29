@@ -54,6 +54,7 @@
       for (const l of t.lines || []) { if (l.hidden) continue; H.text(l.kind); H.text(l.color); H.num(l.width); H.num(l.closed ? 1 : 0); points(l.points); }
       for (const p of t.polys || []) { if (p.hidden) continue; H.text(p.kind); H.text(p.color); points(p.points); for (const q of p.holes || []) points(q); }
     }
+    P.wildText(H, w, s); P.quayText(H, w, s, t, s.x, s.y, 8);
     // the land and the roads around it, as far as they matter in the picture
     const x0 = Math.max(0, Math.floor(s.x - NEAR)), x1 = Math.min(w.W - 1, Math.ceil(s.x + NEAR)), y0 = Math.max(0, Math.floor(s.y - NEAR)), y1 = Math.min(w.H - 1, Math.ceil(s.y + NEAR));
     for (let y = y0; y <= y1; y++) for (let x = x0, c = y * w.W + x0; x <= x1; x++, c++) H.num(w.terrain[c] * 7 + w.elev[c]);
@@ -90,7 +91,8 @@
   };
   // the light of a settlement: clear daylight, but damaged places keep their storm, swamps their mist, and pirates and wizards the dusk
   P.shot = (w, s) => { const T = MA.TERRAIN[w.terrain[Math.floor(U.clamp(s.y, 0, w.H - 1)) * w.W + Math.floor(U.clamp(s.x, 0, w.W - 1))]] || {}; return s.wreck || /^(ruins|abandoned|ghost_town|destroyed|flooded|wizard_enclave|pirate_cove)$/.test(s.type) || /^(swamp|marsh)$/.test(T.key) ? {} : { high: 1, pool: 1, open: P.openness(w, s.x, s.y) }; };
-  P.brief = (w, s) => (s.vista ? V().brief(w, s) : Object.assign(P.pack(w, s, planOf(w, s)), { shot: P.shot(w, s) }));
+  P.brief = (w, s) => (s.vista ? V().brief(w, s) : wilder(w, s, Object.assign(P.pack(w, s, planOf(w, s)), { shot: P.shot(w, s) })));
+  const wilder = (w, s, b) => { b.world.wild = V().wildOn(w, s) ? V().wild(w, s) : []; return b; };
   // a bridge whose far bank lies off the plan: on the plan it is the part that fits, in a picture it is the whole bridge. In feet of the plan
   P.whole = (w, s, t, o) => {
     const m = o.cutOf && MA.Crossings && o.cutOf === [o.x, o.y, o.h, o.rot].join() && w.markers.find((q) => q.id === o.fromCross && !q.hidden); if (!m) return null;
@@ -102,14 +104,28 @@
     const pts = (out[0].length ? out[0].slice(1).reverse() : [far(l[0], l[1])]).concat(l, out[1].length ? out[1].slice(1) : [far(l[n], l[n - 1])]), run = (q) => q.reduce((v, p, i) => (i ? v + Math.hypot(p[0] - q[i - 1][0], p[1] - q[i - 1][1]) : 0), 0), len = run(l);
     return { high, along: { pts, s: run(pts.slice(0, pts.indexOf(l[0]) + 1)) + len / 2, len } };
   };
+  // ---- built walls along the water (Edge of the water). The painter finds the edge itself, in the water as it paints it (quays in js/postcard/land.js);
+  // it is told which water has a wall, of what: on the plan by `quay` on a shape or line, around it by world.quays in cells
+  const walled = (o) => (MA.Water.rec(o).bank || {}).style === 'wall';
+  const quaysNear = (w, x, y, far) => { const W = MA.Water, wt = w.water, out = []; if (!wt || !wt.bodies || !W.area) return out; for (const id in wt.bodies) { const b = wt.bodies[id]; if (!b || !walled(b)) continue; const q = W.area(w, +id); if (q.n && q.x0 < x + far && q.x1 > x - far && q.y0 < y + far && q.y1 > y - far) out.push([+id, b, q]); } return out; };
+  const quayRings = (w, b) => { const W = MA.Water, s = W.shapeOf && W.shapeOf(w, b, 260000); return s ? W.trace(s.on, s.gw, s.gh).filter((r) => Math.abs(r.area) >= 3).map((r) => W.ringPoints(r, 1, 0.6).map((p) => [s.x0 + (p[0] - 1) / s.k, s.y0 + (p[1] - 1) / s.k])) : []; };
+  const planQuays = (w, s, t) => { const m = new Map(); if (MA.Water.townItems) for (const it of MA.Water.townItems(t, s, w)) m.set(it.o, it.p.bank.style === 'wall' ? it.p.bank.wall : 'none'); return m; };
+  // for the keys: only walls that somebody chose. Rivers and canals of a town have one by themselves; that alone is no reason to paint an old picture again
+  // the animals and monsters, if this Vista shows them (V.wild in js/vistas.js)
+  P.wildText = (H, w, s, c) => { if (!V().wildOn || !V().wildOn(w, s)) return; for (const g of V().wild(w, s, c)) { H.text('wild' + g.t.id + (g.t.form || g.t.kind) + g.t.color + g.t.L); H.num(g.t.n); for (const p of g.pts || [g.home]) { H.num(p[0]); H.num(p[1]); } } };
+  P.quayText = (H, w, s, t, x, y, far) => {
+    const W = MA.Water, M = w.water && w.water.mask, of = (b) => W.props(b, w).bank.wall; for (const o of t ? (t.polys || []).concat(t.lines || []) : []) if (!o.hidden && W.isTownWater(o) && walled(o)) { H.text('quay' + of(o)); H.num(o.points[0][0]); H.num(o.points[0][1]); H.num(o.points.length); }
+    for (const [id, b, q] of quaysNear(w, x, y, far)) { H.text('quay' + of(b)); H.num(id); H.num((b.cuts || []).length); for (let j = Math.max(q.y0, Math.floor(y - far)); j <= Math.min(q.y1, y + far); j++) for (let i = Math.max(q.x0, Math.floor(x - far)); i <= Math.min(q.x1, x + far); i++) if (M[j * w.W + i] === id) H.num(j * w.W + i); }
+    for (const l of w.lines) if (l.kind === 'river' && !l.hidden && walled(l) && l.points.some((p) => Math.abs(p[0] - x) < far && Math.abs(p[1] - y) < far)) { H.text('quay' + of(l)); H.text(l.id); }
+  };
   P.pack = (w, s, t) => {
-    const S = MA.Seasons, W = MA.Water, now = S ? S.of(w) : 'summer', F = MA.ThroughRoads.frame(w, s, t), seen = (o) => !o.hidden; let grid = null, iced = false;
+    const S = MA.Seasons, W = MA.Water, now = S ? S.of(w) : 'summer', F = MA.ThroughRoads.frame(w, s, t), seen = (o) => !o.hidden; let grid = null, iced = false; const quay = planQuays(w, s, t);
     if (now === 'winter') { const d = Math.max(1, Math.max(w.W, w.H) / 150), gw = Math.ceil(w.W / d), gh = Math.ceil(w.H / d), v = new Float32Array(gw * gh); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) v[y * gw + x] = S.coverAt(w, Math.min(w.W - 1, (x + 0.5) * d), Math.min(w.H - 1, (y + 0.5) * d)); grid = { d, w: gw, h: gh, v }; iced = !!(S.townIced && W.townItems(t, s, w).some((it) => S.townIced(w, s, t, it))); }
     return {
       data: { T: MA.T, TERRAIN: Object.fromEntries(Object.entries(MA.TERRAIN).map(([k, v]) => [k, { key: v.key }])), BUILDINGS: Object.fromEntries(Object.entries(MA.BUILDINGS).map(([k, v]) => [k, flat(v)])) },
       k: F.k, stl: flat(s, { boggy: MA.Water.boggy && MA.Water.boggy(w, s) ? 1 : 0, wreck: s.wreck ? 1 : 0, empty: MA.Decay && MA.Decay.empty(s) ? 1 : 0 }), seasons: { now, town: S && S.townCover ? S.townCover(w, s, t) : 0, grid, iced },
-      town: flat(t, { objects: t.objects.filter((o) => seen(o) && o.kind !== 'npc' && o.kind !== 'label').map((o) => flat(o, Object.assign({ ground: ground(w, s, o, true) }, P.whole(w, s, t, o), P.tall(w, s, t, o), MA.Decay && MA.Decay.look(s, o)))), lines: (t.lines || []).filter(seen).map((l) => flat(l, { points: l.points })), polys: (t.polys || []).filter(seen).map((p) => flat(p, { points: p.points, holes: p.kind === 'water' && W.holesOf ? W.holesOf(p) : p.holes || [] })) }),
-      world: { W: w.W, H: w.H, terrain: w.terrain, elev: w.elev, settings: { season: now }, lines: w.lines.filter((l) => l.kind === 'river' && seen(l) && l.points && l.points.length > 1).map((l) => ({ id: l.id, kind: 'river', points: l.points, wide: W.riverWidth(l), hills: W.hillsOf ? W.hillsOf(l) : '' })) },
+      town: flat(t, { objects: t.objects.filter((o) => seen(o) && o.kind !== 'npc' && o.kind !== 'label').map((o) => flat(o, Object.assign({ ground: ground(w, s, o, true) }, P.whole(w, s, t, o), P.tall(w, s, t, o), MA.Decay && MA.Decay.look(s, o)))), lines: (t.lines || []).filter(seen).map((l) => flat(l, { points: l.points, quay: quay.get(l) })), polys: (t.polys || []).filter(seen).map((p) => flat(p, { points: p.points, quay: quay.get(p), holes: p.kind === 'water' && W.holesOf ? W.holesOf(p) : p.holes || [] })) }),
+      world: { W: w.W, H: w.H, terrain: w.terrain, elev: w.elev, settings: { season: now }, quays: quaysNear(w, s.x, s.y, 40).map(([, b]) => ({ wall: W.props(b, w).bank.wall, rings: quayRings(w, b) })), lines: w.lines.filter((l) => l.kind === 'river' && seen(l) && l.points && l.points.length > 1).map((l) => ({ id: l.id, kind: 'river', points: l.points, wide: W.riverWidth(l), hills: W.hillsOf ? W.hillsOf(l) : '', quay: walled(l) ? W.props(l, w).bank.wall : '' })) },
     };
   };
   // The painter has a thread of its own. Where a browser does not allow that for a page opened from a folder, it works here, in small steps.
@@ -253,7 +269,7 @@
   const save = async (s) => { const w = world(), cv = P.on(w) ? await P.make(w, s) : await shown(w, s); if (!cv) { MA.dom.toast(`The ${N.a} could not be painted.`, 'error', 4000); return; } cv.toBlob((b) => MA.storage.download(b, MA.storage.safeName((s.name || 'settlement') + ' ' + N.a) + '.jpg'), 'image/jpeg', 0.94); };
   const tools = (s) => h('div', { class: 'pc-tools' }, MA.app.dmMode ? h('button', { type: 'button', class: 'btn', title: 'Paint it from another side', onclick: () => turn(s) }, 'Another view') : null, h('button', { type: 'button', class: 'btn', title: `Save this ${N.a} as a picture`, onclick: () => save(s) }, 'Save picture'));
   P.figure = (s, opt) => {
-    opt = opt || {}; const more = h('div', { class: 'pc-more' }), box = h(opt.big ? 'div' : 'button', opt.big ? { class: 'pc-box' } : { type: 'button', class: 'pc-box', title: 'See it large', onclick: () => { if (box.querySelector('.pc-img')) P.open(s); } }), el = h('figure', { class: 'postcard' + (opt.cls ? ' ' + opt.cls : '') }, box, more, tools(s)), f = { el, box, more, s, side: opt.side || 760, born: Date.now(), shown: '', seen: '' }; live.add(f); const w = world(), img = mem.get(P.key(w, s)); if (img && document.fonts.check('700 40px Cinzel')) { f.shown = about(w, s); swap(f, P.card(w, s, img, f.side)); } else fill(f); return el;
+    opt = opt || {}; const more = h('div', { class: 'pc-more' }), box = h(opt.big ? 'div' : 'button', opt.big ? { class: 'pc-box' } : { type: 'button', class: 'pc-box', title: 'See it large', onclick: () => { if (box.querySelector('.pc-img')) P.open(s); } }), el = h('figure', { class: 'postcard' + (opt.cls ? ' ' + opt.cls : '') }, box, more, tools(s)), tick = opt.big ? null : V().wildTick(s, () => { if (!P.on(world()) && el.querySelector('.pc-img')) P.create(s); }), f = { el, box, more, s, side: opt.side || 760, born: Date.now(), shown: '', seen: '' }; if (tick) el.append(tick); live.add(f); const w = world(), img = mem.get(P.key(w, s)); if (img && document.fonts.check('700 40px Cinzel')) { f.shown = about(w, s); swap(f, P.card(w, s, img, f.side)); } else fill(f); return el;
   };
   P.open = (s) => P.view(s);
   // large, over everything. cv: a finished card, for what does not keep itself up to date

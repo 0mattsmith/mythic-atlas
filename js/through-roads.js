@@ -12,9 +12,11 @@
   const TR = MA.ThroughRoads = {
     CELL, FT, CUT,
     size(stl, town) { if (town) return [town.W, town.H]; const d = MA.SETTLEMENTS[stl.type] || MA.SETTLEMENTS.village; return (d.size || [960, 720]).slice(); },
+    // How big a settlement is on the map depends on the room it had when it was placed. stl.fit remembers that (js/held.js writes it
+    // down), so it never grows or shrinks because something else is put near it
     frame(world, stl, town) {
       const [W, H] = TR.size(stl, town); let nearest = 1e9; for (const o of world.settlements) if (o !== stl) nearest = Math.min(nearest, Math.hypot(o.x - stl.x, o.y - stl.y) * CELL);
-      const Wm = W * FT, Hm = H * FT; const scale = U.clamp(nearest * 0.48 / (Math.hypot(Wm, Hm) / 2), 0.45, 1); const k = CELL / (FT * scale); // town feet per world cell
+      const Wm = W * FT, Hm = H * FT; const scale = stl.fit > 0 ? stl.fit : U.clamp(nearest * 0.48 / (Math.hypot(Wm, Hm) / 2), 0.45, 1); const k = CELL / (FT * scale); // town feet per world cell
       return { W, H, k, scale, toTown: (cx, cy) => [(cx - stl.x) * k + W / 2, (cy - stl.y) * k + H / 2], toCell: (fx, fy) => [(fx - W / 2) / k + stl.x, (fy - H / 2) / k + stl.y], rx: W / 2 / k, ry: H / 2 / k };
     },
     // pieces of world roads / trails inside the settlement, in town feet

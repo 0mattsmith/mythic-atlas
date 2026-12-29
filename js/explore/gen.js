@@ -230,7 +230,7 @@
       const cx = stl.x * CELL, cz = stl.y * CELL; let Wm = town.W * X.FT, Hm = town.H * X.FT;
       let nearest = 1e9; for (const o of stls) if (o !== stl) nearest = Math.min(nearest, Math.hypot(o.x - stl.x, o.y - stl.y) * CELL);
       const matched = !!(SHORE && town.waterSig); // its plan shows the map's own water, in the same place
-      const scale = U.clamp(nearest * 0.48 / (Math.hypot(Wm, Hm) / 2), 0.45, 1);
+      const scale = stl.fit > 0 ? stl.fit : U.clamp(nearest * 0.48 / (Math.hypot(Wm, Hm) / 2), 0.45, 1);
       Wm *= scale; Hm *= scale;
       // rotation: ports turn their harbour toward the real sea; others keep north up
       let rot = 0; const waterPolys = (town.polys || []).filter((p) => p.kind === 'water'); let link = null;

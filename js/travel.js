@@ -3,7 +3,7 @@
    to roads, use rivers and sail from harbours.
 
    A journey
-     trip = { id, days, miles, horse, group, from: { map, name, x, y, id }, to: { map, name, x, y, id }, legs: [leg], noted: how many `by` are done }
+     trip = { id, days, miles, horse, go: how an animal or monster gets about by itself (T.gaitOf), group, from: { map, name, x, y, id }, to: { map, name, x, y, id }, legs: [leg], noted: how many `by` are done }
      leg  = { map: id of the map it is on ('' where no map covers the Earth), name, a, b: days into the trip, miles,
               pts: [[x, y]] in that map's cells ([lat, lon] without a map), t: days into the trip at each point, k: what leads to the
               next point (0 land, 1 sea, 2 river), by: [{ t, n: name, id, x: 1 if it was hidden, m: 1 for a marker, s: 1 if they stop there }] }
@@ -21,7 +21,7 @@
 'use strict';
 (function (MA) {
   const U = MA.util, { toast } = MA.dom, UI = MA.ui, W = MA.War, WU = MA.WarUI, L = MA.Links, A = MA.Atlas, Geo = A.Geo, P = MA.Party, SP = MA.Spawn;
-  const T = MA.Travel = {}, KEY = 'ma:travel', LAND = 24, SAIL = 60, app = () => MA.app, world = () => app() && app().world;
+  const T = MA.Travel = {}, KEY = 'ma:travel', LAND = 24, SAIL = 60, SWIM = 16, SLOW = 3, app = () => MA.app, world = () => app() && app().world;
   const wrap = (o, k, f) => { const base = o[k]; o[k] = function (...a) { return f.call(this, (...b) => base.apply(this, b), ...a); }; };
   const copy = (o) => JSON.parse(JSON.stringify(o)), r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 1e4) / 1e4;
 
@@ -48,10 +48,14 @@
   // ---------------------------------------------------------------- a route on one map
   // [days, miles] and the rest of a leg from a to b, starting t0 days into the trip, or null when there is no way
   const lay = (w, a, b, o) => {
-    const mi = +w.settings.milesPerCell || 5, r = W.route(w, a, b); if (!r) return null; const pace = o.horse ? 0.6 : 1; let len = 0; for (let i = 1; i < r.pts.length; i++) len += Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1]);
-    const kind = (s) => (s.river ? 2 : s.sea ? 1 : 0), gap = len / 140, pts = [r.pts[0].map(r2)], t = [o.t0 || 0], k = []; let day = o.t0 || 0, run = 0;
+    const mi = +w.settings.milesPerCell || 5, go = o.go || null, own = go && !go.ship, n0 = o.t0 || 0;
+    if (go && go.fly) { const m = Math.hypot(b.x - a.x, b.y - a.y) * mi, n = Math.max(1, Math.min(60, Math.round(m / mi / 2))), pts = [], t = []; for (let i = 0; i <= n; i++) { pts.push([r2(a.x + (b.x - a.x) * i / n), r2(a.y + (b.y - a.y) * i / n)]); t.push(r4(n0 + m / go.fly * i / n)); } return { map: w.id, name: w.name, a: n0, b: t[n], miles: m, pts, t, k: Array(n).fill(3), by: passes(w, pts, t, o), tolls: [] }; }
+    // whoever swims stays on land as long as there is any other way, so the water is made very slow while looking and is counted right afterwards
+    const r = W.route(w, a, b, null, own ? { swim: go.swim ? SLOW : 0 } : undefined); if (!r) return null; if (own) { let wet = 0; for (let i = 0; i < r.seg.length; i++) { const s = r.seg[i], d = Math.hypot(r.pts[i + 1][0] - r.pts[i][0], r.pts[i + 1][1] - r.pts[i][1]) * mi; if (!s.sea) { wet = 0; continue; } wet += d; if (wet > go.swim) return { far: 1 }; s.days = d / SWIM; } }
+    const pace = o.horse ? 0.6 : go ? go.pace : 1; let len = 0; for (let i = 1; i < r.pts.length; i++) len += Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1]);
+    const kind = (s) => (s.river ? 2 : s.sea ? (own ? 4 : 1) : 0), gap = len / 140, pts = [r.pts[0].map(r2)], t = [o.t0 || 0], k = []; let day = n0, run = 0;
     r.seg.forEach((s, i) => { const p = r.pts[i], q = r.pts[i + 1], n = r.seg[i + 1]; day += s.days * (s.sea ? 1 : pace); run += Math.hypot(q[0] - p[0], q[1] - p[1]); if (!n || run >= gap || kind(n) !== kind(s)) { pts.push(q.map(r2)); t.push(r4(day)); k.push(kind(s)); run = 0; } });
-    return { map: w.id, name: w.name, a: o.t0 || 0, b: t[t.length - 1], miles: len * mi, pts, t, k, by: passes(w, pts, t, o), tolls: tolls(w, pts, k, o) };
+    return { map: w.id, name: w.name, a: o.t0 || 0, b: t[t.length - 1], miles: len * mi, pts, t, k, by: passes(w, pts, t, o), tolls: own && !go.pays ? [] : tolls(w, pts, k, o) };
   };
   // the places on the way. They go through some and see others from the road
   const passes = (w, pts, t, o) => {
@@ -90,9 +94,11 @@
     sheet = { key, g }; return g;
   };
   // the quickest way over the planet: [{ lat, lon, sea }], a few miles apart
-  const over = (g, R, a, b) => {
-    const cell = ([la, lo]) => U.clamp(Math.floor((90 - la) * 4), 0, NY - 1) * NX + (((Math.floor((lo + 180) * 4) % NX) + NX) % NX), s = cell(a), e = cell(b), deg = R * Math.PI / 180, d = new Float32Array(NX * NY).fill(Infinity), from = new Int32Array(NX * NY).fill(-1), done = new Uint8Array(NX * NY), heap = new L.Heap(), end = Geo.vec(...b), h = (n) => { const v = Geo.vec(latOf((n / NX) | 0), lonOf(n % NX)); return Math.acos(U.clamp(Geo.dot(v, end), -1, 1)) * R / SAIL * 0.98; };
-    d[s] = 0; heap.push(0, s); while (heap.p.length) { const c = heap.pop(); if (done[c]) continue; done[c] = 1; if (c === e) break; const i = c % NX, j = (c - i) / NX, ew = Math.max(0.02, Math.cos(latOf(j) * Math.PI / 180)) / 4; for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) { if ((!p && !q) || j + q < 0 || j + q >= NY) continue; const n = (j + q) * NX + ((i + p + NX) % NX); if (done[n]) continue; const mi = Math.hypot(p * ew, q / 4) * deg, v = d[c] + (mi / (g[c] ? 18 : SAIL) + mi / (g[n] ? 18 : SAIL)) / 2 + (g[c] !== g[n] ? 0.35 : 0); if (v < d[n]) { d[n] = v; from[n] = c; heap.push(v + h(n), n); } } }
+  // swim: whoever takes no ship, as in lay
+  const over = (g, R, a, b, swim) => {
+    const wet = swim ? SLOW : SAIL, best = swim ? 18 : SAIL;
+    const cell = ([la, lo]) => U.clamp(Math.floor((90 - la) * 4), 0, NY - 1) * NX + (((Math.floor((lo + 180) * 4) % NX) + NX) % NX), s = cell(a), e = cell(b), deg = R * Math.PI / 180, d = new Float32Array(NX * NY).fill(Infinity), from = new Int32Array(NX * NY).fill(-1), done = new Uint8Array(NX * NY), heap = new L.Heap(), end = Geo.vec(...b), h = (n) => { const v = Geo.vec(latOf((n / NX) | 0), lonOf(n % NX)); return Math.acos(U.clamp(Geo.dot(v, end), -1, 1)) * R / best * 0.98; };
+    d[s] = 0; heap.push(0, s); while (heap.p.length) { const c = heap.pop(); if (done[c]) continue; done[c] = 1; if (c === e) break; const i = c % NX, j = (c - i) / NX, ew = Math.max(0.02, Math.cos(latOf(j) * Math.PI / 180)) / 4; for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) { if ((!p && !q) || j + q < 0 || j + q >= NY) continue; const n = (j + q) * NX + ((i + p + NX) % NX); if (done[n]) continue; const mi = Math.hypot(p * ew, q / 4) * deg, v = d[c] + (mi / (g[c] ? 18 : wet) + mi / (g[n] ? 18 : wet)) / 2 + (g[c] !== g[n] && !swim ? 0.35 : 0); if (v < d[n]) { d[n] = v; from[n] = c; heap.push(v + h(n), n); } } }
     const cells = []; for (let c = e; c >= 0; c = from[c]) cells.push(c); cells.reverse(); if (cells.length < 2) cells.push(e); const pt = cells.map((c) => [latOf((c / NX) | 0), lonOf(c % NX)]); pt[0] = a; pt[pt.length - 1] = b;
     // pull the zig-zags straight, along the curve of the Earth, without leaving the sea or the land they are on
     const line = (p, q, n) => { const u = Geo.vec(...p), v = Geo.vec(...q), w = Math.acos(U.clamp(Geo.dot(u, v), -1, 1)), out = []; for (let i = 0; i <= n; i++) { const f = i / n, x = w < 1e-6 ? 1 - f : Math.sin((1 - f) * w) / Math.sin(w), y = w < 1e-6 ? f : Math.sin(f * w) / Math.sin(w); out.push(Geo.latlon([0, 1, 2].map((k) => u[k] * x + v[k] * y))); } return out; };
@@ -100,6 +106,8 @@
     while (i < pt.length - 1) { const land = g[cells[i]]; let m = i; while (m < pt.length - 1 && g[cells[m + 1]] === land) m++; let j = m; while (j > i + 1 && !clear(pt[i], pt[j], land)) j = i + 1 + Math.floor((j - i - 1) * 0.85); if (j <= i) j = i + 1; knots.push(j); i = j; }
     const out = []; for (let k = 1; k < knots.length; k++) { const p = pt[knots[k - 1]], q = pt[knots[k]], l = line(p, q, steps(p, q)); if (k > 1) l.shift(); for (const x of l) out.push({ lat: x[0], lon: x[1], v: Geo.vec(...x), sea: !g[cell(x)] }); } return out;
   };
+  // straight through the air, along the curve of the Earth
+  const fly = (g, a, b) => { const u = Geo.vec(...a), v = Geo.vec(...b), w = Math.acos(U.clamp(Geo.dot(u, v), -1, 1)), n = Math.max(2, Math.ceil(Geo.dist(...a, ...b) / 0.12)), out = []; for (let i = 0; i <= n; i++) { const f = i / n, x = w < 1e-6 ? 1 - f : Math.sin((1 - f) * w) / Math.sin(w), y = w < 1e-6 ? f : Math.sin(f * w) / Math.sin(w), p = Geo.latlon([0, 1, 2].map((k) => u[k] * x + v[k] * y)), c = U.clamp(Math.floor((90 - p[0]) * 4), 0, NY - 1) * NX + (((Math.floor((p[1] + 180) * 4) % NX) + NX) % NX); out.push({ lat: p[0], lon: p[1], v: Geo.vec(...p), sea: !g[c] }); } return out; };
   // which map carries which part of the way. start and goal are maps; the others join in where they are the better one to be on
   const share = (S, maps, start, goal) => {
     const N = S.length, use = maps.map((m) => { const q = S.map((s) => m.F.toMap(s.v)), deep = q.map((p) => (p ? Math.min(p[0], p[1], m.W - p[0], m.H - p[1]) * m.mpc : -1)), ok = S.map((s, i) => { if (deep[i] < 0) return false; if (s.sea) return true; const [x, y] = q[i]; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (landIn(m, x + a, y + b)) return true; return false; }); return { m, q, deep, ok }; });
@@ -117,21 +125,24 @@
   };
 
   // ---------------------------------------------------------------- planning
-  // a: { x, y, id?, name } on the open map. b: { map, x, y, id?, name }. o: { horse, without: [maps not to use] }
+  // another map, read only to find a way over it. The last two are kept, so that the next journey there needs no new look at its rivers
+  const lent = new Map(), abroad = async (m) => { const k = lent.get(m.id); if (k && m.upd && k.upd === m.upd) return k.w; const w = await MA.storage.load(m.id); lent.delete(m.id); lent.set(m.id, { upd: m.upd, w }); if (lent.size > 2) lent.delete(lent.keys().next().value); return w; };
+  // a: { x, y, id?, name } on the open map. b: { map, x, y, id?, name }. o: { horse, go: from T.gaitOf, without: [maps not to use] }
   // Gives a trip that has not begun, with what it costs, or { why } when it can't be done
   T.plan = async (a, b, o = {}) => {
-    const w = world(), from = { map: w.id, name: a.name, x: a.x, y: a.y, id: a.id }, to = { map: b.map || w.id, name: b.name, x: b.x, y: b.y, id: b.id }, done = (legs) => { const tolled = legs.flatMap((l) => l.tolls || []); for (const l of legs) delete l.tolls; return { id: U.uid('trip'), days: legs[legs.length - 1].b, miles: legs.reduce((s, l) => s + l.miles, 0), horse: o.horse ? 1 : 0, from, to, legs, noted: 0, tolls: tolled }; };
-    if (to.map === w.id) { if (Math.hypot(a.x - b.x, a.y - b.y) < 0.05) return { why: 'They are there already.' }; const l = lay(w, a, b, { horse: o.horse, from: a.id, to: b.id }); return l ? done([l]) : { why: `There is no way from ${a.name} to ${b.name}. A road, a ford or a harbour would open one.` }; }
+    const w = world(), from = { map: w.id, name: a.name, x: a.x, y: a.y, id: a.id }, to = { map: b.map || w.id, name: b.name, x: b.x, y: b.y, id: b.id }, done = (legs) => { const tolled = legs.flatMap((l) => l.tolls || []); for (const l of legs) delete l.tolls; return Object.assign({ id: U.uid('trip'), days: legs[legs.length - 1].b, miles: legs.reduce((s, l) => s + l.miles, 0), horse: o.horse ? 1 : 0, from, to, legs, noted: 0, tolls: tolled }, o.go ? { go: o.go } : {}); }, go = o.go, own = go && !go.ship, tooFar = { why: `There is no way to ${b.name} without a ship${go && go.swim ? ': it is too far to swim' : ''}. Choose “With cart and ship” to have somebody take them there.`, ship: 1 };
+    if (to.map === w.id) { if (Math.hypot(a.x - b.x, a.y - b.y) < 0.05) return { why: 'They are there already.' }; const l = lay(w, a, b, { horse: o.horse, go, from: a.id, to: b.id }); return l && !l.far ? done([l]) : own && !go.fly ? tooFar : { why: `There is no way from ${a.name} to ${b.name}. A road, a ford or a harbour would open one.` }; }
     const { planet, maps } = await T.maps(), no = new Set(o.without || []), S = maps.find((m) => m.id === w.id), G = maps.find((m) => m.id === to.map); if (!S || !G) return { why: 'Both maps have to be on the same planet.' };
-    const use = maps.filter((m) => m === S || m === G || !no.has(m.id)), g = await sheetOf(planet, maps), R = planet.radius || A.EARTH_R, way = over(g, R, Geo.latlon(S.F.toVec(a.x, a.y)), Geo.latlon(G.F.toVec(b.x, b.y))), runs = share(way, use, S.id, G.id), legs = []; let t = 0; await breathe();
+    const use = maps.filter((m) => m === S || m === G || !no.has(m.id)), g = await sheetOf(planet, maps), R = planet.radius || A.EARTH_R, A0 = Geo.latlon(S.F.toVec(a.x, a.y)), B0 = Geo.latlon(G.F.toVec(b.x, b.y)), way = go && go.fly ? fly(g, A0, B0) : over(g, R, A0, B0, own), runs = share(way, use, S.id, G.id), legs = []; let t = 0; await breathe();
+    if (own && !go.fly) { let wet = 0; for (let i = 1; i < way.length; i++) { wet = way[i].sea ? wet + Geo.dist(way[i - 1].lat, way[i - 1].lon, way[i].lat, way[i].lon) * Math.PI / 180 * R : 0; if (wet > go.swim) return tooFar; } }
     for (const r of runs) {
       const part = way.slice(r.a, r.b + 1), m = r.u && r.u.m, first = r === runs[0], last = r === runs[runs.length - 1];
       if (m) {
-        const mw = m.id === w.id ? w : await MA.storage.load(m.id), cell = (i) => { const p = r.u.q[i] || m.F.toMap(way[i].v); return { x: U.clamp(p[0], 0.5, m.W - 0.5), y: U.clamp(p[1], 0.5, m.H - 0.5) }; }; let l = null;
-        try { l = lay(mw, first ? a : cell(r.a), last && m === G ? b : cell(r.b), { horse: o.horse, t0: t, from: first ? a.id : '', to: last ? b.id : '' }); } catch (e) { console.error(e); } await breathe();
-        if (l) { legs.push(l); t = l.b; continue; } // otherwise straight on, as over land without a map
+        const mw = m.id === w.id ? w : await abroad(m), cell = (i) => { const p = r.u.q[i] || m.F.toMap(way[i].v); return { x: U.clamp(p[0], 0.5, m.W - 0.5), y: U.clamp(p[1], 0.5, m.H - 0.5) }; }; let l = null;
+        try { l = lay(mw, first ? a : cell(r.a), last && m === G ? b : cell(r.b), { horse: o.horse, go, t0: t, from: first ? a.id : '', to: last ? b.id : '' }); } catch (e) { console.error(e); } await breathe();
+        if (l && l.far) return tooFar; if (l) { legs.push(l); t = l.b; continue; } // otherwise straight on, as over land without a map
       }
-      const pts = [], ts = [], k = [], every = Math.max(1, Math.floor(part.length / 90)); let miles = 0, day = t; part.forEach((s, i) => { if (i) { const d = Geo.dist(part[i - 1].lat, part[i - 1].lon, s.lat, s.lon) * Math.PI / 180 * R; miles += d; day += s.sea ? d / SAIL : d / 18 * (o.horse ? 0.6 : 1); } if (i % every && i < part.length - 1 && part[i + 1].sea === s.sea) return; const p = m ? r.u.q[r.a + i] : null; const was = pts.length ? pts[pts.length - 1][1] : s.lon; pts.push(p ? p.map(r2) : [r2(s.lat), r2(s.lon - Math.round((s.lon - was) / 360) * 360)]); ts.push(r4(day)); if (i) k.push(s.sea ? 1 : 0); });
+      const pts = [], ts = [], k = [], every = Math.max(1, Math.floor(part.length / 90)); let miles = 0, day = t; part.forEach((s, i) => { if (i) { const d = Geo.dist(part[i - 1].lat, part[i - 1].lon, s.lat, s.lon) * Math.PI / 180 * R; miles += d; day += go && go.fly ? d / go.fly : s.sea ? d / (own ? SWIM : SAIL) : d / 18 * (o.horse ? 0.6 : go ? go.pace : 1); } if (i % every && i < part.length - 1 && part[i + 1].sea === s.sea) return; const p = m ? r.u.q[r.a + i] : null; const was = pts.length ? pts[pts.length - 1][1] : s.lon; pts.push(p ? p.map(r2) : [r2(s.lat), r2(s.lon - Math.round((s.lon - was) / 360) * 360)]); ts.push(r4(day)); if (i) k.push(go && go.fly ? 3 : s.sea ? (own ? 4 : 1) : 0); });
       if (m) { if (first) pts[0] = [a.x, a.y]; if (last) pts[pts.length - 1] = [b.x, b.y]; } legs.push({ map: m ? m.id : '', name: m ? m.name : '', a: t, b: day, miles, pts, t: ts, k, by: [] }); t = day;
     }
     if (legs[legs.length - 1].map !== G.id) return { why: `The way to ${b.name} could not be worked out.` }; from.mapName = w.name; to.mapName = G.name; const trip = done(legs); trip.crosses = maps.filter((m) => m !== S && m !== G && (no.has(m.id) || legs.some((l) => l.map === m.id))).map((m) => ({ id: m.id, name: m.name, on: !no.has(m.id) })); return trip;
@@ -142,6 +153,18 @@
   const placeAt = (w, x, y) => { let b = null, d = 1.5; for (const s of w.settlements) { const q = Math.hypot(s.x - x, s.y - y); if (q < d) { d = q; b = s; } } return b; };
   const start = (w, x, y) => { const s = placeAt(w, x, y); return { x, y, id: s ? s.id : undefined, name: s ? s.name : 'the road' }; };
   T.who = (o, box, stl) => { const w = world(), pc = o.pc && P.get(o.pc), at = stl ? { x: stl.x, y: stl.y, id: stl.id, name: stl.name } : start(w, o.x, o.y), q = pc ? null : SP.who(o) || o; return { key: o.id, name: pc ? pc.name : (q && MA.Known.label(q)) || o.name, sub: pc ? P.line(pc) : (q && q.role) || '', face: pc ? P.face(pc) : q, pc, o, box: box || w.markers, stl, at }; };
+  // How somebody gets about who is no ordinary walker. ride: can sit on a horse, ship: goes aboard like anybody else, fly: miles a day through
+  // the air, pace: days on foot against a person's (below 1 is faster), swim: the widest water they cross by themselves, in miles
+  const GAIT = {
+    'goblin-head': { ride: 1, ship: 1 }, 'orc-head': { ride: 1, ship: 1 }, 'vampire-dracula': { ride: 1, ship: 1 }, 'crowned-skull': { ride: 1, ship: 1 }, werewolf: { ship: 1, pace: 0.75 }, minotaur: { ship: 1, pace: 0.75 }, skeleton: { ship: 1 }, 'medusa-head': { ship: 1 }, 'mummy-head': { ship: 1, pace: 1.5 },
+    'bear-head': { pace: 0.75, swim: 40 }, 'wolf-head': { pace: 0.6, swim: 8 }, 'spider-face': { swim: 2 }, troll: { swim: 5 }, ogre: { pace: 0.75, swim: 5 }, giant: { pace: 0.75, swim: 10 }, 'golem-head': {}, 'dragon-head': { fly: 64 }, 'bat-wing': { fly: 48 }, imp: { fly: 32 }, fairy: { fly: 24 },
+  }, FOLK = { ride: 1, ship: 1 }, HOOVES = { ship: 1, pace: 0.75 };
+  T.gait = (q) => { const f = q.face || {}, s = q.pc ? { id: q.pc.species } : MA.Species.forNpc(f); let id = s && s.id; for (let i = 0; i < 6 && id && id !== 'centaur' && (MA.Species.get(id) || {}).basedOn; i++) id = MA.Species.get(id).basedOn; return Object.assign({ pace: 1, swim: 0 }, (!q.pc && GAIT[f.type]) || (id === 'centaur' ? HOOVES : FOLK)); };
+  // for a whole party: { ride: may take horses, own: true when somebody can't go aboard a ship, go: for T.plan, null for the usual way of people }
+  T.gaitOf = (who) => {
+    const all = who.map(T.gait); if (!all.length) return { ride: true, own: false, go: null }; if (all.every((g) => g.fly)) return { ride: false, own: true, fly: true, go: { fly: Math.min(...all.map((g) => g.fly)), pace: 1, swim: 0 } };
+    const feet = all.filter((g) => !g.fly), pace = Math.max(...feet.map((g) => g.pace)), own = feet.some((g) => !g.ship), pays = feet.some((g) => g.ship) ? 1 : 0; return { ride: feet.every((g) => g.ride), own, pace, go: own ? { pace, swim: Math.min(...feet.map((g) => (g.ship ? 2 : g.swim))), pays } : pace !== 1 ? { pace, ship: 1 } : null };
+  };
   T.can = (o) => !!o && !o.away && !o.beast && (P.isPc(o) || SP.is(o));
   T.onMap = () => { const w = world(), out = []; for (const m of w.markers) if (T.can(m)) out.push(T.who(m, w.markers)); for (const s of w.settlements) { const t = s.townId && w.towns[s.townId]; if (t) for (const o of t.objects) if (T.can(o)) out.push(T.who(o, t.objects, s)); } return out.sort((a, b) => !!b.pc - !!a.pc); };
   // people of the settlements who have not been put on the map
@@ -174,7 +197,7 @@
   // people walking on the open map
   const walk = (w, hours) => {
     let moved = false; for (const m of w.markers.slice()) { const t = m.trip; if (!t || m.type !== 'being') continue; moved = true; const was = spot(t);
-      if (Math.hypot(was.x - m.x, was.y - m.y) > 0.3) { const l = lay(w, m, t.to, { horse: t.horse, to: t.to.id }); if (!l) { delete m.trip; toast(`${m.name} finds no way on to ${t.to.name} and stops.`); continue; } delete l.tolls; Object.assign(t, { legs: [l], days: l.b, miles: l.miles, gone: 0, noted: 0 }); } // moved by hand: a new way from there
+      if (Math.hypot(was.x - m.x, was.y - m.y) > 0.3) { const l = lay(w, m, t.to, { horse: t.horse, go: t.go, to: t.to.id }); if (!l || l.far) { delete m.trip; toast(`${m.name} finds no way on to ${t.to.name} and stops.`); continue; } delete l.tolls; Object.assign(t, { legs: [l], days: l.b, miles: l.miles, gone: 0, noted: 0 }); } // moved by hand: a new way from there
       t.gone = Math.min(t.days, t.gone + hours / 24); const p = spot(t); m.x = p.x; m.y = p.y; jot(t, pcOf(t, m), t.gone); if (t.gone >= t.days - 1e-6) { m.x = t.to.x; m.y = t.to.y; delete m.trip; arrive(w, t, m); home(w, m); } } return moved;
   };
   // somebody who lives here and comes back to their own settlement needs no token any more

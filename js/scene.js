@@ -47,13 +47,13 @@
       const t = this.tool; this.downAt = [sx, sy]; this.moved = false; const z = this.view.cam.z;
       if (t === 'select') {
         if (this.lockButtonDown(sx, sy)) return;
-        if (this.sel && this.lockOf(this.sel.type, this.getSel()) === 'sel' && MA.geom.pointInPoly(wx, wy, this.outlineOf(this.sel.type, this.getSel()))) { this.drag = { kind: 'locked' }; return; }
+        if (this.sel && this.lockOf(this.sel.type, this.getSel()) === 'sel' && MA.geom.pointInPoly(wx, wy, this.outlineOf(this.sel.type, this.getSel()))) { this.drag = this.panLocked(sx, sy); return; }
         if (this.lockHover && !this.hover) { if (this.sel) this.select(null); this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam } }; return; }
         const so = this.getSel(); const soLocked = so && this.posLocked(this.sel.type, so);
         if (so && !soLocked && this.sel.type === 'obj' && so.kind !== 'label') { const h = this.handles(so); if (Math.hypot(wx - h.rot[0], wy - h.rot[1]) < 8 / z) { this.drag = { kind: 'rotate', obj: so }; return; } if (this.resizable(so)) for (let i = 0; i < 4; i++) { const p = h.corners[i]; if (Math.hypot(wx - p[0], wy - p[1]) < 7 / z) { this.drag = { kind: 'resize', obj: so, corner: i, opp: h.corners[(i + 2) % 4] }; return; } } }
         if (so && !soLocked && (this.sel.type === 'line' || this.sel.type === 'poly')) { const vi = so.points.findIndex((p) => Math.hypot(p[0] - wx, p[1] - wy) < 7 / z); if (vi >= 0) { this.drag = { kind: 'vertex', obj: so, vi }; return; } }
         const hit = this.hitTest(wx, wy);
-        if (hit) { if (!this.sel || this.sel.id !== hit.id) this.select(hit); const o = this.getSel(); if (this.posLocked(hit.type, o)) { this.drag = { kind: 'locked' }; return; } this.drag = { kind: 'move', obj: o, type: hit.type, start: [wx, wy], orig: hit.type === 'obj' ? [o.x, o.y] : o.points.map((p) => p.slice()) }; }
+        if (hit) { if (!this.sel || this.sel.id !== hit.id) this.select(hit); const o = this.getSel(); if (this.posLocked(hit.type, o)) { this.drag = this.panLocked(sx, sy); return; } this.drag = { kind: 'move', obj: o, type: hit.type, start: [wx, wy], orig: hit.type === 'obj' ? [o.x, o.y] : o.points.map((p) => p.slice()) }; }
         else { if (this.sel) this.select(null); this.drag = { kind: 'pan', start: [sx, sy], cam: { ...this.view.cam } }; }
         return;
       }
@@ -70,7 +70,7 @@
       if (this.downAt && Math.hypot(sx - this.downAt[0], sy - this.downAt[1]) > 4) this.moved = true;
       if (this.draft && this.draft.pressed && this.moved) { const df = this.draft; df.free = true; const lp = df.points[df.points.length - 1]; if (Math.hypot(wx - lp[0], wy - lp[1]) > 6 / z) df.points.push([wx, wy]); this.app.requestOverlay(); return; }
       if (!d) { let hv = this.tool === 'select' ? this.hitTest(wx, wy) : null; if (this.tool === 'select') { if (this.trackLockHover(wx, wy, sx, sy, hv)) hv = null; } else if (this.lockHover) { this.lockHover = null; this.app.requestOverlay(); } if ((hv && hv.id) !== (this.hover && this.hover.id)) this.app.requestOverlay(); this.hover = hv; this.app.canvas.style.cursor = this.hover ? (this.posLocked(hv.type, this.getSel(hv)) ? 'pointer' : 'move') : this._lockBtnHover ? 'pointer' : ''; if (this.draft || this.tool.startsWith('place:') || this.tool === 'eraser' || this.tool === 'measure') this.app.requestOverlay(); return; }
-      if (d.kind === 'locked') { if (this.moved && !d.told) { d.told = true; MA.dom.toast('Locked in place: it can be edited but not moved.'); } return; }
+      if (d.kind === 'pan' && d.locked && this.moved && !d.told) { d.told = true; this.sayLocked(); }
       if (d.kind === 'pan') { this.view.cam.x = d.cam.x - (sx - d.start[0]) / z; this.view.cam.y = d.cam.y - (sy - d.start[1]) / z; }
       else if (d.kind === 'move' && this.moved) { if (!d.cp) { this.checkpoint(); d.cp = true; } const dx = wx - d.start[0], dy = wy - d.start[1]; if (d.type === 'obj') { d.obj.x = this.snapV(d.orig[0] + dx); d.obj.y = this.snapV(d.orig[1] + dy); } else d.obj.points = d.orig.map((p) => [p[0] + dx, p[1] + dy]); }
       else if (d.kind === 'vertex') { if (!d.cp) { this.checkpoint(); d.cp = true; } const pts = d.obj.points.map((p) => p.slice()); pts[d.vi] = [this.snapV(wx), this.snapV(wy)]; d.obj.points = pts; }
@@ -91,7 +91,7 @@
     dblClick(e, wx, wy) {
       if (this.draft) { this.commitDraft(); return; }
       if (this.tool !== 'select') return; const hit = this.hitTest(wx, wy); if (!hit) return; const o = this.getSel(hit);
-      if (hit.type === 'line' && this.sel && this.sel.id === o.id) { // insert vertex
+      if (hit.type === 'line' && this.sel && this.sel.id === o.id && !this.posLocked('line', o)) { // insert vertex
         let bi = 0, bd = Infinity; for (let i = 0; i < o.points.length - 1; i++) { const dd = G.distToSeg(wx, wy, o.points[i][0], o.points[i][1], o.points[i + 1][0], o.points[i + 1][1]); if (dd < bd) { bd = dd; bi = i; } } this.checkpoint(); const pts = o.points.map((p) => p.slice()); pts.splice(bi + 1, 0, [wx, wy]); o.points = pts; this.app.changed(); this.app.requestRender(); return; }
       this.onDoubleClickObject(o, hit);
     }
@@ -111,7 +111,7 @@
     }
     async addLabel(wx, wy) { const txt = await MA.dom.prompt('New Label', 'Label text', ''); if (!txt) return; this.checkpoint(); const o = { id: U.uid('ob'), kind: 'label', type: 'label', text: txt, x: wx, y: wy, w: 10, h: 10, rot: 0, size: this.defaultLabelSize(), color: '' }; this.scene.objects.push(o); this.app.changed(); this.markFresh([o.id]); this.select({ type: 'obj', id: o.id }); }
     defaultLabelSize() { return 16; }
-    eraseAt(wx, wy) { const hit = this.hitTest(wx, wy); if (!hit) { const lk = !this.moved && this.hitTest(wx, wy, 'locked'); if (lk && MA.Lock.startsLocked(lk.type, this.getSel(lk))) { const w = lk.type === 'poly' ? 'district' : 'label'; MA.dom.toast(`That ${w} is locked. Hover ${w === 'label' ? 'it' : 'its name'} with the Select tool to unlock it, or unlock all ${w}s in the Layers tab.`); }; return; } if (this.posLocked(hit.type, this.getSel(hit))) return; this.sel = hit; this.deleteSel(true); }
+    eraseAt(wx, wy) { const hit = this.hitTest(wx, wy); if (!hit) { const lk = !this.moved && this.hitTest(wx, wy, 'locked'); if (lk && MA.Lock.startsLocked(lk.type, this.getSel(lk))) { const w = lk.type === 'poly' ? 'district' : 'label'; MA.dom.toast(`That ${w} is locked. Hover ${w === 'label' ? 'it' : 'its name'} with the Select tool to unlock it, or unlock all ${w}s in the Layers tab.`); }; return; } if (this.posLocked(hit.type, this.getSel(hit))) { if (!this.moved) this.sayLocked('erase'); return; } this.sel = hit; this.deleteSel(true); }
     deleteSel(quiet) {
       const o = this.getSel(); if (!o) return; if (this.posLocked(this.sel.type, o)) { if (!quiet) MA.dom.toast('This is locked. Unlock it before deleting it.'); return; } this.checkpoint(); const s = this.scene;
       if (this.sel.type === 'obj') s.objects.splice(s.objects.indexOf(o), 1); else if (this.sel.type === 'line') s.lines.splice(s.lines.indexOf(o), 1); else s.polys.splice(s.polys.indexOf(o), 1);

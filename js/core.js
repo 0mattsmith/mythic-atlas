@@ -7,7 +7,8 @@ window.MA = window.MA || {};
   U.clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   U.lerp = (a, b, t) => a + (b - a) * t;
   U.dist = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
-  U.uid = (p = 'id') => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  let uidAt = 0, uidStr = '';
+  U.uid = (p = 'id') => { const t = Date.now(); if (t !== uidAt) { uidAt = t; uidStr = t.toString(36); } return p + '_' + uidStr + Math.floor(Math.random() * 2176782336).toString(36).padStart(6, '0'); }; // six random letters or digits
   U.deepClone = (o) => JSON.parse(JSON.stringify(o));
   U.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   U.debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
@@ -40,15 +41,25 @@ window.MA = window.MA || {};
   G.distToSeg = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay; const l2 = dx * dx + dy * dy; let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; return Math.hypot(px - (ax + t * dx), py - (ay + t * dy)); };
   // is any part of the line closer than r? The same answer as distToPolyline(...) < r, but quick: stretches far away are passed over
   G.nearLine = (px, py, pts, r) => { const n = pts.length; if (n === 1) return Math.hypot(px - pts[0][0], py - pts[0][1]) < r; const x0 = px - r, x1 = px + r, y0 = py - r, y1 = py + r; for (let i = 1; i < n; i++) { const a = pts[i - 1], b = pts[i]; if ((a[0] < x0 && b[0] < x0) || (a[0] > x1 && b[0] > x1) || (a[1] < y0 && b[1] < y0) || (a[1] > y1 && b[1] > y1)) continue; if (G.distToSeg(px, py, a[0], a[1], b[0], b[1]) < r) return true; } return false; };
-  G.distToPolyline = (px, py, pts, closed) => { let m = Infinity; const n = pts.length; if (n === 1) return Math.hypot(px - pts[0][0], py - pts[0][1]); for (let i = 0; i < n - 1; i++) m = Math.min(m, G.distToSeg(px, py, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1])); if (closed && n > 2) m = Math.min(m, G.distToSeg(px, py, pts[n - 1][0], pts[n - 1][1], pts[0][0], pts[0][1])); return m; };
-  G.pointInPoly = (x, y, pts) => { let ins = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) ins = !ins; } return ins; };
-  G.rectCorners = (o) => { const c = Math.cos(o.rot || 0), s = Math.sin(o.rot || 0); const hw = o.w / 2, hh = o.h / 2; return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => [o.x + x * c - y * s, o.y + x * s + y * c]); };
+  // the nearest stretch is found by squares, and only stretches that may be the nearest get the exact (slow) length
+  G.distToPolyline = (px, py, pts, closed) => { const n = pts.length; if (n === 1) return Math.hypot(px - pts[0][0], py - pts[0][1]); let m = Infinity, top = Infinity; const to = closed && n > 2 ? n : n - 1;
+    for (let i = 0; i < to; i++) { const a = pts[i], b = pts[i + 1 === n ? 0 : i + 1], ax = a[0], ay = a[1], dx = b[0] - ax, dy = b[1] - ay, l2 = dx * dx + dy * dy; let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = px - (ax + t * dx), ey = py - (ay + t * dy); if (ex * ex + ey * ey > top) continue; const d = Math.hypot(ex, ey); if (!(d >= m)) { m = d; top = d * d * (1 + 1e-9); } }
+    return m; };
+  G.pointInPoly = (x, y, pts) => { let ins = false; const n = pts.length; if (!n) return ins; let q = pts[n - 1], up = q[1] > y; for (let i = 0; i < n; i++) { const p = pts[i], u = p[1] > y; if (u !== up) { const xi = p[0], yi = p[1]; if (x < (q[0] - xi) * (y - yi) / (q[1] - yi) + xi) ins = !ins; up = u; } q = p; } return ins; };
+  // The same two questions, asked many times of one shape that stays as it is: its edges are sorted into rows first, so each
+  // question looks at a few of them. The answers are exactly those of pointInPoly(x, y, pts) and nearLine(x, y, pts, r).
+  const rowsOf = (pts, closed) => { const n = pts.length; let lo = Infinity, hi = -Infinity; for (const p of pts) { if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; } const N = Math.max(1, Math.min(256, n >> 2)), k = hi > lo ? N / (hi - lo) : 0, R = Array.from({ length: N }, () => []), row = (y) => { const i = Math.floor((y - lo) * k); return i < 0 ? 0 : i >= N ? N - 1 : i; };
+    for (let i = closed ? 0 : 1; i < n; i++) { const a = pts[i ? i - 1 : n - 1], b = pts[i], r0 = row(Math.min(a[1], b[1])), r1 = row(Math.max(a[1], b[1])); for (let r = r0; r <= r1; r++) R[r].push(a[0], a[1], b[0], b[1]); } return { R: R.map((q) => Float64Array.from(q)), row, lo, hi }; };
+  G.insideOf = (pts) => { if (pts.length < 16) return (x, y) => G.pointInPoly(x, y, pts); const { R, row, lo, hi } = rowsOf(pts, true); return (x, y) => { if (y < lo || y >= hi) return false; const q = R[row(y)]; let ins = false; for (let i = 0; i < q.length; i += 4) { const yj = q[i + 1], yi = q[i + 3]; if ((yi > y) !== (yj > y) && x < (q[i] - q[i + 2]) * (y - yi) / (yj - yi) + q[i + 2]) ins = !ins; } return ins; }; };
+  G.nearTo = (pts) => { if (pts.length < 16) return (x, y, r) => G.nearLine(x, y, pts, r); const { R, row, lo, hi } = rowsOf(pts, false); return (x, y, r) => { const x0 = x - r, x1 = x + r, y0 = y - r, y1 = y + r; if (y1 < lo || y0 > hi) return false; for (let i = row(y0), e = row(y1); i <= e; i++) { const q = R[i]; for (let j = 0; j < q.length; j += 4) { const ax = q[j], ay = q[j + 1], bx = q[j + 2], by = q[j + 3]; if ((ax < x0 && bx < x0) || (ax > x1 && bx > x1) || (ay < y0 && by < y0) || (ay > y1 && by > y1)) continue; if (G.distToSeg(x, y, ax, ay, bx, by) < r) return true; } } return false; }; };
+  const corners = (o, w, h) => { const c = Math.cos(o.rot || 0), s = Math.sin(o.rot || 0), hw = w / 2, hh = h / 2, X = o.x, Y = o.y; return [[X + -hw * c - -hh * s, Y + -hw * s + -hh * c], [X + hw * c - -hh * s, Y + hw * s + -hh * c], [X + hw * c - hh * s, Y + hw * s + hh * c], [X + -hw * c - hh * s, Y + -hw * s + hh * c]]; };
+  G.rectCorners = (o) => corners(o, o.w, o.h);
   G.pointInRect = (px, py, o, pad = 0) => { const c = Math.cos(-(o.rot || 0)), s = Math.sin(-(o.rot || 0)); const dx = px - o.x, dy = py - o.y; const lx = dx * c - dy * s, ly = dx * s + dy * c; return Math.abs(lx) <= o.w / 2 + pad && Math.abs(ly) <= o.h / 2 + pad; };
   G.toLocal = (px, py, o) => { const c = Math.cos(-(o.rot || 0)), s = Math.sin(-(o.rot || 0)); const dx = px - o.x, dy = py - o.y; return [dx * c - dy * s, dx * s + dy * c]; };
   G.rectsOverlap = (a, b, pad = 0) => { // SAT on oriented rects
     { const far = (Math.abs(a.w) + Math.abs(a.h) + Math.abs(b.w) + Math.abs(b.h)) / 2 + Math.abs(pad) * 4 + 1; if (Math.abs(a.x - b.x) > far || Math.abs(a.y - b.y) > far) return false; } // nowhere near each other
-    const A = G.rectCorners({ ...a, w: a.w + pad * 2, h: a.h + pad * 2 }), B = G.rectCorners({ ...b, w: b.w + pad * 2, h: b.h + pad * 2 });
-    for (const poly of [A, B]) for (let i = 0; i < 4; i++) { const p1 = poly[i], p2 = poly[(i + 1) % 4]; const nx = p2[1] - p1[1], ny = p1[0] - p2[0]; let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity; for (const p of A) { const d = p[0] * nx + p[1] * ny; minA = Math.min(minA, d); maxA = Math.max(maxA, d); } for (const p of B) { const d = p[0] * nx + p[1] * ny; minB = Math.min(minB, d); maxB = Math.max(maxB, d); } if (maxA < minB || maxB < minA) return false; }
+    const A = corners(a, a.w + pad * 2, a.h + pad * 2), B = corners(b, b.w + pad * 2, b.h + pad * 2);
+    for (const poly of [A, B]) for (let i = 0; i < 4; i++) { const p1 = poly[i], p2 = poly[(i + 1) % 4]; const nx = p2[1] - p1[1], ny = p1[0] - p2[0]; let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity; for (let j = 0; j < 4; j++) { const d = A[j][0] * nx + A[j][1] * ny, e = B[j][0] * nx + B[j][1] * ny; if (d < minA) minA = d; if (d > maxA) maxA = d; if (e < minB) minB = e; if (e > maxB) maxB = e; } if (maxA < minB || maxB < minA) return false; }
     return true;
   };
   G.simplify = (pts, tol) => { // Douglas-Peucker

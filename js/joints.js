@@ -1,6 +1,7 @@
 /* D&D Map Builder - rivers and roads that run into each other stay joined
    Where the end of a river runs into another river, or the end of a road onto another road, the line remembers it:
-     line.join = { a, b }   a: its first point, b: its last. Each is { to: <the other line's id>, x, y } with the place of that end
+     line.join = { a, b }   a: its first point, b: its last. Each is { to: <the other line's id>, x, y, d } with the place of that end
+     and d, how far it stood from the middle of that line: an end is only moved once that line has really gone from under it
    When the other line then moves, is reshaped or takes a new route, the end goes after it, and so does whatever runs into this one.
    An end that was moved by hand lets go, and takes hold again wherever it is dropped on another line.
    Rivers use the joins worked out in js/water-places.js (MA.Water.flows). Older maps are read the same way, so they need no changes. */
@@ -22,8 +23,8 @@
     for (const l of roads) for (const first of [true, false]) { const p = endOf(l, first); if (inTown(w, l, first)) continue; let best = null; roads.forEach((m, i) => { const B = box[i]; if (m === l || p[0] < B[0] || p[1] < B[1] || p[0] > B[2] || p[1] > B[3]) return; const c = course(m), cum = cumLen(c), q = nearestOn(c, cum, p[0], p[1]); if (q.d < Math.max(0.3, Links.widthOf(m) * 0.6) && q.s > 0.3 && q.s < cum[cum.length - 1] - 0.3 && (!best || q.d < best.d)) best = { d: q.d, m }; }); if (best) out.push({ ln: l, first, to: best.m }); }
     return out; };
   // writes the joins down as they are now
-  J.note = (w) => { const got = new Map(); for (const j of J.find(w)) { const p = endOf(j.ln, j.first); (got.get(j.ln) || got.set(j.ln, {}).get(j.ln))[j.first ? 'a' : 'b'] = { to: j.to.id, x: p[0], y: p[1] }; } for (const l of w.lines) { const g = got.get(l); if (g) l.join = g; else if (l.join) delete l.join; } };
-  const listed = (w) => { const by = new Map(w.lines.map((l) => [l.id, l])), out = []; for (const l of w.lines) if (l.join && usable(l)) for (const k of ['a', 'b']) { const q = l.join[k], to = q && by.get(q.to); if (to && usable(to) && to !== l) out.push({ ln: l, first: k === 'a', to, x: q.x, y: q.y }); } return out; };
+  J.note = (w) => { const got = new Map(); for (const j of J.find(w)) { const p = endOf(j.ln, j.first), C = course(j.to); (got.get(j.ln) || got.set(j.ln, {}).get(j.ln))[j.first ? 'a' : 'b'] = { to: j.to.id, x: p[0], y: p[1], d: Math.round(nearestOn(C, cumLen(C), p[0], p[1]).d * 1000) / 1000 }; } for (const l of w.lines) { const g = got.get(l); if (g) l.join = g; else if (l.join) delete l.join; } };
+  const listed = (w) => { const by = new Map(w.lines.map((l) => [l.id, l])), out = []; for (const l of w.lines) if (l.join && usable(l)) for (const k of ['a', 'b']) { const q = l.join[k], to = q && by.get(q.to); if (to && usable(to) && to !== l) out.push({ ln: l, first: k === 'a', to, x: q.x, y: q.y, d: q.d }); } return out; };
 
   // where a course first runs over the line it should end at. It had better stop there. was: that line before it moved
   const meets = (P, first, C) => { const Q = first ? P.slice().reverse() : P, c = D.smoothPts(Q.slice()), cum = cumLen(c); for (let i = 1; i < c.length; i++) { const a = c[i - 1], b = c[i], x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]); for (let k = 1; k < C.length; k++) { const p = C[k - 1], q = C[k]; if ((p[0] < x0 && q[0] < x0) || (p[0] > x1 && q[0] > x1) || (p[1] < y0 && q[1] < y0) || (p[1] > y1 && q[1] > y1)) continue; const X = G.segIntersect(a, b, p, q); if (X) return cum[i - 1] + Math.hypot(X[0] - a[0], X[1] - a[1]); } } return null; };
@@ -46,18 +47,15 @@
   const keepShape = (w, d, j) => { const M = d.keep && d.lk && d.lk.moved, f = M && M.get(j.to); if (!f) return false; const ln = j.ln, e = endOf(ln, j.first), m = f(e[0], e[1]); if (!m || Math.hypot(m[0], m[1]) < 0.004) return false;
     const C = course(j.to), t = nearestOn(C, cumLen(C), e[0] + m[0], e[1] + m[1]), to = at(C, cumLen(C), t.s), v = [to[0] - e[0], to[1] - e[1]]; // right on it, never past it
     const q = Links.carry(ln, j.first, v, w), L = ln.link; ln.points = q.pts; M.set(ln, q.move); if (L) { L['p' + ((L.flow === 'ba') !== j.first ? 'a' : 'b')] = endOf(ln, j.first).slice(); L.at = Links.frameSig(w, L); Links.extras(w, ln); } return true; };
-  // full: a route that still follows its settings is planned again to its new end; otherwise its course is just taken there
+  // its course is taken to the new end and never planned again. full: the drag is over, so its bridges and so on are put right too
   const apply = (w, j, was, full) => {
     const ln = j.ln, P = chase(w, j, ln.points, was); if (!P) return false; const L = ln.link, k = L && ((L.flow === 'ba') !== j.first ? 'a' : 'b'), auto = L && !Links.isManual(ln); const e = endOf(ln, j.first, P);
-    if (auto && full) { const old = ln.points, had = JSON.stringify(L); L['p' + k] = e.slice(); Links.retrace(w, ln); const g = endOf(ln, j.first); if (Math.hypot(g[0] - e[0], g[1] - e[1]) < 1.2) return true; ln.points = old; ln.link = JSON.parse(had); } // the planner stopped somewhere else: keep the old course and stretch it
     ln.points = P; if (L) { ln.link['p' + k] = e.slice(); if (auto && !full) return true; if (auto) ln.link.h = Links.fingerprint(P); ln.link.at = Links.frameSig(w, ln.link); Links.extras(w, ln); } return true; };
   // after any other change: ends whose line has moved away go after it, then the joins are written down again
-  J.settle = (w) => { let n = 0; for (const j of ordered(listed(w))) { const e = endOf(j.ln, j.first); if (Math.hypot(e[0] - j.x, e[1] - j.y) > 0.004) continue; const C = course(j.to), q = nearestOn(C, cumLen(C), e[0], e[1]); const tol = Math.max(0.12, (MA.Water && !isRoad(j.to) ? MA.Water.riverWidth(j.to) : Links.widthOf(j.to)) * 0.6, (J.gap.get(j.ln) || {})[j.first ? 'a' : 'b'] || 0); if (q.d <= tol) continue; if (apply(w, j, null, true)) n++; } J.note(w); gaps(w); return n; };
-  // how far each end stood from the middle of its line, for joins that were never exact
-  J.gap = new WeakMap(); const gaps = (w) => { for (const j of listed(w)) { const C = course(j.to), e = endOf(j.ln, j.first), g = J.gap.get(j.ln) || {}; g[j.first ? 'a' : 'b'] = nearestOn(C, cumLen(C), e[0], e[1]).d + 0.02; J.gap.set(j.ln, g); } };
+  J.settle = (w) => { let n = 0; for (const j of ordered(listed(w))) { const e = endOf(j.ln, j.first); if (Math.hypot(e[0] - j.x, e[1] - j.y) > 0.004 || j.d == null) continue; const C = course(j.to), q = nearestOn(C, cumLen(C), e[0], e[1]); const tol = Math.max(0.12, (MA.Water && !isRoad(j.to) ? MA.Water.riverWidth(j.to) : Links.widthOf(j.to)) * 0.6, j.d + 0.02); if (q.d <= tol) continue; if (apply(w, j, null, true)) n++; } J.note(w); return n; };
 
   // the joins are written down before every change, so undo brings them back and an older map has them from the first edit on
-  wrap(WE, 'checkpoint', function (base) { try { if (!(this.drag && this.drag.jt)) { J.note(this.world); gaps(this.world); } } catch (e) { console.error(e); } return base(); });
+  wrap(WE, 'checkpoint', function (base) { try { if (!(this.drag && this.drag.jt)) J.note(this.world); } catch (e) { console.error(e); } return base(); });
   const shapes = (d) => d && (d.kind === 'vertex' || (d.kind === 'move' && d.type === 'line') || ((d.kind === 'gizmo' || d.kind === 'multimove') && d.items && d.items.some((q) => q.o.points)));
   wrap(WE, 'pointerMove', function (base, ...a) { const d = this.drag; if (shapes(d) && !d.jt) { try { J.hold(this.world, d); } catch (e) { console.error(e); } } const r = base(...a); if (d && d.jt && !d.lk && (d.cp || d.rp)) { try { J.live(this.world, d, false); } catch (e) { console.error(e); } } return r; });
   wrap(WE, 'pointerUp', function (base, ...a) { const d = this.drag; if (d && d.jt && !d.lk && d.cp && !d.rp) { try { J.live(this.world, d, true); } catch (e) { console.error(e); } } return base(...a); });

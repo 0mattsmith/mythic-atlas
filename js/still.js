@@ -5,9 +5,10 @@
 'use strict';
 (function (MA) {
   const W = MA.Water; if (!W || !W.still) return;
-  const still = (o, names, worldOf) => { for (const k of names) { const base = o && o[k]; if (typeof base !== 'function') continue; o[k] = function (...a) { const w = worldOf.call(this, a); return w ? W.still(w, () => base.apply(this, a)) : base.apply(this, a); }; } };
+  const still = (o, names, worldOf) => { for (const k of names) { const base = o && o[k]; if (typeof base !== 'function') continue; o[k] = function (...a) { const w = worldOf.call(this, a); return w && !W.isStill(w) ? W.still(w, () => base.apply(this, a)) : base.apply(this, a); }; } };
   const own = function () { return this.world; };
   still(MA.WorldEditor.prototype, ['render', 'renderOverlay', 'exportCanvas', 'hitTest', 'hit'], own);
   still(MA.WorldRenderer.prototype, ['renderBase', 'renderSymbols', 'renderRegion', 'paintTile', 'preview'], own);
+  still(MA.TownEditor.prototype, ['render', 'renderOverlay', 'hitTest', 'hit'], () => MA.app && MA.app.world);
   still(W, ['mouths', 'corners', 'rocks', 'shoreRocks'], (a) => a[0]);
 })(window.MA);

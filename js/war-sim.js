@@ -220,14 +220,15 @@
   let scratch = null;
   // Quickest way from a to b for army m, on foot, by river boat and by ship.
   // Returns { pts, seg:[{ days, sea, river }], land, sea, river } or null. Land days are for a footman; sea marks every stretch by boat.
-  W.route = (w, a, b, m) => {
+  // o.swim: miles a day in the water, for those who take no boat (travel.js). 0 = they stay on dry land
+  W.route = (w, a, b, m, o) => {
     const mi = cellMiles(w); if (m && flies(m)) { const d = dist(a, b) * mi / MARCH; return { pts: [[a.x, a.y], [b.x, b.y]], seg: [{ days: d, sea: false }], land: d, sea: 0, river: 0 }; }
-    const need = m ? draught(m) : 3; const g = marchMap(w), WW = w.W, H = w.H, N = WW * H; const s0 = cellIndex(w, a), e0 = cellIndex(w, b);
+    const own = !!o && o.swim != null, need = own ? 99 : m ? draught(m) : 3; const g = marchMap(w), WW = w.W, H = w.H, N = WW * H; const s0 = cellIndex(w, a), e0 = cellIndex(w, b);
     // every cell counts twice: 0..N on foot, N..2N on the water
     const foot = m && a === m && !sailing(m); const s = (g.sea[s0] && !(foot && g.deck[s0])) || (m && a === m && m.aboard && g.nav[s0] >= need) ? s0 + N : s0, e = g.sea[e0] && !g.deck[e0] ? e0 + N : e0;
     if (!scratch || scratch.N !== N) scratch = { N, d: new Float32Array(2 * N), from: new Int32Array(2 * N), done: new Uint8Array(2 * N) };
     const best = scratch.d.fill(Infinity), from = scratch.from, done = scratch.done.fill(0); const heap = new Heap(); const ex = e0 % WW, ey = Math.floor(e0 / WW); const hk = mi / SAIL;
-    const SE = MA.Seasons, flow = SE ? SE.riverSpeed(w) : [1, 1], sail = mi / SAIL / (SE ? SE.seaSpeed(w) : 1), down = mi / DOWNSTREAM / flow[0], up = mi / UPSTREAM / flow[1];
+    const SE = MA.Seasons, flow = SE ? SE.riverSpeed(w) : [1, 1], sail = own ? (o.swim ? mi / o.swim : 0) : mi / SAIL / (SE ? SE.seaSpeed(w) : 1), down = mi / DOWNSTREAM / flow[0], up = mi / UPSTREAM / flow[1];
     // days per cell between two neighbouring cells by boat, or 0 where no boat can pass
     const boat = (c, n) => {
       if (g.sea[c] && g.sea[n]) return sail; if (g.sea[c]) return g.nav[n] >= need && g.joint[n] ? up : 0; if (g.sea[n]) return g.joint[c] ? down : 0; if (g.nav[n] < need) return 0;
@@ -237,6 +238,7 @@
     const step = (c, n, L) => {
       const cw = c >= N, nw = n >= N, ci = cw ? c - N : c, ni = nw ? n - N : n;
       if (ci === ni) return g.sea[ci] ? 0 : cw ? 0.3 : g.nav[ci] >= need ? (g.quay[ci] ? 0.4 : BOATS_DAYS) : 0;
+      if (own && cw !== nw) return o.swim && (cw || !g.sea[ci]) ? L * ((cw ? sail : g.cost[ci]) + (nw ? sail : g.cost[ni])) / 2 : 0; /* into the water and out again */
       if (cw && nw) return L * boat(ci, ni); if (!cw && !nw && g.sea[ni] && !g.deck[ni]) return 0; if (!cw && nw && g.sea[ci]) return 0; /* nobody jumps off a bridge */
       if (!cw && !nw && (g.sea[ci] || g.sea[ni])) return L * ((g.deck[ci] || g.cost[ci]) + (g.deck[ni] || g.cost[ni])) / 2;
       return L * (g.cost[ci] + g.cost[ni]) / 2 + stepDelay(g, ci, ni);

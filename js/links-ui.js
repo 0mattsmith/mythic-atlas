@@ -53,7 +53,7 @@
     const apart = (a, b) => { const x = Links.getCross(a.ln, b.ln); return !!x && x.mode === 'bridge'; };
     for (const [a, L] of byAlpha(ed, list)) { const specs = L.map((l) => roadSpec(ed, l, z, th)); for (const q of specs) for (const m of S0.beaten[q.id] || []) { const o = specs.find((k) => k.id === m); if (o) o.beats.push(q.id); }
       const sig = [Links.roadSig(w), Math.round(Math.log2(z) * 2), L.map((l) => l.id + (l.style || '') + (l.cross ? Object.entries(l.cross).map(([k, c]) => k + c.mode + (c.main || '')).join() : '')).join()].join('|');
-      ctx.save(); ctx.globalAlpha = base * a; if (MA.CloseUp) MA.CloseUp.outside(ctx, ed); Net.draw(ctx, netFor('w' + a, sig, specs, apart), z); ctx.restore(); }
+      ctx.save(); ctx.globalAlpha = base * a; if (MA.CloseUp) MA.CloseUp.outside(ctx, ed); if (MA.RoadShores) MA.RoadShores.stopOnMap(ctx, w, specs, z); Net.draw(ctx, netFor('w' + a, sig, specs, apart), z); ctx.restore(); }
   };
   wrap(WE, 'drawLine', function (base, ctx, ln, th, z) {
     if (!isRoad(ln)) return base(ctx, ln, th, z); const list = worldRoads(this); if (!list.length) return;
@@ -187,8 +187,8 @@
     const s = ln.link && Links.stlById(w, ln.link[(ln.link.flow === 'ba') !== d.rp.first ? 'a' : 'b']), t = s && Links.townOf(w, s); if (t) { for (const k of ['removedWorldRoads', 'removedWorldRivers']) t[k] = (t[k] || []).filter((q) => q !== ln.id); Links.syncTown(w, s, t); }
     this.app.changed(); tidy(this); UI.refreshPanel(); this.app.requestRender(); MA.setCursor('default'); MA.dom.toast(`Planned a new course${s ? ` to ${s.name}` : ''}. Ctrl+Z brings the old one back.`); return r; });
   wrap(WE, 'warnRoads', function (base, s) { const all = TR.roadsThrough; TR.roadsThrough = function (w, q, ...x) { return all.call(TR, w, q, ...x).filter((l) => !TR.endsAt(w, q, l.id)); }; try { return base(s); } finally { TR.roadsThrough = all; } }); // roads that end here came along: nothing to warn about
-  // a route still following its settings keeps doing so when only a free end, or the whole of it, is dragged
-  const freeMoved = (w, d) => { const ln = d.obj, L = ln.link; if (d.kind === 'vertex') { const e = ['a', 'b'].find((k) => !L[k] && Links.endPoint(ln, k) === ln.points[d.vi]); if (!e) return false; L['p' + e] = ln.points[d.vi].map((v) => Math.round(v * 100) / 100); Links.retrace(w, ln); return true; } if (d.kind === 'move' && !L.a && !L.b) { for (const e of ['a', 'b']) L['p' + e] = Links.endPoint(ln, e).slice(); L.h = Links.fingerprint(ln.points); L.at = null; return true; } return false; };
+  // a route dragged by a free end keeps its course up to there; dragged as a whole, it still follows its settings
+  const freeMoved = (w, d) => { const ln = d.obj, L = ln.link; if (d.kind === 'vertex') { const e = ['a', 'b'].find((k) => !L[k] && Links.endPoint(ln, k) === ln.points[d.vi]); if (!e) return false; L['p' + e] = ln.points[d.vi].map((v) => Math.round(v * 100) / 100); L.at = Links.frameSig(w, L); return true; } if (d.kind === 'move' && !L.a && !L.b) { for (const e of ['a', 'b']) L['p' + e] = Links.endPoint(ln, e).slice(); L.h = Links.fingerprint(ln.points); L.at = Links.frameSig(w, L); return true; } return false; };
   wrap(WE, 'pointerUp', function (base, e, wx, wy) { const d = this.drag; const r = base(e, wx, wy); if (d && d.spot && !this.moved && linkType(this) === d.spot) { const p = spotFor(this, d.spot, U.clamp(wx, 0, this.world.W), U.clamp(wy, 0, this.world.H)); endAt(this, d.spot, { p }); return r; }
     if (d && d.cp && d.obj && d.obj.link && this._lkAuto === d.obj.id && freeMoved(this.world, d)) { UI.refreshPanel(); this.app.requestRender(); } if (d && ((d.kind === 'move' && d.cp) || d.kind === 'gizmo' || d.kind === 'multimove' || d.kind === 'multi' || (d.kind === 'vertex' && d.cp))) { if (d.obj && d.obj.link && (d.kind === 'vertex' || d.kind === 'move')) Links.extras(this.world, d.obj); tidy(this); } return r; });
 
@@ -256,7 +256,7 @@
   // one click for an end that already touches or stops beside a settlement
   const quickLinks = (ed, list) => (list.length ? UI.buttons(list.map((q) => ({ label: q.label || `Link to ${q.s.name}`, primary: true, icon: Links.isWater(q.ln) ? 'waves' : 'road', action: () => attach(ed, q.ln, q.e, q.s) }))) : null);
   // the same for the whole map at once: every road, path and river end that already reaches a settlement is linked to it. Courses stay
-  const looseAll = (ed) => ed.world.lines.filter((l) => !(ed.posLocked && ed.posLocked('line', l))).flatMap((l) => Links.loose(ed.world, l));
+  const looseAll = (ed) => ed.world.lines.filter((l) => !(MA.Lock && MA.Lock.chosen(ed, 'line', l))).flatMap((l) => Links.loose(ed.world, l));
   Links.linkAll = (ed) => {
     const w = ed.world, list = looseAll(ed); if (!list.length) { MA.dom.toast('Every road, path and river that reaches a settlement is already linked.'); return 0; }
     ed.checkpoint(); const lines = new Set(), towns = new Set(); let n = 0; for (const { ln, e, s } of list) { try { if (!ln.link) Links.adopt(w, ln); else if (!Links.isManual(ln)) ln.link.drawn = true; /* keep its course */ if (!Links.attach(w, ln, e, s)) continue; } catch (err) { console.error(err); continue; }
@@ -374,9 +374,9 @@
     const goesOn = (r, x, y) => [r.pts[0], r.pts[r.pts.length - 1]].every((p) => Math.hypot(p[0] - x, p[1] - y) > r.w * 1.2); const apart = (a, b, x, y) => goesOn(a, x, y) && goesOn(b, x, y) && bridges.some((o) => Math.hypot(o.x - x, o.y - y) < Math.max(o.w, o.h) * 0.5);
     const groups = byAlpha(ed, list); let k = 0; for (const [a, L] of groups) {
       const specs = L.map((l) => { let long = null; try { long = runOns(ed, l, used); } catch (e) { console.error(e); } return streetSpec(l, MA.geom.curvePts(long || l.points), z, pal, ed); });
-      if (++k === groups.size) outsideLines(ed).forEach((o, i) => { if (!used.has(o) && MA.TOWN_LINES[o.kind].group === 'roads') specs.push(streetSpec(Object.assign({}, o, { id: 'out' + i }), MA.geom.curvePts(o.points), z, pal, ed)); });
+      if (++k === groups.size) outsideLines(ed).forEach((o, i) => { if (!used.has(o) && MA.TOWN_LINES[o.kind].group === 'roads') specs.push(streetSpec(Object.assign({}, o, { id: 'out' + i, fromWorld: o.id }), MA.geom.curvePts(o.points), z, pal, ed)); });
       let n = 7; for (const q of specs) { n = (n * 1.003 + q.w * 3 + q.rank) % 1e9; for (const p of q.pts) n = (n * 1.00011 + p[0] * 3.1 + p[1] * 7.7) % 1e9; } for (const o of bridges) n = (n * 1.01 + o.x + o.y * 3 + o.h) % 1e9;
-      ctx.save(); ctx.globalAlpha = base * a; Net.draw(ctx, netFor('t' + a, t.id + n + specs.map((q) => q.id).join(), specs, apart), z); ctx.restore(); }
+      ctx.save(); ctx.globalAlpha = base * a; if (MA.RoadShores) MA.RoadShores.stopInPlan(ctx, ed, specs, z, n + a); Net.draw(ctx, netFor('t' + a, t.id + n + specs.map((q) => q.id).join(), specs, apart), z); ctx.restore(); }
   };
   wrap(TE, 'drawLineFeature', function (base, ctx, l, z) {
     if (!STREETS.includes(l.kind) || l.closed) { let long = null; try { long = runOns(this, l); } catch (e) { console.error(e); } if (long) inPlan(ctx, this, () => base(ctx, Object.assign({}, l, { points: long, id: this.sel && this.sel.id === l.id ? '' : l.id }), z)); if (!long || (this.sel && this.sel.id === l.id)) base(ctx, l, z); return; }

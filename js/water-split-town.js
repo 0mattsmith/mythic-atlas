@@ -7,13 +7,15 @@
      poly.cutAt remembers where the shape was, so the cuts follow it when it is moved. poly.grain = [seed, unit, width]: what its
      rough edge was made from, so the shore looks the same after the cut (W.ringsOf)
    - rivers, streams and canals drawn as a line: the line becomes two lines that meet where it was cut. line.grain = [seed, feet along]
-   - W.isOurs(o): water of this plan only. Water of the world map is cut on the world map, and the plan follows it
+   - W.isOurs(o): water of this plan only, also the basin a linked river ends in (it becomes ordinary water of the plan when it is cut).
+     Water of the world map is cut on the world map too: TE.cutWater carries the line over (cutMap) and the plan follows it. Ctrl+Z in
+     the plan takes both back (the `mapCut` in its snapshots)
    - moving or deleting a point on a shared edge does the same to the water on the other side (W.mendSeams) */
 (function () {
   const MA = window.MA, W = MA.Water, U = MA.util, G = MA.geom, UI = MA.ui; if (!W || !W.apart) return;
   const TE = MA.TownEditor.prototype, toast = (t) => MA.dom.toast(t); const wrap = (o, k, f) => { const base = o[k]; o[k] = function (...a) { return f.call(this, (...b) => base.apply(this, b), ...a); }; };
   const TINY = 40, NEAR = 0.4; // square feet: a scrap this small stays with the water next to it. NEAR: how sharp the corners at a cut are
-  W.isOurs = (o) => !(o.fromWorld || o.worldBody || o.worldRiver || o.fromWorldRiver || o.linkBasin || o.linkOf);
+  W.isOurs = (o) => !!o.linkBasin || !(o.fromWorld || o.worldBody || o.worldRiver || o.fromWorldRiver || o.linkBasin || o.linkOf);
   const inRings = (R, x, y) => { let n = 0; for (const r of R) if (G.pointInPoly(x, y, r)) n++; return n % 2 === 1; };
   const areaOf = (P) => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
 
@@ -85,7 +87,7 @@
       const path = shape || openCurve(reach(wet, cut.line)); const over = shape ? meets(shape.S.concat([shape.S[0]]), wet) || (R ? R[0].some((p) => G.pointInPoly(p[0], p[1], shape.S)) : C.some((p) => G.pointInPoly(p[0], p[1], shape.S))) : meets(path.S, wet); if (!over) continue; if (!W.isOurs(o)) { if (type === 'poly' || !W.wholeOf(town, o)) res.world++; continue; } res.crossed++; if (o.lock) { res.locked = true; continue; }
       const inside = (p) => G.pointInPoly(p[0], p[1], shape.S), take = (q, n) => { if (shape ? q.in && n > best : best < 0 || n < best) { best = n; res.pick = { type, o: q.o }; } };
       if (R) {
-        const parts = partsOf(ringsOf(o), path); if (parts.length < 2) continue; if (shape) for (const p of parts) p.in = inside(p.at); if (shape && !parts.some((p) => p.in)) continue; parts.sort((p, q) => q.size - p.size); if (shape) { const k = parts.findIndex((p) => !p.in); if (k > 0) parts.unshift(parts.splice(k, 1)[0]); } res.from.push(o); if (dry) continue;
+        const parts = partsOf(ringsOf(o), path); if (parts.length < 2) continue; if (shape) for (const p of parts) p.in = inside(p.at); if (shape && !parts.some((p) => p.in)) continue; parts.sort((p, q) => q.size - p.size); if (shape) { const k = parts.findIndex((p) => !p.in); if (k > 0) parts.unshift(parts.splice(k, 1)[0]); } res.from.push(o); if (dry) continue; if (o.linkBasin) for (const k of ['linkBasin', 'fromWorld', 'fromWorldRiver', 'waterWas']) delete o[k];
         const grain = o.grain || W.grainOf(o), old = W.townCuts(o), all = parts.map((p, i) => { const q = i ? copyOf(o, 'pl') : o; p.o = q; return q; }); parts.forEach((p, i) => { const q = p.o; q.points = p.points; W.setHoles(q, p.holes); q.grain = grain; setCuts(q, old.concat(p.cuts)); if (i) { list.splice(list.indexOf(o) + i, 0, q); for (const m of all.slice(0, i)) W.keepApart(m, q); res.made.push(q); take(p, p.size); } }); lives(town, all);
       } else {
         const parts = o.closed ? [] : cutLine(o, path); if (parts.length < 2) continue; res.from.push(o); if (dry) continue; let run = o.grain ? o.grain[1] : 0; const seed = o.grain ? o.grain[0] : U.hashStr(o.id) % 9973, long = parts.map((p) => G.polylineLength(p)), big = long.indexOf(Math.max(...long)), all = [];
@@ -96,8 +98,25 @@
   // each side lists the painted creatures and plants that are on it
   const lives = (town, all) => { const wl = town.waterLife; if (!wl) return; const R = all.map(drawn); for (const layer of ['life', 'plants']) { if (!(W.rec(all[0])[layer] || []).length) continue; const has = all.map(() => new Set()); for (const [k, v] of Object.entries(wl[layer] || {})) { const [x, y] = k.split(',').map((n) => (+n + 0.5) * W.LC), i = R.findIndex((r) => inRings(r, x, y)), t = W.kindAt(layer, v); if (i >= 0 && t) has[i].add(t.key); } if (has.some((s) => s.size)) all.forEach((o, i) => { if (has[i].size) W.rec(o, true)[layer] = W.rec(o)[layer].filter((k) => has[i].has(k)); }); } };
 
+  // ---------- water of the world map, cut from inside the plan
+  const KEEP = ['apart', 'cuts', 'seats'], stateOf = (ed) => { const wt = W.of(ed.world), L = ed._mapStates || (ed._mapStates = []); let i = L.findIndex((q) => q.wt === wt && q.ver === wt.ver); if (i < 0) i = L.push({ wt, ver: wt.ver, mask: wt.mask.slice(), n: wt.n, bodies: JSON.stringify(wt.bodies) }) - 1; return i; };
+  const redraw = (ed) => { const we = ed.app.worldEd, w = ed.world; if (we && we.world === w && we.renderer) we.renderer.markDirty(0, 0, w.W, w.H); };
+  wrap(TE, 'open', function (base, ...a) { this._mapStates = null; this._mapCut = false; return base(...a); });
+  wrap(TE, 'snap', function (base) { const s = base(); return this._mapCut && this.town && this.world ? s.slice(0, -1) + ',"mapCut":' + stateOf(this) + '}' : s; });
+  wrap(TE, 'restore', function (base, s) {
+    const m = typeof s === 'string' && this._mapStates && /"mapCut":(\d+)[,}]/.exec(s), q = m && this._mapStates[+m[1]], wt = q && W.of(this.world);
+    if (q && q.wt === wt && q.ver !== wt.ver && q.mask.length === wt.mask.length) { const old = JSON.parse(q.bodies); wt.mask.set(q.mask); for (const id of Object.keys(wt.bodies)) if (!old[id]) delete wt.bodies[id]; for (const id in old) { const b = wt.bodies[id]; if (!b) { wt.bodies[id] = old[id]; continue; } for (const k of KEEP) if (old[id][k]) b[k] = old[id][k]; else delete b[k]; } W.touch(this.world); q.ver = wt.ver; redraw(this); const r = base(s); this.town.waterSig = W.townWater(this.world, this.stl, this.town.W, this.town.H).sig; return r; }
+    return base(s);
+  });
+  const cutMap = (ed, cut) => {
+    const w = ed.world, t = ed.town, F = MA.ThroughRoads.frame(w, ed.stl, t), k = cut.shape ? 'shape' : 'line', C = { [k]: cut[k].map((p) => F.toCell(p[0], p[1])) }; const d = W.splitWith(w, C, true);
+    if (!d.from.length) { toast(d.locked ? 'This water is locked. Unlock it before splitting it.' : !d.crossed ? 'This is a river drawn as a line on the world map, and those can\'t be cut in a settlement. Select it to change its banks.' : d.small ? 'That part of the water is too small to be a water of its own. Make it a little bigger.' : cut.shape ? 'All of this water is inside the shape, so there is nothing to split it from.' : 'That line does not divide the water: the two sides still meet somewhere, perhaps outside this plan. Draw it right across, or use a shape around the part you want.'); return false; }
+    ed._mapCut = true; ed.checkpoint(); W.pushUp(w, t); const we = ed.app.worldEd; if (we && we !== ed && we.world === w && we.checkpoint) we.checkpoint(); const r = W.splitWith(w, C); W.matchTown(w, ed.stl, t); redraw(ed); ed.app.changed(); ed.app.setTool('select'); UI.setTab && UI.setTab('props'); ed.trace = null; const o = t.polys.find((p) => p.worldBody === r.pick.id); if (o) ed.select({ type: 'poly', id: o.id }); ed.app.requestRender();
+    toast(`Split here and on the world map. ${cut.shape ? 'The water inside your shape' : 'The smaller side'} is selected: give it its own banks, name and type in the panel.`); return true;
+  };
   TE.cutWater = function (cut) {
     const t = this.town, P = cut.shape || cut.line; if (!t || G.polylineLength(P) < 1) return false; const r = W.cutTown(t, cut, true);
+    if (!r.from.length && !r.locked && !r.crossed && r.world && t.waterMatch !== 'off') return cutMap(this, cut);
     if (!r.from.length) { toast(r.locked ? 'This water is locked. Unlock it before splitting it.' : r.world && !r.crossed ? 'This water comes from the world map. Split it there, and this plan follows.' : cut.shape ? (r.crossed ? 'All of this water is inside the shape, or the part inside is too small, so there is nothing to split.' : 'There is no water inside that shape.') : r.crossed ? 'That line does not divide the water: the two sides still meet somewhere. Draw it right across, from bank to bank.' : 'Draw the line across water, from one bank to the other.'); return false; }
     this.checkpoint(); const d = W.cutTown(t, cut); this.app.changed(); this.app.setTool('select'); UI.setTab && UI.setTab('props'); this.trace = null; const k = d.pick || { type: 'poly', o: d.made[0] }; this.select({ type: k.type, id: k.o.id }); this.app.requestRender();
     const w = W.TYPES[W.typeOf(k.o)].name.toLowerCase(); toast(`Split into ${d.made.length + d.from.length}. ${cut.shape ? 'The water inside your shape' : 'The smaller side'} is selected and is still ${/^[aeiou]/.test(w) ? 'an' : 'a'} ${w}. You can give it its own name and settings in the panel.`); return true;

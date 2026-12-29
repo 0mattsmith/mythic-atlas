@@ -1,0 +1,8 @@
+/* D&D Map Builder - what is locked in place, and how to unlock it */
+.held-row { display: flex; align-items: center; gap: 8px; margin: 8px 0 10px; padding: 7px 9px; border: 1px solid rgba(201,162,75,.35); border-radius: 8px; background: rgba(201,162,75,.09); font-size: 12.5px; }
+.held-row .held-ico { display: inline-flex; width: 16px; height: 16px; flex: none; opacity: .85; }
+.held-row .held-ico svg { width: 16px; height: 16px; }
+.held-row .held-t { flex: 1; min-width: 0; }
+.held-row .btn { flex: none; }
+.held-all { margin: 6px 0 12px; }
+.held-fit { margin-top: 10px; }

@@ -25,19 +25,9 @@
   // ---------------------------------------------------------------- the picture of one settlement
   const tagged = (o) => !!(o.fromWorld && o.kind === 'water') || !!o.fromWorldRiver || !!o.worldRiver;
   const seen = (o) => !o.hidden;
-  // streets and walls of a plan that did not know this shore stop at the sea or lake (rivers are crossed as they were)
-  const ashore = (t) => {
-    const lakes = t.polys.filter((p) => p.kind === 'water' && !p.worldRiver), wet = (p) => lakes.some((q) => MA.geom.pointInPoly(p[0], p[1], q.points) && !W.holesOf(q).some((r) => MA.geom.pointInPoly(p[0], p[1], r))), out = [];
-    for (const l of t.lines) {
-      if (tagged(l) || (MA.TOWN_LINES[l.kind] || {}).group === 'water') { out.push(l); continue; } const pts = l.closed ? l.points.concat([l.points[0]]) : l.points; let cur = [], cut = false; const runs = [];
-      for (let i = 0; i < pts.length; i++) { const a = pts[Math.max(0, i - 1)], b = pts[i], n = i ? Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 8)) : 1; for (let k = 1; k <= n; k++) { const p = [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]; if (!wet(p)) { cur.push(p); continue; } cut = true; if (cur.length > 1) runs.push(MA.geom.simplify(cur, 0.5)); cur = []; } }
-      if (cur.length > 1) runs.push(MA.geom.simplify(cur, 0.5)); if (!cut) out.push(l); else for (const r of runs) out.push(Object.assign({}, l, { points: r, closed: false }));
-    }
-    return out;
-  };
   const planFor = (w, s) => {
     const t0 = P.planOf(w, s), pv = !s.townId && MA.Farms ? MA.Farms.preview(w, s, t0) : null, t = Object.assign({}, t0, { id: t0.id + ':near', herds: pv && pv.herds, objects: t0.objects.filter((o) => seen(o) && (o.kind === 'building' || o.kind === 'decor')).map((o) => (o.type === 'farm' && !o.farm && MA.Farms ? Object.assign({}, o, { farm: (pv && pv.kinds[o.id]) || MA.Farms.typeOf(w, s, o) }) : Object.assign({}, o))), lines: (t0.lines || []).filter(seen), polys: (t0.polys || []).filter((p) => seen(p) && p.kind !== 'district'), settings: Object.assign(MA.Town.defaultSettings(), { showNames: false, showIcons: false, grid: null }) });
-    if (W.townState(w, s, t) !== 'none') { if (W.townState(w, s, t) !== 'ok') { W.matchTown(w, s, t, true); t.lines = ashore(t); W.moor(t, true); } if (W.unflood(t, s).left) { const wet = (o) => W.townWaterAt(t, o.x, o.y); t.objects = t.objects.filter((o) => o.kind !== 'building' || /bridge|ford|dock|harbour|pier|jetty|mill|lighthouse/.test(o.type) || !wet(o)); } }
+    const st = W.townState(w, s, t); if (st !== 'none') { if (s.townId && (st === 'ok' || st === 'stale')) { if (st === 'stale') W.matchTown(w, s, t); /* a real plan: its buildings stand where they stand */ } else if ((st === 'ok' ? W.unflood(t, s) : W.lineUp(w, s, t, true, 0, true)).left) { const wet = (o) => W.townWaterAt(t, o.x, o.y); t.objects = t.objects.filter((o) => o.kind !== 'building' || /bridge|ford|dock|harbour|pier|jetty|mill|lighthouse/.test(o.type) || !wet(o)); } }
     if (t0.waterMatch === 'off') t.objects = t.objects.filter((o) => o.kind !== 'decor' || o.type === 'boat' || !W.townWaterAt(t, o.x, o.y));
     t.mapWater = Object.assign({}, t, { lines: t.lines.filter(tagged), polys: t.polys.filter(tagged) }); // on the map already: the plan's own canals and streams open into it (W.drawTown)
     t.lines = t.lines.filter((l) => !tagged(l)).map((l) => (l.fromWorld ? Object.assign({}, l) : l)); MA.Links.matchStreets(w, s, t); /* a plan laid out before its road was changed */ t.polys = t.polys.filter((p) => !tagged(p)); return t;

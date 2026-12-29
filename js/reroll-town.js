@@ -19,7 +19,7 @@
 
   // o: { streets, homes, shops, green, all }. What would go, and what the user made that stays
   RR.townPlan = (ed, areas, o) => {
-    const { town, stl } = ed, keep = town.keep || [], inn = (x, y) => among(areas, x, y) && !among(keep, x, y), homes = homeTypes(stl.type), centre = variant(stl.type).center, locked = (type, q) => !!q.lock || ed.posLocked(type, q); const mine = [], out = { homes: [], shops: [], green: [], streets: [], trims: [], mine };
+    const { town, stl } = ed, keep = town.keep || [], inn = (x, y) => among(areas, x, y) && !among(keep, x, y), homes = homeTypes(stl.type), centre = variant(stl.type).center, locked = (type, q) => MA.Lock.chosen(ed, type, q); const mine = [], out = { homes: [], shops: [], green: [], streets: [], trims: [], mine };
     const w = ed.world, rest = {}; for (const k of Object.keys(w)) if (!['terrain', 'elev', 'water', 'towns', 'lines', 'labels', 'handLand', 'keepLand'].includes(k)) rest[k] = w[k]; const refs = JSON.stringify(rest); // a ruler's seat, a quest or an army may name a building
     const own = (type, q) => { if (locked(type, q)) return true; if (TO.isFill(q)) return false; if (!o.all) { mine.push(q); return true; } return !!(q.interior || q.lore || q.secrets || q.notes); };
     for (const q of town.objects) { if (!inn(q.x, q.y)) continue;

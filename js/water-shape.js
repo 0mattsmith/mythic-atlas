@@ -46,7 +46,7 @@
 
   const ease = (a, r) => a.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - r); k <= Math.min(a.length - 1, i + r); k++) { s += a[k]; c++; } return s / c; });
   W.toRiver = (ed, b) => {
-    const w = ed.world; if (b.lock) { MA.dom.toast('This water is locked. Unlock it first.'); return null; } const cs = W.courses(w, b).filter((c) => c.pts.length > 3); if (!cs.length) { MA.dom.toast('This water is too small to turn into a river with points.'); return null; }
+    const w = ed.world; if (W.held(ed, b)) { MA.dom.toast('This water is locked. Unlock it first.'); return null; } const cs = W.courses(w, b).filter((c) => c.pts.length > 3); if (!cs.length) { MA.dom.toast('This water is too small to turn into a river with points.'); return null; }
     ed.checkpoint(); const S = W.shoreOf(w), q = W.area(w, b.id), made = [], full = MA.WORLD_LINES.river.width;
     const other = (p) => { for (let r = 0; r < 1.2; r += 0.15) for (let k = 0; k < 12; k++) { const x = p[0] + Math.cos(k * 0.5236) * r, y = p[1] + Math.sin(k * 0.5236) * r; if (S.wet0(x, y) && S.body0(x, y) !== b.id) return true; } return !!W.riverAt(w, p[0], p[1], 1); }; const high = (p) => w.elev[U.clamp(p[1] | 0, 0, w.H - 1) * w.W + U.clamp(p[0] | 0, 0, w.W - 1)];
     cs.forEach((c, n) => {
@@ -64,5 +64,5 @@
 
   const wrap = (o, k, f) => { const base = o[k]; o[k] = function (...a) { return f.call(this, (...b) => base.apply(this, b), ...a); }; };
   wrap(UI, 'propsPanel', function (base, ed, ...a) { const el = base(ed, ...a); try { if (ed && ed.kind === 'world' && ed.sel && ed.sel.type === 'water' && !(ed.multiList && ed.multiList())) { const b = ed.getSel(); if (b && W.riverish(ed.world, b)) { const at = el.querySelector('.p-head'); const hint = MA.dom.h('p', { class: 'hint to-river' }, 'This river was painted with the brush. Turn it into a river line to move and bend it as a whole. Its course, width, name and settings stay.'); const row = UI.buttons([{ label: 'Give it points to drag', icon: 'quill', action: () => W.toRiver(ed, b) }]); row.classList.add('to-river'); row.querySelector('button').classList.add('primary'); if (at) at.after(hint, row); else el.prepend(hint, row); } } } catch (e) { console.error(e); } return el; });
-  if (MA.Menu) wrap(MA.Menu, 'groundItems', function (base, ed, wx, wy) { const items = base(ed, wx, wy); try { const b = ed.kind === 'world' && W.bodyAt(ed.world, wx, wy); if (b && W.riverish(ed.world, b)) items.splice(2, 0, { label: 'Give it points to drag', icon: 'quill', disabled: !!b.lock, action: () => { MA.ui.setTab('props'); W.toRiver(ed, b); } }); } catch (e) { console.error(e); } return items; });
+  if (MA.Menu) wrap(MA.Menu, 'groundItems', function (base, ed, wx, wy) { const items = base(ed, wx, wy); try { const b = ed.kind === 'world' && W.bodyAt(ed.world, wx, wy); if (b && W.riverish(ed.world, b)) items.splice(2, 0, { label: 'Give it points to drag', icon: 'quill', disabled: W.held(ed, b), action: () => { MA.ui.setTab('props'); W.toRiver(ed, b); } }); } catch (e) { console.error(e); } return items; });
 })();

@@ -233,7 +233,9 @@
     const list = w.settlements.filter((s) => (!s.hidden || dm) && s.name && ed.layerShown('settlement', s));
     // badges are obstacles too
     for (const s of list) { const r = ed.stlSize(s) / z * 0.5; boxes.push({ x0: s.x - r, y0: s.y - r, x1: s.x + r, y1: s.y + r }); }
-    const pr = (s) => (ed.sel && ed.sel.id === s.id ? 100 : 0) + (s.nm ? 60 : 0) + ((MA.SETTLEMENTS[s.type] || {}).r || 1) * 10 + (s.capital ? 5 : 0);
+    // a name keeps the side it has at this zoom, whatever is placed, dragged or selected near it. Zooming works them all out again
+    const was = ed._sides && ed._sides.z === z && ed._sides.w === w ? ed._sides.at : new Map(), now = new Map(), mark = (s) => [s.x, s.y, s.name, s.type, s.scale, s.nameScale].join('|'), keeps = (s) => { const k = was.get(s.id); return k && k.mark === mark(s) ? k.i : -1; };
+    const pr = (s) => (keeps(s) >= 0 ? 1000 : 0) + (s.nm ? 60 : 0) + ((MA.SETTLEMENTS[s.type] || {}).r || 1) * 10 + (s.capital ? 5 : 0);
     list.sort((a, b) => pr(b) - pr(a));
     ctx.save();
     for (const s of list) {
@@ -241,13 +243,13 @@
       if (s.nm) { const L = MA.LabelTurn.spots(s, { size: fs, font: 'MedievalSharp' }, size * 0.55 + 2 / z), v = L.find((q) => !hit(q.b)) || L[0]; boxes.push(v.b); out.set(s.id, v); continue; }
       ctx.font = `${fs * z}px "MedievalSharp", serif`; const tw = ctx.measureText(s.name).width / z, th = fs * 1.05, g = size * 0.55;
       const cands = [[0, g + fs * 0.7, 'center'], [g + 2 / z, 0, 'left'], [-g - 2 / z, 0, 'right'], [0, -g - fs * 0.6, 'center'], [g * 0.8, g * 0.8 + fs * 0.4, 'left'], [-g * 0.8, g * 0.8 + fs * 0.4, 'right']];
-      let pick = null;
-      for (const [dx, dy, al] of cands) { const x0 = al === 'center' ? s.x + dx - tw / 2 : al === 'left' ? s.x + dx : s.x + dx - tw; const b = { x0, y0: s.y + dy - th / 2, x1: x0 + tw, y1: s.y + dy + th / 2 }; if (!hit(b)) { pick = { dx, dy, al, b }; break; } }
+      let pick = null; const kept = keeps(s), order = kept < 0 ? cands : [cands[kept]].concat(cands.filter((_, i) => i !== kept));
+      for (const [dx, dy, al] of order) { const x0 = al === 'center' ? s.x + dx - tw / 2 : al === 'left' ? s.x + dx : s.x + dx - tw; const b = { x0, y0: s.y + dy - th / 2, x1: x0 + tw, y1: s.y + dy + th / 2 }; if (kept >= 0 || !hit(b)) { pick = { dx, dy, al, b }; break; } }
       const sel = ed.sel && ed.sel.id === s.id; const minor = def.r < 1;
       if (!pick) { if (minor && !sel && z < 6) { out.set(s.id, null); continue; } const [dx, dy, al] = cands[0]; pick = { dx, dy, al, b: { x0: s.x - tw / 2, y0: s.y + dy - th / 2, x1: s.x + tw / 2, y1: s.y + dy + th / 2 } }; }
-      boxes.push(pick.b); out.set(s.id, pick);
+      boxes.push(pick.b); out.set(s.id, pick); now.set(s.id, { i: cands.findIndex((c) => c[0] === pick.dx && c[1] === pick.dy), mark: mark(s) });
     }
-    ctx.restore(); return out;
+    ctx.restore(); if (z === ed.view.cam.z) ed._sides = { z, w, at: now }; return out;
   };
 
   // ---------------------------------------------------------------- map furniture

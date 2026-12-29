@@ -66,7 +66,7 @@
     // The editor's map (opts.live) shows a soft preview straight away, then sharpens piece by piece, starting with the part on
     // screen. opts.live = { current(renderer), centre(), painted(rect), done() }. finish() completes it at once, for exports.
     startPass() {
-      if (!this.sheet) this.preview(); this.stopPass(); const n = Math.max(8, Math.round(320 / this.S)), todo = []; const [mx, my] = this.opts.live.centre() || [this.W / 2, this.H / 2];
+      if (!this.sheet && !this.opts.live.unseen) this.preview(); /* unseen: nobody looks at it before it is finished */ this.stopPass(); const n = Math.max(8, Math.round(320 / this.S)), todo = []; const [mx, my] = this.opts.live.centre() || [this.W / 2, this.H / 2];
       for (let y = 0; y < this.H; y += n) for (let x = 0; x < this.W; x += n) todo.push({ x0: x, y0: y, x1: Math.min(this.W, x + n), y1: Math.min(this.H, y + n), d: Math.hypot(x + n / 2 - mx, y + n / 2 - my) });
       this.pass = { todo: todo.sort((a, b) => b.d - a.d), rect: null, shown: performance.now(), timer: setTimeout(() => this.stepPass(), 0) };
     }
@@ -76,7 +76,7 @@
       const p = this.pass, live = this.opts.live; if (!p) return; if (!live.current(this)) { this.stopPass(); return; } if (live.busy && live.busy()) { p.timer = setTimeout(() => this.stepPass(), 90); return; }
       const a = MA.app, ms = a && (a._pointerDown || performance.now() - (a._zoomT || 0) < 200) ? 7 : 20; // shorter turns while someone zooms or drags
       const t0 = performance.now(); do { const t = p.todo.pop(); this.paintTile(t); const r = p.rect; p.rect = r ? [Math.min(r[0], t.x0), Math.min(r[1], t.y0), Math.max(r[2], t.x1), Math.max(r[3], t.y1)] : [t.x0, t.y0, t.x1, t.y1]; } while (p.todo.length && performance.now() - t0 < ms);
-      const last = !p.todo.length; if (last || performance.now() - p.shown > 150) { live.painted(p.rect); p.rect = null; p.shown = performance.now(); }
+      const last = !p.todo.length; if (last || performance.now() - p.shown > Math.max(150, 4 * ((a && a._cache && a._cache.ms) || 0))) { live.painted(p.rect); p.rect = null; p.shown = performance.now(); }
       if (last) { this.pass = null; live.done(); } else p.timer = setTimeout(() => this.stepPass(), 0);
     }
     finish() { const p = this.pass; if (!p) return this; this.stopPass(); for (const t of p.todo) this.paintTile(t); this.opts.live.painted(null); this.opts.live.done(); return this; }
