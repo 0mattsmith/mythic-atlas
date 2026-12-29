@@ -55,19 +55,40 @@
   let sdb = null;
   const openSnapDB = () => { if (sdb) return sdb; sdb = new Promise((res, rej) => { if (!window.indexedDB) return rej(new Error('no idb')); const rq = indexedDB.open('dnd-map-builder-safety', 1); rq.onupgradeneeded = () => { const db = rq.result; const st = db.createObjectStore('snapshots', { keyPath: 'key' }); st.createIndex('world', 'world'); db.createObjectStore('handles', { keyPath: 'world' }); }; rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }); return sdb; };
   const stx = async (store, mode, fn) => { const db = await openSnapDB(); return new Promise((res, rej) => { const t = db.transaction(store, mode); const r = fn(t.objectStore(store)); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); };
-  S.SNAP_KEEP = 30; S.SNAP_EVERY = 10 * 60 * 1000;
-  S.listSnapshots = async (worldId) => { try { const db = await openSnapDB(); return await new Promise((res, rej) => { const out = []; const rq = db.transaction('snapshots', 'readonly').objectStore('snapshots').index('world').openCursor(IDBKeyRange.only(worldId)); rq.onsuccess = () => { const c = rq.result; if (c) { const v = c.value; out.push({ key: v.key, world: v.world, name: v.name, t: v.t, reason: v.reason, manual: v.manual, size: v.data.length }); c.continue(); } else res(out.sort((a, b) => b.t - a.t)); }; rq.onerror = () => rej(rq.error); }); } catch (e) { return []; } };
+  S.SNAP_KEEP = 30; S.SNAP_EVERY = 60 * 60 * 1000; // js/timeline.js keeps the steps in between
+  // What each snapshot is called and how big it is lives in a small database of its own. A snapshot is a full copy of the world, so reading
+  // them all just to list them took a slow laptop half a minute, and that happened after every automatic one too (user, 2026-12-29).
+  // The snapshots stay the truth: one that is not in the list yet (made by an older version) is read once, on its own, and written down.
+  let ldb = null; const openList = () => ldb || (ldb = new Promise((ok, no) => { const r = indexedDB.open('dnd-map-builder-safety-list', 1); r.onupgradeneeded = () => { r.result.createObjectStore('list', { keyPath: 'key' }); }; r.onsuccess = () => ok(r.result); r.onerror = () => { ldb = null; no(r.error); }; }));
+  const lists = async (mode, f) => { const db = await openList(); return new Promise((ok, no) => { const t = db.transaction('list', mode), r = f(t.objectStore('list')); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error); }); };
+  const lineOf = (v) => ({ key: v.key, world: v.world, name: v.name, t: v.t, reason: v.reason, manual: v.manual, size: v.data.length });
+  const listed = async (worldId) => {
+    let keys; try { keys = await stx('snapshots', 'readonly', (st) => (worldId ? st.index('world').getAllKeys(IDBKeyRange.only(worldId)) : st.getAllKeys())); } catch (e) { return []; }
+    let have = new Map(); try { have = new Map((await lists('readonly', (st) => st.getAll())).map((m) => [m.key, m])); } catch (e) { console.warn(e); }
+    const out = []; for (const k of keys) { let m = have.get(k); if (!m) { try { const v = await stx('snapshots', 'readonly', (st) => st.get(k)); if (!v) continue; m = lineOf(v); } catch (e) { console.warn('a snapshot could not be read', k, e); continue; } lists('readwrite', (st) => st.put(m)).catch(() => {}); } out.push(m); }
+    if (!worldId && have.size > keys.length) { const now = new Set(keys), gone = [...have.keys()].filter((k) => !now.has(k)); if (gone.length) lists('readwrite', (st) => { for (const k of gone) st.delete(k); }).catch(() => {}); }
+    return out.sort((a, b) => b.t - a.t);
+  };
+  S.listSnapshots = (worldId) => listed(worldId);
+  // The two-minute ones (js/recovery.js) come and go on their own. They used to count as the regular one as well, so that one was never made.
+  const before = (x) => /^Before (restoring the snapshot|.* was replaced$)/.test(x.reason || '');
+  const recent = (why) => /^Recent/.test(why || '');
+  // At least SNAP_KEEP automatic ones, and up to 200 of the last 30 days as long as they fit in about 250 MB (each is the whole world). When there are
+  // too many, the one with the closest neighbours in time goes, never the oldest or the newest six. So the ones from last week or last month
+  // stay, however much is done today. js/timeline.js keeps far more moments in far less room
+  const MONTH = 30 * 86400000, ROOM = 250e6; let room = ROOM; if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then((q) => { if (q.quota) room = Math.min(ROOM, q.quota / 8); }).catch(() => {});
+  const tooMany = (auto) => { const L = auto.filter((x) => !recent(x.reason)), out = [], size = auto.reduce((n, x) => Math.max(n, x.size || 0), 1), most = Math.max(S.SNAP_KEEP, Math.min(200, Math.floor(room / size))); while (L.length > S.SNAP_KEEP && Date.now() - L[L.length - 1].t > MONTH) out.push(L.pop()); while (auto.length - out.length > most && L.length > 7) { let at = 6; for (let i = 6; i < L.length - 1; i++) if (L[i - 1].t - L[i + 1].t < L[at - 1].t - L[at + 1].t) at = i; out.push(...L.splice(at, 1)); } return out; };
   S.snapshot = async (w, reason, manual) => {
-    try { const data = S.serialize(w); const t = Date.now(); await stx('snapshots', 'readwrite', (st) => st.put({ key: w.id + ':' + t, world: w.id, name: w.name, t, reason: reason || 'Automatic', manual: !!manual, data }));
-      S._lastSnap[w.id] = t;
-      const all = await S.listSnapshots(w.id); const auto = all.filter((x) => !x.manual); const drop = auto.slice(S.SNAP_KEEP).concat(all.filter((x) => x.manual).slice(S.SNAP_KEEP));
+    try { const data = S.serialize(w); const t = Date.now(), v = { key: w.id + ':' + t, world: w.id, name: w.name, t, reason: reason || 'Automatic', manual: !!manual, data }; await stx('snapshots', 'readwrite', (st) => st.put(v)); await lists('readwrite', (st) => st.put(lineOf(v))).catch(() => {});
+      if (!recent(reason)) S._lastSnap[w.id] = t;
+      const all = await S.listSnapshots(w.id); const auto = all.filter((x) => !x.manual); const drop = tooMany(auto).concat(all.filter((x) => x.manual && before(x)).slice(15), all.filter((x) => x.manual && !before(x)).slice(100)); // the ones made before a restore must not push out the ones somebody saved by hand
       if (drop.length) await stx('snapshots', 'readwrite', (st) => { for (const d of drop) st.delete(d.key); });
       return true; } catch (e) { console.warn('snapshot failed', e); return false; } };
   S._lastSnap = {};
-  S.allSnapshots = async () => { try { const db = await openSnapDB(); return await new Promise((res, rej) => { const out = []; const rq = db.transaction('snapshots', 'readonly').objectStore('snapshots').openCursor(); rq.onsuccess = () => { const c = rq.result; if (c) { const v = c.value; out.push({ key: v.key, world: v.world, name: v.name, t: v.t, reason: v.reason, manual: v.manual, size: v.data.length }); c.continue(); } else res(out.sort((a, b) => b.t - a.t)); }; rq.onerror = () => rej(rq.error); }); } catch (e) { return []; } };
-  // called after every save: keeps a dated copy at most every 10 minutes of editing
-  S.maybeSnapshot = async (w) => { const last = S._lastSnap[w.id] || 0; if (Date.now() - last < S.SNAP_EVERY) return; if (!last) { const l = await S.listSnapshots(w.id); if (l.length && Date.now() - l[0].t < S.SNAP_EVERY) { S._lastSnap[w.id] = l[0].t; return; } } await S.snapshot(w, 'Automatic'); };
-  S.loadSnapshot = async (key) => { const db = await openSnapDB(); const v = await new Promise((res, rej) => { const rq = db.transaction('snapshots', 'readonly').objectStore('snapshots').get(key); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }); if (!v) throw new Error('Snapshot not found.'); return S.deserialize(v.data); };
+  S.allSnapshots = () => listed();
+  // called after every save: keeps a dated copy at most every hour of editing
+  S.maybeSnapshot = async (w) => { const last = S._lastSnap[w.id] || 0; if (Date.now() - last < S.SNAP_EVERY) return; if (!last) { const l = await S.listSnapshots(w.id); const n = l.find((x) => !recent(x.reason)); if (n && Date.now() - n.t < S.SNAP_EVERY) { S._lastSnap[w.id] = n.t; return; } } await S.snapshot(w, 'Automatic'); };
+  S.loadSnapshot = async (key) => { const db = await openSnapDB(); const v = await new Promise((res, rej) => { const rq = db.transaction('snapshots', 'readonly').objectStore('snapshots').get(key); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); }); if (!v) throw new Error('Snapshot not found.'); let o; try { o = JSON.parse(v.data); } catch (e) { o = null; } const w = S.deserialize(o || v.data); S.madeBy = (o && o.appVersion) || ''; return w; };
   S.deleteSnapshot = (key) => stx('snapshots', 'readwrite', (st) => st.delete(key));
   S.deleteSnapshots = async (worldId) => { const l = await S.listSnapshots(worldId); if (l.length) await stx('snapshots', 'readwrite', (st) => { for (const d of l) st.delete(d.key); }); };
   // ask the browser not to clear our storage when space runs low

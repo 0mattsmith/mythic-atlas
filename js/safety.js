@@ -65,16 +65,18 @@
     },
     async snapshotsDialog() {
       const app = MA.app; const w = app.world; await app.saveNow(); const body = h('div', { class: 'snaps' }); let close = () => {};
+      const go = async (e, sn, copy) => { if (body.classList.contains('busy')) return; body.classList.add('busy'); for (const b of body.querySelectorAll('button')) b.disabled = true; e.currentTarget.textContent = 'Working…'; await new Promise((r) => setTimeout(r, 40)); await this.restore(sn, copy); close(); }; // one at a time: clicking again used to start another
       const render = async () => {
         body.innerHTML = ''; const list = await S.listSnapshots(w.id);
-        body.appendChild(h('p', { class: 'hint' }, 'A snapshot is a full copy of this world. One is kept automatically every 10 minutes while you work (the newest ' + S.SNAP_KEEP + ' are kept), and before big changes such as restoring or replacing. Snapshots live in this browser; for a copy on your computer use Save → Download a backup.'));
+        body.appendChild(h('p', { class: 'hint' }, 'A snapshot is a full copy of this world. One is kept automatically every hour while you work, and before big changes such as restoring or replacing. When there are many, the ones closest together go first, so older ones stay for at least 30 days if there is room. Smaller steps are under Save → Go back in time. Snapshots live in this browser; for a copy on your computer use Save → Download a backup.'));
         if (!list.length) body.appendChild(h('p', {}, 'No snapshots yet.'));
         for (const sn of list) body.appendChild(h('div', { class: 'snap-row' + (sn.manual ? ' manual' : '') },
           h('div', { class: 'snap-when' }, h('b', {}, U.fmtTime(sn.t)), h('small', {}, ago(sn.t) + ' · ' + kb(sn.size))),
           h('div', { class: 'snap-why' }, sn.reason || 'Automatic'),
           h('div', { class: 'snap-btns' },
-            h('button', { class: 'btn primary', title: 'Replace the current world with this snapshot (the current state is kept as a snapshot first)', onclick: () => this.restore(sn, false).then(() => close()) }, 'Restore'),
-            h('button', { class: 'btn', title: 'Open this snapshot as a separate world', onclick: () => this.restore(sn, true).then(() => close()) }, 'Open as copy'),
+            h('button', { class: 'btn primary', title: 'Replace the current world with this snapshot (the current state is kept as a snapshot first)', onclick: (e) => go(e, sn, false) }, 'Restore'),
+            MA.Timeline && MA.Timeline.bring ? h('button', { class: 'btn', title: 'Put back only one settlement from this snapshot, also one that is gone from the map', onclick: () => { if (body.classList.contains('busy')) return; close(); MA.Timeline.open(null, { t: sn.t, sn }); } }, 'Settlements…') : null,
+            h('button', { class: 'btn', title: 'Open this snapshot as a separate world', onclick: (e) => go(e, sn, true) }, 'Open as copy'),
             h('button', { class: 'btn danger', title: 'Delete this snapshot', onclick: async () => { await S.deleteSnapshot(sn.key); render(); } }, '✕'))));
       };
       await render();
@@ -84,7 +86,9 @@
       const app = MA.app; try {
         const w = await S.loadSnapshot(sn.key);
         if (asCopy) { w.id = U.uid('world'); w.name = (sn.name || w.name) + ' (' + new Date(sn.t).toLocaleDateString() + ')'; w.created = Date.now(); }
-        else if (app.world && app.world.id === w.id) { await app.saveNow(); await S.snapshot(app.world, 'Before restoring the snapshot from ' + U.fmtTime(sn.t), true); }
+        else if (app.world && app.world.id === w.id) { const own = S.madeBy === (window.MA_VERSION || 'dev'); await app.saveNow(); await S.snapshot(app.world, 'Before restoring the snapshot from ' + U.fmtTime(sn.t), true);
+          // the same world: only what is different is written, which is far less work. A copy made by another version is opened in full, so that it is brought up to date
+          if (own && MA.Timeline && MA.Timeline.toWorld) { await MA.Timeline.toWorld(w); await app.saveNow(); MA.dom.toast('Restored the snapshot from ' + U.fmtTime(sn.t) + '. Ctrl+Z takes that back.'); return; } }
         if (app.mode !== 'world') { app.mode = 'world'; }
         app.setWorld(w); await app.saveNow(); MA.dom.toast(asCopy ? 'Opened the snapshot as "' + w.name + '".' : 'Restored the snapshot from ' + U.fmtTime(sn.t) + '.');
       } catch (e) { console.error(e); MA.dom.modal({ title: 'Could not restore', body: `<p>${U.esc(e.message)}</p>` }); }

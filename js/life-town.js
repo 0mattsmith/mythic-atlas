@@ -95,7 +95,8 @@
     if (live(this)) try { const c = castOf(this), z = this.view.cam.z, i = this.it.cur; this.view.apply(ctx); if (this.layerOn('npc')) { for (const g of c.guests) if (g.floor === i) N.drawToken(ctx, g.o, z); if (z > 9 && !MA.Known) { const f = this.floor.objects; for (const [o, p] of c.here) if (f.includes(o) && !this.isHidden(o)) line(ctx, p.q.seg.what, o.x, o.y + o.w / 2 + 2.1, z); for (const g of c.guests) if (g.floor === i) line(ctx, g.at.q.seg.what, g.o.x, g.o.y + 3.8, z); for (const [o, p] of c.out) if (f.includes(o) && !this.isHidden(o)) line(ctx, 'Out: ' + Y.say(p).replace(/^On the way/, 'on the way'), o.x, o.y + o.w / 2 + 2.1, z); } } } catch (e) { console.error(e); }
     base.call(this, ctx);
   });
-  wrap(IE, 'pointerDown', function (base, e, wx, wy, ...a) { if (live(this) && this.tool === 'select' && MA.People) { const g = castOf(this).guests.find((q) => q.floor === this.it.cur && Math.hypot(q.o.x - wx, q.o.y - wy) < 1.7); const at = g && this.hitTest(wx, wy), on = at && this.floor.objects.find((o) => o.id === at.id); if (g && (!at || (on && on.kind === 'furniture'))) { this.app._pointerDown = false; MA.People.open(g.n.key); return; } } return base.call(this, e, wx, wy, ...a); });
+  const picking = (ed, e) => ed.many || e.ctrlKey || e.metaKey || e.shiftKey; // selecting several things: somebody who walks by does not get in the way
+  wrap(IE, 'pointerDown', function (base, e, wx, wy, ...a) { if (live(this) && this.tool === 'select' && MA.People && !picking(this, e)) { const g = castOf(this).guests.find((q) => q.floor === this.it.cur && Math.hypot(q.o.x - wx, q.o.y - wy) < 1.7); const at = g && this.hitTest(wx, wy), on = at && this.floor.objects.find((o) => o.id === at.id); if (g && (!at || (on && on.kind === 'furniture'))) { this.app._pointerDown = false; MA.People.open(g.n.key); return; } } return base.call(this, e, wx, wy, ...a); });
 
   // ---------------------------------------------------------------- in the streets
   const COAT = { smith: '#4a4a52', shop: '#2f5f8a', bake: '#d8c7a0', bar: '#8a4b2a', guard: '#7a2f2f', farm: '#6b7a35', mill: '#b9a06a', priest: '#8a6a1f', mage: '#4b3c7a', help: '#7c6a5a', sea: '#2f6f7a', road: '#4f6b2f', note: '#3a3a52', heal: '#3f7a4a', song: '#a83c6c', labour: '#6e4a26', mine: '#5a5048', stable: '#7a5530', noble: '#6b2a5a', ruler: '#8b1a1a', arms: '#5e2020', guild: '#2f4a6a', shady: '#2c2630', odd: '#7d6b4a' };
@@ -120,7 +121,7 @@
     base.call(this, ctx);
   });
   wrap(TE, 'pointerMove', function (base, e, wx, wy, ...a) { const r = base.call(this, e, wx, wy, ...a), q = this.drag ? null : near(this, wx, wy), k = q ? q.n.key : null; if (k !== hover) { hover = k; app().requestOverlay(); } if (k) app().canvas.style.cursor = 'pointer'; return r; });
-  wrap(TE, 'pointerDown', function (base, e, wx, wy, ...a) { const q = MA.People && near(this, wx, wy); if (q) { app()._pointerDown = false; MA.People.open(q.n.key); return; } return base.call(this, e, wx, wy, ...a); });
+  wrap(TE, 'pointerDown', function (base, e, wx, wy, ...a) { const q = MA.People && !picking(this, e) && near(this, wx, wy); if (q) { app()._pointerDown = false; MA.People.open(q.n.key); return; } return base.call(this, e, wx, wy, ...a); });
   // pictures and exports show the plan, not one moment of one day
   for (const P of [TE, IE]) if (P.exportCanvas) wrap(P, 'exportCanvas', function (base, ...a) { silent = true; try { return base.apply(this, a); } finally { silent = false; } });
 

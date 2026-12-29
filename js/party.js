@@ -6,9 +6,11 @@
      pc = { id, name, player, species, sub, size, cls, bg, level, xp,
             base: { str: 15, ... } the scores before the background, up: { str: 2, dex: 1 } what the background adds,
             pick: { skills, species, skilled, expert, cantrips, spells (prepared), book, mastery, langs: [ids], feat, style, order, game,
-                    cleric: { c: [2 cantrips], s: spell }, wizard: { c, s } } the last two for the feats that teach magic
+                    cleric: { c: [2 cantrips], s: spell }, wizard: { c, s } the last two for the feats that teach magic, scholar: a skill }
+            ups: { 2: { hp, up: { dex: 2 }, feat }, 3: ... } what each level after the first brought. hp: what the die showed, missing
+                 when the average was taken. up and feat only at level 4. The rest of a level is in pick, or follows from the class
             items: [{ id, n, on }] and for a thing of the DM's own id 'own' with name, note, lb, cp; cp: money in copper,
-            hurt: hit points lost, temp, used: { slot, wind, ... } what is spent until a rest, insp, death: [successes, failures],
+            hurt: hit points lost, temp, aid: more hit points until a long rest, used: { slot, slot2, slot3, wind, dice, ... } what is spent until a rest, insp, death: [successes, failures],
             who: a character like the ones in rooms (portrait, skin, form, face), looks, story, notes }
      Everything else (hit points, armour class, bonuses) is worked out: P.stats(pc).
      The token is a spawned character (spawn.js) with pc: its id. There is never more than one token of the same character.
@@ -24,19 +26,21 @@
 
   // ---------------------------------------------------------------- the numbers
   const uniq = (a) => [...new Set(a.filter(Boolean))];
-  P.feats = (pc) => uniq([(R.BACKGROUNDS[pc.bg] || {}).feat, R.speciesOf(pc.species, pc.sub).feat && (pc.pick || {}).feat]);
+  P.feats = (pc) => uniq([(R.BACKGROUNDS[pc.bg] || {}).feat, R.speciesOf(pc.species, pc.sub).feat && (pc.pick || {}).feat, ...P.levels(pc).map((q) => q.feat)]);
+  // what every level after the first brought, up to the level they have
+  P.levels = (pc) => Array.from({ length: Math.max(0, (pc.level || 1) - 1) }, (_, i) => (pc.ups || {})[i + 2] || {});
   // can this class use it well?
   P.trained = (pc, q) => {
     const c = R.CLASSES[pc.cls], boss = c.order && pc.pick.order === 'protector'; if (q.type === 'weapon') return q.level === 'simple' || c.weapons === 'martial' || boss || (c.weapons === 'quick' && !!(q.p.finesse || q.p.light));
     if (q.type === 'shield') return c.armour.includes('shield'); return c.armour.includes(q.kind) || (boss && q.kind === 'heavy');
   };
   P.stats = (pc) => {
-    const c = R.CLASSES[pc.cls], sp = R.speciesOf(pc.species, pc.sub), b = R.BACKGROUNDS[pc.bg], k = pc.pick, level = pc.level || 1, prof = R.prof(level), feats = P.feats(pc), score = {}, mod = {};
-    for (const [a] of R.ABILITIES) { score[a] = Math.min(20, (pc.base[a] || 10) + ((pc.up || {})[a] || 0)); mod[a] = R.mod(score[a]); }
-    const skilled = new Set([...b.skills, ...(k.skills || []), ...(sp.skill ? k.species || [] : []), ...(feats.includes('skilled') ? k.skilled || [] : [])]), expert = new Set(c.expert ? k.expert || [] : []);
+    const c = R.CLASSES[pc.cls], sp = R.speciesOf(pc.species, pc.sub), b = R.BACKGROUNDS[pc.bg], k = pc.pick, level = pc.level || 1, prof = R.prof(level), feats = P.feats(pc), at = R.at(pc.cls, level), ups = P.levels(pc), score = {}, mod = {};
+    for (const [a] of R.ABILITIES) { score[a] = Math.min(20, (pc.base[a] || 10) + ((pc.up || {})[a] || 0) + ups.reduce((t, q) => t + ((q.up || {})[a] || 0), 0)); mod[a] = R.mod(score[a]); }
+    const skilled = new Set([...b.skills, ...(k.skills || []), ...(sp.skill ? k.species || [] : []), ...(feats.includes('skilled') ? k.skilled || [] : [])]), expert = new Set(c.expert ? k.expert || [] : pc.cls === 'wizard' && level > 1 && k.scholar ? [k.scholar] : []);
     const skills = Object.entries(R.SKILLS).map(([id, [name, a]]) => { let n = mod[a] + (skilled.has(id) ? prof * (expert.has(id) ? 2 : 1) : 0); if (c.order && k.order === 'thaumaturge' && /^(arcana|religion)$/.test(id)) n += Math.max(1, mod.wis); return { id, name, a, n, on: skilled.has(id), expert: expert.has(id) && skilled.has(id) }; });
     const saves = {}; for (const [a] of R.ABILITIES) saves[a] = mod[a] + (c.saves.includes(a) ? prof : 0);
-    const hp = Math.max(1, c.die + mod.con + (level - 1) * (c.die / 2 + 1 + mod.con)) + (sp.hp || 0) * level;
+    const hp = Math.max(1, c.die + mod.con) + ups.reduce((t, q) => t + Math.max(1, (q.hp || c.die / 2 + 1) + mod.con), 0) + (sp.hp || 0) * level + (pc.aid || 0);
     // armour
     const worn = (pc.items || []).filter((i) => i.on).map((i) => G.get(i.id)).filter(Boolean), arm = !sp.noArmour && worn.find((q) => q.type === 'armour'), shield = worn.some((q) => q.type === 'shield') && c.armour.includes('shield'), warn = [];
     let ac = 10 + mod.dex, from = '10 + Dexterity'; if (sp.armour) { const [n, d] = sp.armour, own = n + (d === 1 ? mod.dex : d ? mod[d] : 0); if (own > ac || sp.noArmour) { ac = own; from = 'Natural armour'; } }
@@ -50,14 +54,18 @@
     attacks.push({ id: 'fist', name: 'Unarmed strike', icon: 'hand', n: mod.str + prof, dice: '', dmg: Math.max(0, 1 + mod.str), kind: 'Bludgeoning', about: '1 + Strength', good: true });
     // spells: [{ id, by: ability, src, free: the use it spends instead of a slot }]
     const spells = [], put = (ids, by, src, more) => { for (const id of ids || []) if (R.spell(id) && !spells.some((q) => q.id === id && q.src === src)) spells.push(Object.assign({ id, by, src }, more)); }, best = ['int', 'wis', 'cha'].sort((x, y) => mod[y] - mod[x])[0];
-    if (c.cast) { put(k.cantrips, c.cast.by, c.name); put(k.spells, c.cast.by, c.name, { slot: 1 }); } put(sp.cantrips, best, P.kin(pc));
+    if (c.cast) { put(k.cantrips, c.cast.by, c.name); put(R.always(pc.cls, level), c.cast.by, c.name, { slot: 1, always: 1 }); put(k.spells, c.cast.by, c.name, { slot: 1 }); } put(sp.cantrips, best, P.kin(pc)); const born = Object.entries(sp.later || {}).filter(([l]) => level >= +l).map((q) => q[1]); for (const id of born) put([id], best, P.kin(pc), { slot: c.cast ? 1 : 0, free: 'kin-' + id });
     for (const w of ['cleric', 'wizard']) if (feats.includes('magic-' + w) && k[w]) { put(k[w].c, best, 'Feat'); put([k[w].s], best, 'Feat', { slot: c.cast ? 1 : 0, free: 'magic-' + w }); }
     const magic = (by) => ({ atk: mod[by] + prof, dc: 8 + mod[by] + prof, mod: mod[by] });
-    const init = mod.dex + (feats.includes('alert') || sp.init ? prof : 0), uses = Object.assign({}, c.uses); for (const w of ['cleric', 'wizard']) if (feats.includes('magic-' + w) && k[w] && k[w].s) uses['magic-' + w] = [R.spell(k[w].s).name + ' without a slot', 1];
+    const init = mod.dex + (feats.includes('alert') || sp.init ? prof : 0), uses = Object.assign({}, c.uses); if (at.wind) uses.wind = [uses.wind[0], at.wind]; if (pc.cls === 'fighter' && level > 1) uses.surge = ['Action surge', 1]; if (pc.cls === 'cleric' && level > 1) uses.channel = ['Channel divinity', 2]; uses.dice = [`Hit dice, d${c.die}`, level]; for (const id of born) uses['kin-' + id] = [R.spell(id).name + ' without a slot', 1]; for (const w of ['cleric', 'wizard']) if (feats.includes('magic-' + w) && k[w] && k[w].s) uses['magic-' + w] = [R.spell(k[w].s).name + ' without a slot', 1];
     const lb = (pc.items || []).reduce((t, i) => t + ((G.get(i.id) || i).lb || 0) * i.n, 0) + (pc.cp || 0) / 100 / 50;
-    return { level, prof, score, mod, saves, skills, hp, now: Math.max(0, hp - (pc.hurt || 0)), ac, from, speed, init, passive: 10 + skills.find((q) => q.id === 'perception').n, attacks, spells, magic, best, slots: c.cast ? c.cast.slots : 0, uses, feats, sp, cls: c, bg: b, warn, lb, most: score.str * 15 };
+    return { level, prof, score, mod, saves, skills, hp, now: Math.max(0, hp - (pc.hurt || 0)), ac, from, speed, init, passive: 10 + skills.find((q) => q.id === 'perception').n, attacks, spells, magic, best, slots: at.slots ? at.slots[0] : 0, slotsBy: at.slots || [], at, path: R.pathOf(pc.cls, level), sneak: at.sneak || '', multi: at.multi || 1, crit: at.crit || 20, mend: pc.cls === 'cleric' && level > 2 ? 2 : 0, uses, feats, sp, cls: c, bg: b, warn, lb, most: score.str * 15 };
   };
   P.kin = (pc) => (pc.species === 'human' ? 'Human' : S.label(pc.species, pc.sub) || 'Adventurer'); // the regions humans come from are not kinds of people
+  // spell slots. Those of level 1 are counted in used.slot, the others in used.slot2 and slot3
+  P.slotKey = (n) => 'slot' + (n > 1 ? n : ''); P.left = (pc, s, n) => Math.max(0, (s.slotsBy[n - 1] || 0) - ((pc.used || {})[P.slotKey(n)] || 0));
+  // the smallest slot left that is good enough: its level, or 0
+  P.slotFor = (pc, s, lv) => { for (let n = Math.max(1, lv || 1); n <= s.slotsBy.length; n++) if (P.left(pc, s, n)) return n; return 0; };
   P.line = (pc) => `Level ${pc.level || 1} ${P.kin(pc)} ${R.CLASSES[pc.cls].name.toLowerCase()}`;
 
   // ---------------------------------------------------------------- what can happen to a character
@@ -70,9 +78,17 @@
     // d.n below 0 hurts, above 0 heals. Temporary hit points go first
     hp(pc, d) { const s = P.stats(pc); let n = Math.round(d.n) || 0; if (n < 0) { const t = Math.min(pc.temp || 0, -n); pc.temp = (pc.temp || 0) - t; n += t; const was = s.now; pc.hurt = Math.min(s.hp, (pc.hurt || 0) - n); if (n < 0 && -n - was >= s.hp) pc.death = [0, 3]; /* a blow that big kills at once */ else if (was <= 0 && n < 0) { pc.death = [(pc.death || [0, 0])[0], Math.min(3, (pc.death || [0, 0])[1] + 1)]; } } else if (n) { pc.hurt = Math.max(0, (pc.hurt || 0) - n); delete pc.death; } if (!pc.temp) delete pc.temp; if (!pc.hurt) delete pc.hurt; },
     temp(pc, d) { pc.temp = Math.max(pc.temp || 0, Math.max(0, Math.round(d.n) || 0)); if (d.set || !pc.temp) pc.temp = Math.max(0, d.n); if (!pc.temp) delete pc.temp; },
-    // spends or gives back one use: 'slot' or a key of stats.uses
-    use(pc, d) { const s = P.stats(pc), max = d.key === 'slot' ? s.slots : (s.uses[d.key] || [0, 0])[1]; pc.used = pc.used || {}; pc.used[d.key] = U.clamp((pc.used[d.key] || 0) + (d.back ? -1 : 1), 0, max); if (!pc.used[d.key]) delete pc.used[d.key]; if (d.key === 'recovery' && !d.back && pc.used.slot) { pc.used.slot--; if (!pc.used.slot) delete pc.used.slot; } },
-    rest(pc, d) { if (d.long) { delete pc.hurt; delete pc.temp; delete pc.used; delete pc.death; if (pc.species === 'human') pc.insp = 1; } else if (pc.used && pc.used.wind) { pc.used.wind--; if (!pc.used.wind) delete pc.used.wind; } },
+    // spends or gives back one use: 'slot', 'slot2', 'slot3' or a key of stats.uses
+    use(pc, d) { const s = P.stats(pc), sl = /^slot(\d?)$/.exec(d.key), max = sl ? s.slotsBy[(+sl[1] || 1) - 1] || 0 : (s.uses[d.key] || [0, 0])[1]; pc.used = pc.used || {}; pc.used[d.key] = U.clamp((pc.used[d.key] || 0) + (d.back ? -1 : 1), 0, max); if (!pc.used[d.key]) delete pc.used[d.key]; if (d.key === 'recovery' && !d.back) { let left = Math.ceil(s.level / 2); for (let n = Math.min(left, s.slotsBy.length); n; n--) { const k = P.slotKey(n); while (left >= n && pc.used[k]) { left -= n; if (!--pc.used[k]) delete pc.used[k]; } } } },
+    // a hit die after a short rest: d.n is what it healed
+    die(pc, d) { DO.use(pc, { key: 'dice' }); DO.hp(pc, { n: d.n }); },
+    aid(pc, d) { pc.aid = Math.max(pc.aid || 0, d.n); },
+    rest(pc, d) { if (d.long) { delete pc.hurt; delete pc.temp; delete pc.used; delete pc.death; if (pc.aid) { delete pc.aid; } if (pc.species === 'human') pc.insp = 1; } else if (pc.used) { for (const k of ['wind', 'channel']) if (pc.used[k] && !--pc.used[k]) delete pc.used[k]; delete pc.used.surge; } },
+    // one level up. d: { hp, up, feat, skilled, scholar, and what is learned besides: cantrips, book, spells, mastery }
+    level(pc, d) {
+      const lv = (pc.level || 1) + 1, k = pc.pick; if (lv > R.MAX) return; const q = {}; if (d.hp) q.hp = d.hp; if (d.up) q.up = d.up; if (d.feat) q.feat = d.feat; pc.level = lv; if (Object.keys(q).length) (pc.ups = pc.ups || {})[lv] = q;
+      for (const x of ['cantrips', 'book', 'spells', 'mastery']) if (d[x] && d[x].length) k[x] = uniq([...(k[x] || []), ...d[x]]); if (d.skilled) k.skilled = d.skilled; if (d.scholar) k.scholar = d.scholar; const no = R.always(pc.cls, lv); if (no.length) k.spells = k.spells.filter((x) => !no.includes(x));
+    },
     death(pc, d) { pc.death = [U.clamp(d.good, 0, 3), U.clamp(d.bad, 0, 3)]; if (!d.good && !d.bad) delete pc.death; },
     inspire(pc, d) { if (d.on) pc.insp = 1; else delete pc.insp; },
     wear(pc, d) { const it = pc.items[d.i]; if (it) wear(pc, it, d.on); },
@@ -96,9 +112,9 @@
   P.act = (id, what, data = {}) => { const pc = P.get(id); if (!pc || !DO[what]) return false; if (!data.quiet) step(); DO[what](pc, data); app().changed(); refresh(); tell(id); return true; };
 
   // ---------------------------------------------------------------- experience
-  // what each level asks for in all, from level 1. Nothing here changes the level
+  // what each level asks for in all, from level 1. Going up is up to the player: hero-levelup.js
   const NEED = P.NEED = [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000], num = (n) => Number(n).toLocaleString('en-GB');
-  P.xp = (pc) => { const n = pc.xp || 0, lv = pc.level || 1, to = NEED[lv], from = NEED[lv - 1] || 0; let can = lv; while (can < 20 && n >= NEED[can]) can++; return { n, to: to || 0, can, part: to ? U.clamp((n - from) / (to - from), 0, 1) : 1, text: can > lv ? `${num(n)} experience, enough for level ${can}` : to ? `${num(n)} of ${num(to)} experience for level ${lv + 1}` : `${num(n)} experience` }; };
+  P.xp = (pc) => { const n = pc.xp || 0, lv = pc.level || 1, to = NEED[lv], from = NEED[lv - 1] || 0; let can = lv; while (can < R.MAX && n >= NEED[can]) can++; if (lv >= R.MAX) return { n, to: 0, can, part: 1, text: `${num(n)} experience. Level ${R.MAX} is the highest for now` }; return { n, to: to || 0, can, part: to ? U.clamp((n - from) / (to - from), 0, 1) : 1, text: can > lv ? `${num(n)} experience, enough for level ${can}` : to ? `${num(n)} of ${num(to)} experience for level ${lv + 1}` : `${num(n)} experience` }; };
   // the DM gives some, or takes some away, for one character or several
   P.giveXp = async (ids) => {
     const L = ids.map(P.get).filter(Boolean); if (!L.length) return; const inp = h('input', { type: 'number', min: 1, max: 355000, step: 1, class: 'pc-xpn', 'aria-label': 'How much experience' });

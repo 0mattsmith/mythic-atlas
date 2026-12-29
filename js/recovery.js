@@ -3,7 +3,7 @@
    - autosave timing you choose (after every change, every 30 s … 10 min, or off)
    - saves whenever the tab is hidden or closed, and before switching worlds
    - a crash copy of unsaved changes, kept apart from the main save, offered back after a crash
-   - frequent rolling snapshots for the last half hour on top of the 10-minute ones
+   - frequent rolling snapshots for the last half hour on top of the hourly ones
    - retries when a save fails, with an emergency copy and a download button
    - a damaged world that will not open is offered back from its newest snapshot or crash copy
    - the same world open in two tabs no longer overwrites itself: one tab edits, the other waits
@@ -67,7 +67,7 @@
     async saved(w) {
       this.lastSave = Date.now(); this.fails = 0; this.clear(); if (this.jt) { clearTimeout(this.jt); this.jt = 0; } const bar = $('.save-fail-banner'); if (bar) bar.remove();
       J.del(w.id).catch(() => {});
-      // rolling snapshots: one every 2 minutes, the newest 10 kept, on top of the 10-minute ones
+      // rolling snapshots: one every 2 minutes, the newest 10 kept, on top of the hourly ones
       const k = 'recent:' + w.id; const last = this[k] || 0; if (Date.now() - last >= RECENT_EVERY) { this[k] = Date.now(); this.recentSnap(w); }
       this.post({ type: 'saved', world: w.id, updated: w.updated });
       if (Date.now() - (this.lastEstimate || 0) > 10 * 60 * 1000) this.checkSpace();
@@ -162,7 +162,7 @@
         h('div', { class: 'snap-btns' }, h('button', { class: 'btn primary', onclick: async () => { close(); await this.restoreJournal(j.world); } }, 'Restore'), h('button', { class: 'btn', title: 'Keep it as a snapshot and remove the crash copy', onclick: async () => { await this.journalToSnapshot(j.world); close(); this.centre(); } }, 'Keep as snapshot'))));
       body.appendChild(h('div', { class: 'form-h' }, 'Going back and getting worlds back'));
       const snaps = await S.listSnapshots(a.world.id).catch(() => []);
-      body.appendChild(h('p', {}, `"${a.world.name}" has ${snaps.length} snapshot${snaps.length === 1 ? '' : 's'}` + (snaps[0] ? ', the newest from ' + ago(snaps[0].t) : '') + '. Recent ones are kept every 2 minutes for the last 20 minutes, and older ones every 10 minutes.'));
+      body.appendChild(h('p', {}, `"${a.world.name}" has ${snaps.length} snapshot${snaps.length === 1 ? '' : 's'}` + (snaps[0] ? ', the newest from ' + ago(snaps[0].t) : '') + '. Recent ones are kept every 2 minutes for the last 20 minutes, and older ones every hour. Smaller steps, for 30 days, are under Save › Go back in time.'));
       body.appendChild(MA.ui.buttons([
         { label: 'Snapshots of this world…', icon: 'backward-time', action: () => { close(); MA.Safety.snapshotsDialog(); } },
         { label: 'Recover a deleted world…', icon: 'open-folder', action: () => { close(); MA.Safety.deletedDialog(); } },

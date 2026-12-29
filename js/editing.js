@@ -2,7 +2,7 @@
    - Handles win: a selected object's rotate / resize / point handles and the move gizmo work whatever tool is active
    - Move gizmo: red (left-right) and green (up-down) arrows plus a free-move square, on whatever is selected
    - Finer control: rotation is free by default (1°, Shift snaps to 15°), Alt switches grid snapping off while dragging
-   - Multi-select (Shift+click, Shift+drag a box, Ctrl+A) and groups (Ctrl+G, Ctrl+Shift+G; Alt+click picks one member)
+   - Multi-select (Ctrl+click, Shift+click, Shift+drag a box, the Select several tool, Ctrl+A) and groups (Ctrl+G, Ctrl+Shift+G; Alt+click picks one member)
    - Right-click a line or shape point to delete it (or add a point on the line)
    - Fill bucket for terrain on the world map
    - Custom cursors in the app's ink-and-gold style */
@@ -54,6 +54,12 @@
     const seen = new Set(); this.multi = list.filter((m) => !seen.has(m.id) && seen.add(m.id));
     if (this.multi.length < 2) { const one = this.multi[0] || null; this.multi = null; this.select(one); return; }
     this.sel = primary || this.multi[this.multi.length - 1]; this.app.ui.refreshPanel(); this.app.requestRender();
+  };
+  // adds one thing, with its group, to what is selected, or takes it out again
+  const PICKS = new Set(['settlement', 'marker', 'label', 'line', 'obj', 'poly']);
+  M.togglePick = function (hit, single) {
+    const cur = (this.multi ? this.multi.slice() : this.sel ? [this.sel] : []).filter((m) => PICKS.has(m.type)); const o = this.getSel(hit); if (!o) return; const add = o.group && !single ? this.groupMembers(o.group) : [{ type: hit.type, id: hit.id }];
+    const has = cur.some((m) => m.id === hit.id); const next = has ? cur.filter((m) => !add.some((a) => a.id === m.id)) : cur.concat(add); this.setMulti(next, has ? next[next.length - 1] : { type: hit.type, id: hit.id });
   };
   M.centerOf = function (type, o) { if (o.points) { let x = 0, y = 0; for (const p of o.points) { x += p[0]; y += p[1]; } return [x / o.points.length, y / o.points.length]; } return [o.x, o.y]; };
   M.snapIf = function (v, e) { return e && e.altKey ? v : (this.snapV ? this.snapV(v) : v); };
@@ -126,7 +132,7 @@
     else { const s = this.scene; s.objects = s.objects.filter((o) => !ids.has(o.id)); if (s.lines) s.lines = s.lines.filter((o) => !ids.has(o.id)); if (s.polys) s.polys = s.polys.filter((o) => !ids.has(o.id)); }
     const kept = ml.length - del.length; this.multi = null; this.select(null); this.app.changed(); MA.dom.toast(`Deleted ${del.length} object${del.length > 1 ? 's' : ''}${kept ? ` (${kept} locked, kept)` : ''}. Ctrl+Z to undo.`); return true;
   };
-  M.groupSel = function () { const ml = this.multiList(); if (!ml) { MA.dom.toast('Select two or more things first (Shift+click or Shift+drag).'); return; } this.checkpoint(); const gid = U.uid('grp'); for (const m of ml) m.o.group = gid; this.app.changed(); this.app.ui.refreshPanel(); MA.dom.toast(`Grouped ${ml.length} objects. Click any of them to pick up the group; Alt+click picks one.`); };
+  M.groupSel = function () { const ml = this.multiList(); if (!ml) { MA.dom.toast('Select two or more things first (Ctrl+click, or the Select several tool).'); return; } this.checkpoint(); const gid = U.uid('grp'); for (const m of ml) m.o.group = gid; this.app.changed(); this.app.ui.refreshPanel(); MA.dom.toast(`Grouped ${ml.length} objects. Click any of them to pick up the group; Alt+click picks one.`); };
   M.ungroupSel = function () { const ml = this.multiList() || (this.getSel() ? [{ o: this.getSel() }] : []); const any = ml.some((m) => m.o.group); if (!any) { MA.dom.toast('Nothing here is grouped.'); return; } this.checkpoint(); for (const m of ml) delete m.o.group; this.app.changed(); this.app.ui.refreshPanel(); MA.dom.toast('Ungrouped.'); };
   M.selectAll = function () { const dm = this.app.dmMode; const list = this.allItems().filter(([type, o]) => (!o.hidden || dm || !isWorld(this)) && this.hitOk(type, o, 'select') && (!isWorld(this) || type !== 'line' || this.lineVisible(o))).map(([type, o]) => ({ type, id: o.id })); this.setMulti(list); };
   M.drawMulti = function (ctx) {
@@ -138,31 +144,16 @@
   };
 
   // ---------------------------------------------------------------- copy / paste / duplicate (single or many)
-  let CLIP = null;
+  // what is copied goes to the computer's clipboard and can be pasted in another world or browser: js/carry.js
   M.copySel = function (cut) {
     const ml = this.multiList(); const list = ml ? ml : (this.getSel() ? [{ type: this.sel.type, id: this.sel.id, o: this.getSel() }] : []); if (!list.length) return false;
-    const w = this.world; const items = list.map((m) => { const c = U.deepClone(m.o); const it = { type: m.type, o: c };
-      if (isWorld(this) && m.type === 'settlement' && m.o.townId && w.towns[m.o.townId]) it.town = U.deepClone(w.towns[m.o.townId]);
-      if (isWorld(this) && (m.type === 'marker' || m.type === 'settlement') && m.o.caveId && w.caves && w.caves[m.o.caveId]) it.cave = U.deepClone(w.caves[m.o.caveId]); if (isWorld(this) && m.type === 'settlement' && m.o.mine && m.o.mine.caveId && w.caves && w.caves[m.o.mine.caveId]) it.mineCave = U.deepClone(w.caves[m.o.mine.caveId]); return it; });
-    let cx = 0, cy = 0; for (const m of list) { const c = this.centerOf(m.type, m.o); cx += c[0]; cy += c[1]; }
-    CLIP = { kind: isWorld(this) ? 'world' : 'scene', items, c: [cx / list.length, cy / list.length] };
-    if (cut) { if (ml) this.deleteMulti(); else this.deleteSel(); } else MA.dom.toast(`Copied ${list.length} object${list.length > 1 ? 's' : ''}. Ctrl+V pastes at the cursor.`); return true;
+    MA.Carry.copy(this, list); if (cut) { if (ml) this.deleteMulti(); else this.deleteSel(); } return true;
   };
-  M.pasteAt = function (at, quiet) {
-    if (!CLIP || CLIP.kind !== (isWorld(this) ? 'world' : 'scene')) { MA.dom.toast(CLIP ? 'That was copied from a different kind of map.' : 'Nothing copied yet (Ctrl+C).'); return false; }
-    this.checkpoint(); const dx = at[0] - CLIP.c[0], dy = at[1] - CLIP.c[1]; const gmap = {}; const out = []; const w = this.world, s = this.scene;
-    const pre = { settlement: 'stl', marker: 'mk', label: 'lbl', line: 'ln', obj: 'ob', poly: 'pl' };
-    for (const it of CLIP.items) { const c = U.deepClone(it.o); c.id = U.uid(pre[it.type] || 'ob'); delete c.lock; delete c.unlocked; if (c.group) c.group = gmap[c.group] || (gmap[c.group] = U.uid('grp'));
-      if (c.points) c.points = c.points.map((p) => [p[0] + dx, p[1] + dy]); else { c.x += dx; c.y += dy; }
-      if (isWorld(this)) { if (c.x !== undefined) { c.x = U.clamp(c.x, 0, w.W); c.y = U.clamp(c.y, 0, w.H); }
-        if (it.type === 'settlement') { if (it.town) { const t = U.deepClone(it.town); t.id = U.uid('town'); w.towns[t.id] = t; c.townId = t.id; } else c.townId = null; if (it.cave) { const cv = U.deepClone(it.cave); cv.id = U.uid('cave'); w.caves = w.caves || {}; w.caves[cv.id] = cv; c.caveId = cv.id; } else if (c.caveId) delete c.caveId; if (c.mine) { c.mine.id = c.id + '_mine'; if (it.mineCave) { const cv = U.deepClone(it.mineCave); cv.id = U.uid('cave'); w.caves = w.caves || {}; w.caves[cv.id] = cv; c.mine.caveId = cv.id; } else delete c.mine.caveId; } w.settlements.push(c); }
-        else if (it.type === 'marker') { if (it.cave) { const cv = U.deepClone(it.cave); cv.id = U.uid('cave'); w.caves = w.caves || {}; w.caves[cv.id] = cv; c.caveId = cv.id; } w.markers.push(c); }
-        else if (it.type === 'label') w.labels.push(c); else if (it.type === 'line') w.lines.push(c); }
-      else { if (it.type === 'obj') s.objects.push(c); else if (it.type === 'line') (s.lines || (s.lines = [])).push(c); else (s.polys || (s.polys = [])).push(c); }
-      out.push({ type: it.type, id: c.id }); }
-    this.app.changed(); this.markFresh(out.map((q) => q.id)); this.setMulti(out); if (!quiet) MA.dom.toast(`Pasted ${out.length} object${out.length > 1 ? 's' : ''}.`); return true;
+  M.pasteAt = function (at, quiet, from) {
+    const clip = from || MA.Carry.clip; if (!clip || clip.kind !== (isWorld(this) ? 'world' : 'scene')) { MA.dom.toast(clip ? 'That was copied from a different kind of map.' : 'Nothing copied yet (Ctrl+C).'); return false; }
+    this.checkpoint(); const out = MA.Carry.put(this, clip, at); this.app.changed(); this.markFresh(out.map((q) => q.id)); this.setMulti(out); if (!quiet) MA.dom.toast(`Pasted ${out.length} object${out.length > 1 ? 's' : ''}.`); return true;
   };
-  M.duplicateMulti = function () { const keep = CLIP; this.copySel(); const z = this.view.cam.z; this.pasteAt([CLIP.c[0] + 24 / z, CLIP.c[1] + 24 / z], true); CLIP = keep || CLIP; MA.dom.toast('Duplicated.'); };
+  M.duplicateMulti = function () { const z = this.view.cam.z, clip = MA.Carry.pack(this, this.multiList()); this.pasteAt([clip.c[0] + 24 / z, clip.c[1] + 24 / z], true, clip); MA.dom.toast('Duplicated.'); };
 
   // ---------------------------------------------------------------- fill bucket (world terrain)
   M.fillAt = function (wx, wy, key) {
@@ -186,18 +177,17 @@
       // gizmo arrows first
       const gh = e.button === 0 ? this.gizmoHit(sx, sy) : null;
       if (gh && gh.axis === 'rot') { this.startRotate(gh.g.type, gh.g.o, wx, wy, sx, sy); return; }
-      if (e.button === 0 && (e.ctrlKey || e.metaKey) && this.tool === 'select' && !e.shiftKey) { const hit = this.hitTest(wx, wy); const o = hit && this.getSel(hit);
-        if (o && this.rotField(hit.type, o) && !this.posLocked(hit.type, o) && !this.lockOf(hit.type, o)) { if (!this.sel || this.sel.id !== hit.id) this.select({ type: hit.type, id: hit.id }); this.startRotate(hit.type, o, wx, wy, sx, sy); return; } }
       if (gh) { this.downAt = [sx, sy]; this.moved = false; const items = gh.g.multi ? gh.g.multi.filter((m) => !this.posLocked(m.type, m.o)).map((m) => ({ o: m.o, orig: origOf(m.o) })) : [{ o: gh.g.o, orig: origOf(gh.g.o) }]; this.drag = { kind: 'gizmo', axis: gh.axis, start: [wx, wy], items }; MA.setCursor('grabbing'); return; }
       // handles of the selection win over the current tool
       if (e.button === 0 && this.tool !== 'select') { const hd = this.handleDrag(wx, wy); if (hd) { this.downAt = [sx, sy]; this.moved = false; this.drag = hd; MA.setCursor('grabbing'); return; } }
       if (this.tool === 'select' && e.button === 0) {
         if (this.lockButtonDown && this.lockButtonDown(sx, sy)) return;
         const hd = this.handleDrag(wx, wy); if (hd) { this.downAt = [sx, sy]; this.moved = false; this.drag = hd; MA.setCursor('grabbing'); return; }
-        const hit = this.hitTest(wx, wy);
+        const hit = this.hitTest(wx, wy); const ctrl = (e.ctrlKey || e.metaKey) && !e.shiftKey;
+        // Ctrl + click, or a click with the Select several tool, adds or removes one thing. What it becomes is known when the pointer moves: see pointerMove
+        if ((ctrl || this.many) && !e.shiftKey) { this.downAt = [sx, sy]; this.moved = false; this.drag = { kind: 'pick', hit: hit && PICKS.has(hit.type) ? hit : null, ctrl, one: e.altKey, start: [wx, wy], s: [sx, sy] }; return; }
         if (e.shiftKey) { this.downAt = [sx, sy]; this.moved = false;
-          if (hit) { const cur = this.multi ? this.multi.slice() : this.sel ? [this.sel] : []; const o = this.getSel(hit); const add = o.group && !e.altKey ? this.groupMembers(o.group) : [{ type: hit.type, id: hit.id }];
-            const has = cur.some((m) => m.id === hit.id); const next = has ? cur.filter((m) => !add.some((a) => a.id === m.id)) : cur.concat(add); this.setMulti(next, has ? next[next.length - 1] : { type: hit.type, id: hit.id }); this.drag = { kind: 'none' }; return; }
+          if (hit) { this.togglePick(hit, e.altKey); this.drag = { kind: 'none' }; return; }
           this.drag = { kind: 'marquee', a: [wx, wy], b: [wx, wy], base: this.multi ? this.multi.slice() : this.sel ? [this.sel] : [] }; return; }
         if (hit && e.altKey) { this.multi = null; }
         else if (hit) { const o = this.getSel(hit);
@@ -226,6 +216,10 @@
         const snap = (v) => this.snapIf(v, e); for (const it of d.items) applyMove(it.o, it.orig, dx, dy, d.items.length > 1 ? (v) => v : snap);
         if (isWorld(this) && this._lblPos) this._lblPos = null; this.app.requestRender(); return; }
       if (d && d.kind === 'marquee') { this.cursor = [wx, wy]; d.b = [wx, wy]; this.app.requestOverlay(); return; }
+      if (d && d.kind === 'pick') { this.cursor = [wx, wy]; if (Math.hypot(sx - d.s[0], sy - d.s[1]) < 5) return; const o = d.hit && this.getSel(d.hit); this.moved = true;
+        if (o && d.ctrl && this.rotField(d.hit.type, o) && !this.posLocked(d.hit.type, o)) { this.select({ type: d.hit.type, id: d.hit.id }); this.startRotate(d.hit.type, o, d.start[0], d.start[1], d.s[0], d.s[1]); return; } // Ctrl + drag turns it
+        if (o && this.multiList() && this.inMulti(d.hit)) { const items = this.multiList().filter((m) => !this.posLocked(m.type, m.o)).map((m) => ({ o: m.o, orig: origOf(m.o) })); this.drag = items.length ? { kind: 'multimove', start: d.start, items } : this.panLocked(d.s[0], d.s[1]); return; }
+        this.drag = { kind: 'marquee', a: d.start, b: [wx, wy], base: this.multi ? this.multi.slice() : this.sel ? [this.sel] : [] }; this.app.requestOverlay(); return; }
       if (d && d.kind === 'none') return;
       if (d && d.kind === 'rotate' && d.obj) { this.cursor = [wx, wy]; if (!d.cp) { this.checkpoint(); d.cp = true; } let a = Math.atan2(wx - d.obj.x, -(wy - d.obj.y)); const step = e.shiftKey ? Math.PI / 12 : Math.PI / 180; a = Math.round(a / step) * step; d.obj.rot = a; d.deg = Math.round(((a * 180 / Math.PI) % 360 + 360) % 360); this.app.requestRender(); return; }
       if (d && d.kind === 'move' && e.altKey && d.type === 'obj' && this.moved) { if (!d.cp) { this.checkpoint(); d.cp = true; } d.obj.x = d.orig[0] + wx - d.start[0]; d.obj.y = d.orig[1] + wy - d.start[1]; this.app.requestRender(); return; }
@@ -243,6 +237,7 @@
       if (d && d.kind === 'gzrot') { this.drag = null; if (d.cp) { this.app.changed(); this.app.ui.refreshPanel(); } this.app.requestRender(); MA.setCursor('default'); return; }
       if (d && (d.kind === 'gizmo' || d.kind === 'multimove')) { this.drag = null; if (d.cp) { this.app.changed(); this.app.ui.refreshPanel(); } this.app.requestRender(); MA.setCursor('default'); return; }
       if (d && d.kind === 'marquee') { this.drag = null; const got = this.marqueeItems(d.a, d.b); const all = d.base.concat(got); if (all.length) this.setMulti(all); this.app.requestRender(); return; }
+      if (d && d.kind === 'pick') { this.drag = null; if (d.hit) this.togglePick(d.hit, d.one); this.app.requestRender(); return; }
       if (d && d.kind === 'none') { this.drag = null; return; }
       return oUp.call(this, e, wx, wy);
     };
@@ -253,8 +248,9 @@
       if (mod && (k === 'a' || k === 'A')) { e.preventDefault(); if (this.tool !== 'select' && this.app.setTool) this.app.setTool('select'); this.selectAll(); return true; }
       if ((k === 'Delete' || k === 'Backspace') && this.multiList()) { this.deleteMulti(); return true; }
       if (mod && !e.shiftKey && (k === 'c' || k === 'C' || k === 'x' || k === 'X') && (this.sel || this.multiList())) { e.preventDefault(); this.copySel(k === 'x' || k === 'X'); return true; }
-      if (mod && !e.shiftKey && (k === 'v' || k === 'V')) { e.preventDefault(); const at = this.cursor || [this.view.cam.x, this.view.cam.y]; this.pasteAt(at); return true; }
+      if (mod && !e.shiftKey && (k === 'v' || k === 'V')) { MA.Carry.key(this, this.cursor || [this.view.cam.x, this.view.cam.y]); return false; } // the browser's own paste event follows, with what is on the clipboard
       if (mod && (k === 'd' || k === 'D') && this.multiList()) { e.preventDefault(); this.duplicateMulti(); return true; }
+      if (k === 'Escape' && this.many && !this.multi) { this.app.setTool('select'); return true; }
       if (k === 'Escape' && this.multi) { this.multi = null; this.select(null); return true; }
       if (this.multiList() && k.startsWith('Arrow')) { const ml = this.multiList().filter((m) => !this.posLocked(m.type, m.o)); const stp = (e.shiftKey ? 10 : e.altKey ? 0.25 : 1) * (isWorld(this) ? 0.5 : 1); if (!this._nudgeCpM) { this.checkpoint(); this._nudgeCpM = setTimeout(() => (this._nudgeCpM = null), 600); } const dx = k === 'ArrowLeft' ? -stp : k === 'ArrowRight' ? stp : 0, dy = k === 'ArrowUp' ? -stp : k === 'ArrowDown' ? stp : 0; for (const m of ml) applyMove(m.o, origOf(m.o), dx, dy, (v) => v); this.app.changed(); return true; }
       // Alt+arrows: quarter-step nudge for a single object
@@ -315,7 +311,6 @@
     Mn.groundItems = function (ed, wx, wy) {
       const items = oGround.call(this, ed, wx, wy);
       if (isWorld(ed) && (ed.tool || '').startsWith('terrain:')) { const key = ed.tool.slice(8); const t = MA.TERRAIN.find((x) => x.key === key); items.splice(1, 0, { label: 'Fill this area with ' + (t ? t.name : key), icon: 'paint-bucket', action: () => ed.fillAt(wx, wy, key) }); }
-      if (CLIP) items.push('sep', { label: 'Paste here', icon: 'files', kbd: 'Ctrl+V', action: () => ed.pasteAt([wx, wy]) });
       items.push('sep', { label: 'Select all', kbd: 'Ctrl+A', action: () => { if (MA.app.setTool) MA.app.setTool('select'); ed.selectAll(); } });
       return items;
     };
@@ -333,7 +328,7 @@
         wrapEl.appendChild(h('p', { class: 'hint' }, Object.entries(kinds).map(([k, n]) => n + ' ' + k + (n > 1 ? 's' : '')).join(', ') + '.'));
         wrapEl.appendChild(UI.buttons([{ label: 'Group (Ctrl+G)', icon: 'stack', action: () => ed.groupSel() }, { label: 'Ungroup', action: () => ed.ungroupSel() }, { label: 'Delete all', danger: true, icon: 'trash-can', action: () => ed.deleteMulti() }]));
         const turn = MA.LabelTurn && MA.LabelTurn.panel(ed, ml); if (turn) wrapEl.appendChild(turn); const ink = MA.LabelInk && MA.LabelInk.panel(ed, ml); if (ink) wrapEl.appendChild(ink);
-        wrapEl.appendChild(h('p', { class: 'hint' }, 'Drag any of them, or the red and green arrows, to move them together. Shift+click adds or removes one; Shift+drag on empty ground selects with a box; Ctrl+A selects everything; Esc clears. Click a grouped object to pick up its group; Alt+click picks one member.'));
+        wrapEl.appendChild(h('p', { class: 'hint' }, 'Drag any of them, or the red and green arrows, to move them together. Ctrl+click (or Shift+click) adds or removes one; Shift+drag on empty ground selects with a box; Ctrl+A selects everything; Esc clears. Click a grouped object to pick up its group; Alt+click picks one member.'));
         return wrapEl; }
       const el = orig(ed);
       try { if (ed && isWorld(ed) && !ed.sel && (ed.tool || '').startsWith('terrain:')) { const row = UI.buttons([{ label: 'Brush', icon: 'paint-brush' in MA.icon ? 'paint-brush' : 'quill', action: () => { ed.fillMode = false; UI.refreshPanel(); } }, { label: 'Fill bucket (F)', icon: 'paint-bucket', action: () => { ed.fillMode = true; UI.refreshPanel(); } }]); row.classList.add('fill-toggle'); const bs = row.querySelectorAll('button'); bs[ed.fillMode ? 1 : 0].classList.add('primary'); el.insertBefore(row, el.children[1] || null);
@@ -341,6 +336,15 @@
       return el;
     };
   }
+
+  // ---------------------------------------------------------------- the Select several tool: the Select tool, with ed.many on
+  const MANY = 'select:many', tool = { id: MANY, label: 'Select several', icon: 'stack', hint: 'Click things to add them, or drag a box round them. Then right-click to group, copy or lock them. Ctrl + click does the same with the Select tool.' };
+  document.addEventListener('DOMContentLoaded', () => {
+    const app = MA.app; for (const E of new Set([MA.WorldEditor, MA.TownEditor, MA.InteriorEditor, MA.CaveEditor, MA.BattleEditor])) { if (!E) continue; const P = E.prototype, base = P.toolSections; if (!base || !P.multiList) continue; P.toolSections = function (...a) { const s = base.apply(this, a), i = s.findIndex((q) => (q.items || []).some((x) => x.id === 'select')); if (i < 0) return s; const items = s[i].items.slice(); items.splice(items.findIndex((x) => x.id === 'select') + 1, 0, tool); s[i] = Object.assign({}, s[i], { items }); return s; }; }
+    const show = () => { const ed = app.ed, on = !!ed && ed.tool === 'select' && !!ed.many; if (on) document.querySelectorAll('#tools .tool-btn').forEach((b) => { const id = b.dataset.tool || b.dataset.fav; if (id === 'select' || id === MANY) b.classList.toggle('active', id === MANY); }); };
+    const oSet = app.setTool; app.setTool = function (t, ...a) { const on = t === MANY; if (this.ed) this.ed.many = on; const r = oSet.call(this, on ? 'select' : t, ...a); if (on) MA.dom.toast('Click things to add them, or drag a box round them. Then right-click to group or copy.', 'info', 4200); return r; };
+    for (const k of ['markTool', 'buildToolbar']) { const base = MA.ui[k]; MA.ui[k] = function (...a) { const r = base.apply(this, a); show(); queueMicrotask(() => queueMicrotask(show)); return r; }; }
+  });
 
   // ---------------------------------------------------------------- start
   const boot = () => { installCursors(); };
