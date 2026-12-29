@@ -7,7 +7,7 @@
     mode: 'world', world: null, ed: null, dmMode: true, night: false, needsRender: true, anims: [], spaceDown: false,
     async init() {
       this.ui = MA.ui; this.canvas = $('#map'); this.ctx = this.canvas.getContext('2d', { alpha: false }); this.ocv = $('#overlay'); this.octx = this.ocv.getContext('2d'); this.mini = $('#minimap'); this.mctx = this.mini.getContext('2d');
-      this.worldEd = null; this.townEd = new MA.TownEditor(this); this.intEd = new MA.InteriorEditor(this); this.caveEd = MA.CaveEditor ? new MA.CaveEditor(this) : null;
+      this.worldEd = null; this.townEd = new MA.TownEditor(this); this.intEd = new MA.InteriorEditor(this); this.caveEd = MA.CaveEditor ? new MA.CaveEditor(this) : null; this.battleEd = MA.BattleEditor ? new MA.BattleEditor(this) : null;
       this.bindTopbar(); this.bindCanvas(); this.bindKeys(); this.resize(); new ResizeObserver(() => this.resize()).observe($('#stage'));
       try { await document.fonts.load('16px "MedievalSharp"'); await document.fonts.load('700 16px "Cinzel"'); await document.fonts.load('italic 16px "IM Fell English"'); } catch (e) { /* fonts optional */ }
       await MA.storage.init();
@@ -122,10 +122,10 @@
     // ---------- rendering ----------
     resize() { const st = $('#stage'); const r = st.getBoundingClientRect(); const dpr = MA.Speed.dpr();
       const W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr)); const same = this.canvas.width === W && this.canvas.height === H && this._dpr === dpr; this._dpr = dpr;
-      for (const ed of [this.worldEd, this.townEd, this.intEd, this.caveEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
+      for (const ed of [this.worldEd, this.townEd, this.intEd, this.caveEd, this.battleEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
       if (same) { this.needsRender = true; return; }
       for (const c of [this.canvas, this.ocv]) { c.width = Math.max(1, Math.round(r.width * dpr)); c.height = Math.max(1, Math.round(r.height * dpr)); c.style.width = r.width + 'px'; c.style.height = r.height + 'px'; }
-      for (const ed of [this.worldEd, this.townEd, this.intEd, this.caveEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
+      for (const ed of [this.worldEd, this.townEd, this.intEd, this.caveEd, this.battleEd]) if (ed) { ed.view.vw = r.width; ed.view.vh = r.height; ed.view.dpr = dpr; }
       // resizing clears the canvas: repaint straight away from the scene cache so it never flashes black (e.g. when a browser toolbar auto-hides)
       this.needsRender = true; if (this.ed && this._cache) { try { this.paint(performance.now()); this.needsRender = false; } catch (e) { console.error(e); } } },
     // requestRender: the map content changed (re-draw the scene). requestOverlay: only the cursor,
@@ -288,7 +288,7 @@
       $('#btn-night').classList.toggle('on', this.night); $('#btn-night').innerHTML = MA.icon.svg(this.night ? 'moon' : 'sun') + '<span>' + (this.night ? 'Night' : 'Day') + '</span>';
       $('#btn-theme').innerHTML = MA.icon.svg('paint-bucket') + '<span>' + ({ parchment: 'Parchment', colour: 'Colour', inkwash: 'Ink & Wash', mono: 'Sketch', seachart: 'Sea Chart', vellum: 'Vellum' }[this.world.settings.theme] || 'Style') + '</span>';
       $('#btn-dm').classList.toggle('on', this.dmMode); $('#btn-dm').innerHTML = MA.icon.svg(this.dmMode ? 'eye-target' : 'hidden') + '<span>' + (this.dmMode ? 'DM view' : 'Player view') + '</span>';
-      $('#mode-pill').textContent = { world: 'World Map Editor', town: 'Town Editor', interior: 'Building View', cave: 'Cave View' }[this.mode];
+      $('#mode-pill').textContent = { world: 'World Map Editor', town: 'Town Editor', interior: 'Building View', cave: 'Cave View', battle: 'Battle Map' }[this.mode];
       document.body.dataset.mode = this.mode; UI.updateBreadcrumb(); this._miniVersion = (this._miniVersion || 0) + 1;
     },
     bindTopbar() {
@@ -318,7 +318,7 @@
     async exportAs(fmt) {
       if (fmt === 'project') { await this.saveNow(); MA.storage.exportProject(this.world); MA.dom.toast('Project file (.dndmap) downloaded. Load it any time to keep editing.'); return; }
       MA.dom.toast('Rendering ' + fmt.toUpperCase() + '…'); await new Promise((r) => setTimeout(r, 30));
-      const cv = this.ed.exportCanvas(); const nm = MA.storage.safeName(this.mode === 'world' ? this.world.name : this.mode === 'town' ? this.townEd.stl.name : this.mode === 'cave' ? (this.caveEd.marker.name || 'cave') : (this.intEd.b.name || 'interior') + '_' + this.intEd.floor.name);
+      const cv = this.ed.exportCanvas(); const nm = MA.storage.safeName(this.mode === 'world' ? this.world.name : this.mode === 'town' ? this.townEd.stl.name : this.mode === 'cave' ? (this.caveEd.marker.name || 'cave') : this.mode === 'battle' ? (this.battleEd.site.name || 'battle map') : (this.intEd.b.name || 'interior') + '_' + this.intEd.floor.name);
       if (this.night) { const c2 = cv.getContext('2d'); /* night already rendered via editor */ void c2; }
       if (fmt === 'png') await MA.storage.canvasToPNG(cv, nm + '.png'); else await MA.storage.canvasToPDF(cv, nm + '.pdf', nm.replace(/_/g, ' '));
       MA.dom.toast(fmt.toUpperCase() + ' exported.');

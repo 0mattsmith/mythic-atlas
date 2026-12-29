@@ -120,7 +120,7 @@
       const items = [{ label: 'Undo', icon: 'anticlockwise-rotation', kbd: 'Ctrl+Z', disabled: !at('undoStack'), action: () => app.undo() }, { label: 'Redo', kbd: 'Ctrl+Y', disabled: !at('redoStack'), action: () => app.redo() }, 'sep',
         { label: 'Select tool', icon: 'arrow-cursor', kbd: 'V', disabled: busy, action: () => app.setTool('select') }, { label: 'Fit to screen', kbd: '0', disabled: busy, action: () => ed.fit(true) }, 'sep',
         { label: 'Save now', icon: 'save', kbd: 'Ctrl+S', disabled: !ed, action: () => app.saveNow().then(() => MA.dom.toast('Saved.')) }, { label: 'Quick search…', icon: 'magnifying-glass', kbd: 'Ctrl+K', disabled: busy, action: () => MA.Palette && MA.Palette.open() }];
-      if (!busy && (app.mode === 'town' || app.mode === 'cave')) items.push({ label: 'Back to the world map', icon: 'treasure-map', action: () => app.exitToWorld() });
+      if (!busy && (app.mode === 'town' || app.mode === 'cave' || app.mode === 'battle')) items.push({ label: 'Back to the world map', icon: 'treasure-map', action: () => app.exitToWorld() });
       if (!busy && app.mode === 'interior') items.push({ label: 'Back to the town', icon: 'medieval-village-01', action: () => app.exitToTown() });
       return items;
     },
@@ -146,6 +146,7 @@
       // what you can open
       if (ed.kind === 'world' && type === 'settlement') { items.push({ label: MA.isCaveSettlement && MA.isCaveSettlement(o) ? 'Enter cave' : 'Enter town', icon: MA.isCaveSettlement && MA.isCaveSettlement(o) ? 'cave-entrance' : 'medieval-village-01', kbd: 'Enter', action: () => app.enterTown(o) }); if (MA.hasMine && MA.hasMine(o)) items.push({ label: 'Enter the mine', icon: 'mining', action: () => app.enterMine(o) }); if (MA.Explore) items.push({ label: 'Explore in 3D', icon: 'mountain-road', action: () => MA.Explore.open(app.world, { at: o.id }) }); }
       if (ed.kind === 'world' && type === 'marker' && MA.CAVE_MARKERS && MA.CAVE_MARKERS.includes(o.type)) items.push({ label: 'Enter cave', icon: 'cave-entrance', action: () => app.enterCave(o) });
+      if (MA.BattleMaps && MA.BattleMaps.is(o) && (ed.kind === 'world' || ed.kind === 'cave')) items.push({ label: 'Open battle map', icon: 'crossed-swords', action: () => app.enterBattle(o) });
       if (app.mode === 'cave' && type === 'obj' && o.type === 'mineshaft') items.push({ label: 'Go into the mineshaft', icon: 'mine-wagon', action: () => MA.Shafts.enter(o) });
       if (app.mode === 'town' && type === 'obj' && o.kind === 'building' && !(MA.NO_INTERIOR || []).includes(o.type)) items.push({ label: 'Open interior', icon: 'wooden-door', action: () => app.enterBuilding(o) });
       items.push('sep');
@@ -189,7 +190,7 @@
       items.push('sep');
       items.push({ label: 'Quick search…', icon: 'magnifying-glass', kbd: 'Ctrl+K', action: () => MA.Palette && MA.Palette.open() });
       items.push({ label: 'Layers', icon: 'stack', action: () => MA.ui.setTab('layers') });
-      if (app.mode === 'town' || app.mode === 'cave') items.push({ label: 'Back to the world map', icon: 'treasure-map', action: () => app.exitToWorld() });
+      if (app.mode === 'town' || app.mode === 'cave' || app.mode === 'battle') items.push({ label: 'Back to the world map', icon: 'treasure-map', action: () => app.exitToWorld() });
       if (app.mode === 'interior') items.push({ label: 'Back to the town', icon: 'medieval-village-01', action: () => app.exitToTown() });
       return items;
     },

@@ -202,7 +202,7 @@
     dblClick(e, wx, wy) {
       if (this.tool.startsWith('line:') && this.lineDraft) { // remove duplicate point from the double click
         this.finishLine(); return; }
-      if (this.tool === 'select') { const hit = this.hitTest(wx, wy); if (hit && hit.type === 'settlement') this.app.enterTown(this.getSel(hit)); else if (hit && hit.type === 'marker' && MA.CAVE_MARKERS && MA.CAVE_MARKERS.includes(this.getSel(hit).type)) this.app.enterCave(this.getSel(hit)); else if (hit && hit.type === 'label') this.app.ui.focusField('text'); }
+      if (this.tool === 'select') { const hit = this.hitTest(wx, wy); if (hit && hit.type === 'settlement') this.app.enterTown(this.getSel(hit)); else if (hit && hit.type === 'marker' && MA.CAVE_MARKERS && MA.CAVE_MARKERS.includes(this.getSel(hit).type)) this.app.enterCave(this.getSel(hit)); else if (hit && hit.type === 'marker' && MA.BattleMaps && MA.BattleMaps.is(this.getSel(hit))) this.app.enterBattle(this.getSel(hit)); else if (hit && hit.type === 'label') this.app.ui.focusField('text'); }
     }
     finishLine() {
       const ld = this.lineDraft; this.lineDraft = null; if (!ld) return; let pts = ld.points; if (ld.free) pts = G.simplify(pts, 0.35);
@@ -276,9 +276,9 @@
       if (L.settlements) { const sorted = w.settlements.slice().sort((a, b) => a.y - b.y); for (const s of sorted) { if (s.hidden && !dm) continue; if (!this.layerShown('settlement', s)) continue; this.withAlpha(ctx, 'settlement', s, () => this.drawSettlement(ctx, s, th, z, night, exporting)); } }
       if (this.drawFurniture) this.drawFurniture(ctx, th, exporting, dm);
     }
-    _drawMarker(ctx, m, th, z, exporting) { { if (MA.WorldExtras && MA.WorldExtras.drawMarker(ctx, m, th, z, this, exporting)) return; const s = 24 * MA.iconK(this.world, m) / z; const ga0 = ctx.globalAlpha; ctx.globalAlpha = ga0 * (m.hidden ? 0.55 : 1); D.badge(ctx, m.icon || (MA.MARKERS[m.type] || MA.MARKERS.pin).icon, m.x, m.y, s, '#f6ecd2', m.color || '#8b1a1a', m.color || '#8b1a1a', 'pin'); ctx.globalAlpha = ga0;
+    _drawMarker(ctx, m, th, z, exporting) { { if (MA.WorldExtras && MA.WorldExtras.drawMarker(ctx, m, th, z, this, exporting)) return; const s = 24 * MA.iconK(this.world, m) / z; const ga0 = ctx.globalAlpha; ctx.globalAlpha = ga0 * (m.hidden ? 0.55 : 1); if (!(m.battleId && MA.BattleMaps && MA.BattleMaps.mark(ctx, m, this.world, s))) D.badge(ctx, m.icon || (MA.MARKERS[m.type] || MA.MARKERS.pin).icon, m.x, m.y, s, '#f6ecd2', m.color || '#8b1a1a', m.color || '#8b1a1a', 'pin'); ctx.globalAlpha = ga0;
         if (this.sel && this.sel.id === m.id && !exporting) { ctx.strokeStyle = '#d4a017'; ctx.lineWidth = 2.5 / z; ctx.beginPath(); ctx.arc(m.x, m.y - s * 0.95, s * 0.75, 0, 7); ctx.stroke(); }
-        if (z > 5 || (this.sel && this.sel.id === m.id)) D.text(ctx, m.name, m.x, m.y + 9 / z, { turn: m, up: s * 1.5, aside: s * 0.6, mid: m.y - s * 0.95, size: 12 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo }); }
+        if (z > (m.battleId ? 3 : 5) || (this.sel && this.sel.id === m.id)) D.text(ctx, m.name, m.x, m.y + 9 / z, { turn: m, up: s * 1.5, aside: s * 0.6, mid: m.y - s * 0.95, size: 12 / z, font: 'IM Fell English', italic: true, color: th.ink, halo: th.labelHalo }); }
     }
     renderOverlay(ctx) { this.view.apply(ctx); const z = this.view.cam.z;
       const hs = this.hover && this.hover.type === 'settlement' && !(this.sel && this.sel.id === this.hover.id) && this.getSel(this.hover);
@@ -321,6 +321,7 @@
     }
     popup() {
       if (this.sel && this.sel.type === 'marker' && !this.drag && MA.CAVE_MARKERS) { const m = this.getSel(); if (m && MA.CAVE_MARKERS.includes(m.type)) { const [sx, sy] = this.view.w2s(m.x, m.y); return { x: sx, y: sy - 22, title: m.name || MA.MARKERS[m.type].name, sub: MA.MARKERS[m.type].name, button: 'Enter Cave ▸', action: () => this.app.enterCave(m) }; } }
+      if (this.sel && this.sel.type === 'marker' && !this.drag && MA.BattleMaps) { const m = this.getSel(); if (MA.BattleMaps.is(m)) { const [sx, sy] = this.view.w2s(m.x, m.y), b = MA.BattleMaps.of(this.world, m); return { x: sx, y: sy - 24 * MA.iconK(this.world, m) * 1.8, title: m.name || 'Battle map', sub: 'Battle map', button: b ? 'Open ▸' : 'Choose a map ▸', action: () => this.app.enterBattle(m) }; } }
       if (!this.sel || this.sel.type !== 'settlement' || this.drag) return null; const s = this.getSel(); if (!s) return null; const [sx, sy] = this.view.w2s(s.x, s.y);
       return { x: sx, y: sy - this.stlSize(s) * 0.5 - 8, title: s.name, sub: MA.SETTLEMENTS[s.type].name, button: MA.isCaveSettlement && MA.isCaveSettlement(s) ? 'Enter Cave ▸' : 'Enter Town ▸', action: () => this.app.enterTown(s) };
     }

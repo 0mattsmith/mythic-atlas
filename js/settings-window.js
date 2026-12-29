@@ -7,7 +7,7 @@
   'use strict';
   const UI = MA.ui, { h, $ } = MA.dom; let win = null, chosen = null, place = null;
   const HERE = { world: 'This map', town: 'This settlement', interior: 'This building', cave: 'This cave' };
-  const nameOf = (a) => (a.mode === 'world' ? a.world.name : a.mode === 'town' ? a.townEd.stl && a.townEd.stl.name : a.mode === 'cave' ? a.caveEd.marker && a.caveEd.marker.name : a.intEd.b && (a.intEd.b.name || (MA.BUILDINGS[a.intEd.b.type] || {}).name)) || '';
+  const nameOf = (a) => (a.mode === 'world' ? a.world.name : a.mode === 'town' ? a.townEd.stl && a.townEd.stl.name : a.mode === 'cave' ? a.caveEd.marker && a.caveEd.marker.name : a.mode === 'battle' ? a.battleEd.site && (a.battleEd.site.name || 'Battle map') : a.intEd.b && (a.intEd.b.name || (MA.BUILDINGS[a.intEd.b.type] || {}).name)) || '';
   const app = () => MA.app;
   // headings that share one page, in this order; a heading not named here has a page of its own
   const PAGES = [

@@ -23,7 +23,7 @@
   const list = (a) => (a.length < 2 ? a[0] || '' : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]), NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'], num = (n) => NUM[n] || String(n);
 
   // ---------------------------------------------------------------- whom one can talk to
-  const lone = (o, rec) => ({ key: 'o/' + o.id, rec, lone: true, leader: false, t: null, s: app().mode !== 'world' && app().townEd ? app().townEd.stl : null });
+  const lone = (o, rec) => ({ key: 'o/' + o.id, rec, lone: true, leader: false, t: null, s: ['town', 'interior'].includes(app().mode) && app().townEd ? app().townEd.stl : null });
   const everyLone = (id) => {
     const w = world(), has = (os) => (os || []).find((o) => o.id === id && (o.kind === 'npc' || o.type === 'being')); const a = app(), first = [a.intEd && a.mode === 'interior' && a.intEd.floor && a.intEd.floor.objects, a.caveEd && a.mode === 'cave' && a.caveEd.cave && a.caveEd.cave.objects, w.markers]; for (const os of first) { const o = has(os); if (o) return o; }
     for (const k in w.caves || {}) { const o = has(w.caves[k].objects); if (o) return o; } for (const k in w.towns) for (const b of w.towns[k].objects || []) { if (b.id === id && b.kind === 'npc') return b; for (const f of (b.interior && b.interior.floors) || []) { const o = has(f.objects); if (o) return o; } } return null;
@@ -210,5 +210,5 @@
   T.hints = () => !(world().party && world().party.noHints); T.setHints = (on) => { const p = world().party; if (!p) return; if (on) delete p.noHints; else p.noHints = 1; app().changed(); };
 
   // ---------------------------------------------------------------- who is near enough: { pc, here, where }
-  T.party = (n) => { const w = world(), a = app(), town = a.mode !== 'world' && a.mode !== 'cave' ? a.townEd.stl : null, s = n.s || town; return P.all().map((pc) => { const t = P.tokens(pc.id)[0]; let here = false, where = 'not on the map yet'; if (t) { where = t.stl ? 'in ' + t.stl.name : 'on the road'; if (t.o.trip) where = 'on a journey'; if (s) here = t.stl ? t.stl.id === s.id : Math.hypot(t.o.x - s.x, t.o.y - s.y) < 1.5; else if (n.lone) { const m = w.markers.find((q) => 'o/' + q.id === n.key); here = m ? !t.stl && Math.hypot(t.o.x - m.x, t.o.y - m.y) * miles(w) < 10 : true; } } return { pc, here, where }; }).sort((x, y) => y.here - x.here); };
+  T.party = (n) => { const w = world(), a = app(), town = a.mode === 'town' || a.mode === 'interior' ? a.townEd.stl : null, s = n.s || town; return P.all().map((pc) => { const t = P.tokens(pc.id)[0]; let here = false, where = 'not on the map yet'; if (t) { where = t.stl ? 'in ' + t.stl.name : 'on the road'; if (t.o.trip) where = 'on a journey'; if (s) here = t.stl ? t.stl.id === s.id : Math.hypot(t.o.x - s.x, t.o.y - s.y) < 1.5; else if (n.lone) { const m = w.markers.find((q) => 'o/' + q.id === n.key); here = m ? !t.stl && Math.hypot(t.o.x - m.x, t.o.y - m.y) * miles(w) < 10 : true; } } return { pc, here, where }; }).sort((x, y) => y.here - x.here); };
 })(window.MA);

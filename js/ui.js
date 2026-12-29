@@ -293,13 +293,14 @@
   UI.updateBreadcrumb = () => {
     const app = MA.app; const bc = $('#crumbs'); if (!bc || !app.world) return; bc.innerHTML = '';
     const crumb = (icon, label, onclick, cur) => h('button', { class: 'crumb' + (cur ? ' current' : ''), onclick, title: label, html: MA.icon.svg(icon) + '<span>' + U.esc(label) + '</span>' });
-    if (app.mode !== 'world') bc.appendChild(h('button', { class: 'crumb-back', title: 'Go up a level', onclick: () => (app.mode === 'interior' ? app.exitToTown() : app.mode === 'cave' && app.caveEd.via === 'cave' ? MA.Shafts.back() : app.exitToWorld()) }, '◂ Back'));
+    if (app.mode !== 'world') bc.appendChild(h('button', { class: 'crumb-back', title: 'Go up a level', onclick: () => (app.mode === 'interior' ? app.exitToTown() : app.mode === 'battle' ? app.exitBattle() : app.mode === 'cave' && app.caveEd.via === 'cave' ? MA.Shafts.back() : app.exitToWorld()) }, '◂ Back'));
     const name = crumb('treasure-map', app.world.name, app.mode === 'world' ? () => UI.worldSettings() : () => app.exitToWorld(), app.mode === 'world'); bc.appendChild(name);
     if (app.mode === 'world') { name.classList.add('crumb-set'); name.title = 'Settings of this world: ' + app.world.name; name.insertAdjacentHTML('beforeend', MA.icon.svg('cog')); }
     if (app.mode === 'cave') { const m = app.caveEd.marker, up = app.caveEd.via === 'cave' && MA.Shafts.owner(app.world, m.from); if (up) { bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb('cave-entrance', up.name || 'Cave', () => MA.Shafts.back())); } bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb((MA.MARKERS[m.type] || {}).icon || 'cave-entrance', m.name || 'Cave', null, true)); }
+    else if (app.mode === 'battle') { const m = app.battleEd.site; if (app.battleEd.via === 'cave') { bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb('cave-entrance', app.caveEd.marker.name || 'Cave', () => app.exitBattle())); } bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb('crossed-swords', m.name || 'Battle map', null, true)); }
     else if (app.mode !== 'world' && app.townEd.stl) { bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.SETTLEMENTS[app.townEd.stl.type].icon, app.townEd.stl.name, app.mode === 'interior' ? () => app.exitToTown() : null, app.mode === 'town')); }
     if (app.mode === 'interior') { const b = app.intEd.b; bc.appendChild(h('span', { class: 'sep' }, '›')); bc.appendChild(crumb(MA.BUILDINGS[b.type].icon, (b.name || MA.BUILDINGS[b.type].name) + ' — ' + app.intEd.floor.name, null, true)); }
-    document.title = (app.mode === 'world' ? app.world.name : app.mode === 'cave' ? (app.caveEd.marker.name || 'Cave') : app.mode === 'town' ? app.townEd.stl.name : (app.intEd.b.name || 'Interior')) + ' · D&D Map Builder';
+    document.title = (app.mode === 'world' ? app.world.name : app.mode === 'cave' ? (app.caveEd.marker.name || 'Cave') : app.mode === 'battle' ? (app.battleEd.site.name || 'Battle map') : app.mode === 'town' ? app.townEd.stl.name : (app.intEd.b.name || 'Interior')) + ' · D&D Map Builder';
   };
   // the sidebar of the world itself, which shows while nothing is selected
   UI.worldSettings = () => {

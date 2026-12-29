@@ -36,7 +36,7 @@
     for (const k of Object.keys(w)) {
       const v = w[k]; if (SKIP.has(k) || v === undefined || typeof v === 'function') continue;
       if (k === 'settings') settings('settings' + SEP, v);
-      else if ((k === 'towns' || k === 'caves') && v) { for (const id of Object.keys(v)) { const t = v[id]; if (!t) continue; for (const q of Object.keys(t)) { if (q === 'settings') settings(k + SEP + id + SEP + 'settings' + SEP, t[q]); else put(k + SEP + id + SEP + q, t[q]); } } }
+      else if ((k === 'towns' || k === 'caves' || k === 'battles') && v) { for (const id of Object.keys(v)) { const t = v[id]; if (!t) continue; for (const q of Object.keys(t)) { if (q === 'settings') settings(k + SEP + id + SEP + 'settings' + SEP, t[q]); else put(k + SEP + id + SEP + q, t[q]); } } }
       else if (k === 'markers') put(k, v.filter((m) => !m.away)); // travellers passing through are put on the map by js/travel.js
       else put(k, v);
     }
@@ -79,21 +79,21 @@
   const place = (w, k, v) => {
     const q = k.split(SEP), o = v === undefined ? undefined : JSON.parse(v), set = (t, n) => { if (o === undefined) delete t[n]; else t[n] = o; };
     if (q[0] === 'settings') { set(w.settings, q[1]); return; } if (q.length < 2) { set(w, k); return; }
-    const L = w[q[0]] || (w[q[0]] = {}); let t = L[q[1]]; if (!t) { if (o === undefined) return; t = L[q[1]] = { settings: (q[0] === 'towns' ? MA.Town : MA.Cave).defaultSettings() }; }
+    const L = w[q[0]] || (w[q[0]] = {}); let t = L[q[1]]; if (!t) { if (o === undefined) return; t = L[q[1]] = { settings: (q[0] === 'towns' ? MA.Town : q[0] === 'battles' ? MA.BattleMaps : MA.Cave).defaultSettings() }; }
     if (q[2] === 'settings') set(t.settings || (t.settings = {}), q[3]); else set(t, q[2]);
   };
   const findMarker = (w, id) => w.markers.find((m) => m.id === id) || w.settlements.find((s) => s.id === id) || (w.settlements.find((s) => s.mine && s.mine.id === id) || {}).mine || null;
   const write = (P, keys, free) => {
-    const a = app(), w = a.world, we = a.worldEd, te = a.townEd, ie = a.intEd, ce = a.caveEd, R = we.renderer; let box = null, sized = false, all = false;
-    const at = { s: te && te.stl && te.stl.id, t: te && te.town && te.town.id, b: ie && ie.b && ie.b.id, m: ce && ce.marker && ce.marker.id, c: ce && ce.cave && ce.cave.id };
-    for (const e of [we, te, ie, ce]) if (e) e.drag = null;
+    const a = app(), w = a.world, we = a.worldEd, te = a.townEd, ie = a.intEd, ce = a.caveEd, be = a.battleEd, R = we.renderer; let box = null, sized = false, all = false;
+    const at = { s: te && te.stl && te.stl.id, t: te && te.town && te.town.id, b: ie && ie.b && ie.b.id, m: ce && ce.marker && ce.marker.id, c: ce && ce.cave && ce.cave.id, site: be && be.site && be.site.id, bm: be && be.battle && be.battle.id };
+    for (const e of [we, te, ie, ce, be]) if (e) e.drag = null;
     const has = (k) => keys.has(k), oldW = w.W;
     for (const k of ['W', 'H']) if (has(k)) { w[k] = JSON.parse(P.get(k)); sized = true; }
     for (const k of ['terrain', 'elev']) if (has(k)) { const v = P.get(k); if (sized || v.length !== w[k].length) { w[k] = v.slice(); sized = true; } else { box = cellBox(w[k], v, oldW, box); w[k].set(v); } }
     for (const k of keys) {
       if (SKIP.has(k) || k === 'W' || k === 'H' || k === 'water' || k === TRAVEL) continue; if (k.startsWith('settings' + SEP)) all = true; place(w, k, P.get(k));
     }
-    for (const k of ['towns', 'caves']) for (const id of Object.keys(w[k] || {})) if (!P.has(k + SEP + id + SEP + 'id')) delete w[k][id]; // plans that were not there yet
+    for (const k of ['towns', 'caves', 'battles']) for (const id of Object.keys(w[k] || {})) if (!P.has(k + SEP + id + SEP + 'id')) delete w[k][id]; // plans that were not there yet
     if (has('water') || sized) {
       const old = w.water, v = P.get('water'); if (v === undefined) delete w.water; else w.water = JSON.parse(v); if (W) { const now = W.of(w); if (!sized && old && old.mask && isCells(old.mask)) { box = cellBox(old.mask, now.mask, w.W, box); for (const k of ['life', 'plants']) box = cellBox(old[k], now[k], w.W, box); box = fineBox(old._fine, now._fine, w.W, box);
         for (const id of Object.keys(now.bodies)) if (old.bodies[id] && JSON.stringify(old.bodies[id]) !== JSON.stringify(now.bodies[id])) { const q = W.area(w, now.bodies[id].id); if (q.n) box = grow(box, q.x0, q.y0, q.x1, q.y1); } } else all = true; }
@@ -103,10 +103,11 @@
       if (te && at.s) { const s = w.settlements.find((q) => q.id === at.s); te.stl = s || te.stl; if (w.towns[at.t]) te.town = w.towns[at.t]; }
       if (ie && at.b && te.town) { const b = te.town.objects.find((o) => o.id === at.b); ie.stl = te.stl; ie.town = te.town; if (b && b.interior) { ie.b = b; ie.it = b.interior; ie.it.cur = U.clamp(ie.it.cur || 0, 0, ie.it.floors.length - 1); } }
       if (ce && at.m) { const m = findMarker(w, at.m), c = w.caves && w.caves[at.c]; if (m && c) { ce.marker = m; ce.cave = c; ce.g = MA.Cave.dec(c.grid, c.cols * c.rows); ce.geom = null; } }
-      for (const e of [we, te, ie, ce]) if (e && e.sel && !safe(() => e.getSel())) e.sel = null;
+      if (be && at.site) { const m = MA.BattleMaps.find(w, at.site), b = w.battles && w.battles[at.bm]; if (m && b) { be.site = m; be.battle = b; be.load(); } }
+      for (const e of [we, te, ie, ce, be]) if (e && e.sel && !safe(() => e.getSel())) e.sel = null;
     };
-    const gone = () => { const inTown = !!(w.settlements.some((s) => s.id === at.s) && w.towns[at.t]); if (a.mode === 'cave') return !(findMarker(w, at.m) && w.caves && w.caves[at.c]) && 'world'; if (a.mode === 'town') return !inTown && 'world'; if (a.mode === 'interior') { if (!inTown) return 'world'; const b = w.towns[at.t].objects.find((o) => o.id === at.b); return !(b && b.interior) && 'town'; } return false; };
-    const out = gone(); if (out) { a.mode = out; a.ed = out === 'town' ? te : we; a.ed.sel = null; } relink();
+    const gone = () => { if (a.mode === 'battle') return !(MA.BattleMaps.find(w, at.site) && w.battles && w.battles[at.bm]) && (be.via === 'cave' && findMarker(w, at.m) && w.caves && w.caves[at.c] ? 'cave' : 'world'); const inTown = !!(w.settlements.some((s) => s.id === at.s) && w.towns[at.t]); if (a.mode === 'cave') return !(findMarker(w, at.m) && w.caves && w.caves[at.c]) && 'world'; if (a.mode === 'town') return !inTown && 'world'; if (a.mode === 'interior') { if (!inTown) return 'world'; const b = w.towns[at.t].objects.find((o) => o.id === at.b); return !(b && b.interior) && 'town'; } return false; };
+    const out = gone(); if (out) { a.mode = out; a.ed = out === 'town' ? te : out === 'cave' ? ce : we; a.ed.sel = null; } relink();
     we._hand = null; we.rasterCache = null; we._wc = null;
     if (sized) { safe(() => { we.renderer = new MA.WorldRenderer(w, { live: we.livePaint() }); we.fit(); }, 'size'); } else if (all) safe(() => { R.applyTheme(); R.renderAll(); }, 'redraw'); else if (box) R.markDirty(box[0], box[1], box[2] + 1, box[3] + 1);
     safe(() => we.restore(we.snap()), 'map'); relink();
@@ -150,15 +151,15 @@
 
   // ---------------------------------------------------------------- where a step was, in words
   const WHERE = { settlements: 'settlements', lines: 'roads and rivers', terrain: 'the land', elev: 'the land', water: 'the water', labels: 'names', markers: 'markers and people', war: 'time and armies', events: 'events', trade: 'trade', fauna: 'animals', leaders: 'leaders', party: 'the party' };
-  const nameOfPlan = (w, kind, pid) => { if (kind === 'towns') { const s = w.settlements.find((q) => q.townId === pid); return (s && s.name) || 'a settlement'; } const m = w.markers.concat(w.settlements, w.settlements.map((s) => s.mine).filter(Boolean)).find((q) => q.caveId === pid); return (m && m.name) || 'a cave'; };
-  const places = (keys) => { const w = app().world, plans = new Set(), map = new Set(); for (const k of keys) { const q = k.split(SEP); if (q[0] === 'towns' || q[0] === 'caves') plans.add(nameOfPlan(w, q[0], q[1])); else if (q[0] === 'settings') map.add('map settings'); else if (WHERE[k]) map.add(WHERE[k]); else if (k !== TRAVEL && k !== 'handLand') map.add('the world'); } return { plans: [...plans], map: [...map] }; };
-  const say = (s, word) => { const a = app(), p = places(s.parts.map((o) => o.k)), here = a.mode === 'world' ? null : a.mode === 'cave' ? a.caveEd.marker.name : a.townEd.stl && a.townEd.stl.name; if (a.mode === 'world' ? p.map.length : p.plans.includes(here)) return; const where = p.plans.length ? 'in ' + p.plans.slice(0, 2).join(' and ') + (p.plans.length > 2 ? ' and more' : '') : p.map.length ? 'on the world map: ' + p.map.join(', ') : ''; if (where) MA.dom.toast(`${word} a change ${where}.`); };
+  const nameOfPlan = (w, kind, pid) => { if (kind === 'towns') { const s = w.settlements.find((q) => q.townId === pid); return (s && s.name) || 'a settlement'; } if (kind === 'battles') { const s = MA.BattleMaps.named(w, pid); return (s && s.name) || 'a battle map'; } const m = w.markers.concat(w.settlements, w.settlements.map((s) => s.mine).filter(Boolean)).find((q) => q.caveId === pid); return (m && m.name) || 'a cave'; };
+  const places = (keys) => { const w = app().world, plans = new Set(), map = new Set(); for (const k of keys) { const q = k.split(SEP); if (q[0] === 'towns' || q[0] === 'caves' || q[0] === 'battles') plans.add(nameOfPlan(w, q[0], q[1])); else if (q[0] === 'settings') map.add('map settings'); else if (WHERE[k]) map.add(WHERE[k]); else if (k !== TRAVEL && k !== 'handLand') map.add('the world'); } return { plans: [...plans], map: [...map] }; };
+  const say = (s, word) => { const a = app(), p = places(s.parts.map((o) => o.k)), here = a.mode === 'world' ? null : a.mode === 'cave' ? a.caveEd.marker.name : a.mode === 'battle' ? a.battleEd.site.name : a.townEd.stl && a.townEd.stl.name; if (a.mode === 'world' ? p.map.length : p.plans.includes(here)) return; const where = p.plans.length ? 'in ' + p.plans.slice(0, 2).join(' and ') + (p.plans.length > 2 ? ' and more' : '') : p.map.length ? 'on the world map: ' + p.map.join(', ') : ''; if (where) MA.dom.toast(`${word} a change ${where}.`); };
 
   // ---------------------------------------------------------------- the editors' own lists now lead here
   const Old = MA.History, VIEWS = (len) => ({ get length() { return len(); }, pop() {}, push() {}, shift() {}, slice() { return []; }, splice() { return []; } });
   const undoView = VIEWS(() => undo.length + (pending || (told && marked) ? 1 : 0)), redoView = VIEWS(() => redo.length);
   MA.History = class History extends Old {
-    get live() { const a = app(); return !!(a && a.world && [a.worldEd, a.townEd, a.intEd, a.caveEd].some((e) => e && e.history === this)); }
+    get live() { const a = app(); return !!(a && a.world && [a.worldEd, a.townEd, a.intEd, a.caveEd, a.battleEd].some((e) => e && e.history === this)); }
     get undoStack() { return this.live ? undoView : this._u; } set undoStack(v) { this._u = v; }
     get redoStack() { return this.live ? redoView : this._r; } set redoStack(v) { this._r = v; }
     checkpoint() { if (this.live) T.mark(); else super.checkpoint(); }

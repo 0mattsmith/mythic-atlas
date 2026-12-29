@@ -133,7 +133,7 @@
 
   // goes to where somebody is at this moment
   P.show = async (n) => {
-    const a = app(); if (win) await win.close(); if (a.mode === 'cave' || (a.mode !== 'world' && a.townEd.stl !== n.s)) await a.exitToWorld(); if (a.mode === 'world') await a.enterTown(n.s); if (a.mode === 'world') return; const d = doing(fresh().nodes.get(n.key) || n); if (!d) return; const p = d.p;
+    const a = app(); if (win) await win.close(); if (a.mode === 'cave' || a.mode === 'battle' || (a.mode !== 'world' && a.townEd.stl !== n.s)) await a.exitToWorld(); if (a.mode === 'world') await a.enterTown(n.s); if (a.mode === 'world') return; const d = doing(fresh().nodes.get(n.key) || n); if (!d) return; const p = d.p;
     if (p.in) { if (a.mode === 'interior' && a.intEd.b.id === p.in.id) return; if (a.mode === 'interior') await a.exitToTown(); await a.enterBuilding(p.in); return; } if (a.mode === 'interior') await a.exitToTown(); if (p.x != null) a.animateCam(a.townEd.view, { x: p.x, y: p.y, z: Math.max(a.townEd.view.cam.z, 2.2) }, 500);
   };
 
@@ -147,7 +147,7 @@
   };
   // key: whom to show. which: 'who' | 'family' | 'day'
   P.open = (key, which) => {
-    const w = world(); if (!w) return; if (Y.time.running) Y.time.pause(); fresh(); if (which) tab = which; dayShown = null; const a = app(), here = a.mode !== 'world' && a.townEd.stl; if (win) { win.go(key); return; } filter = { s: here ? here.id : '', q: '' }; cur = key || null;
+    const w = world(); if (!w) return; if (Y.time.running) Y.time.pause(); fresh(); if (which) tab = which; dayShown = null; const a = app(), here = (a.mode === 'town' || a.mode === 'interior') && a.townEd.stl; if (win) { win.go(key); return; } filter = { s: here ? here.id : '', q: '' }; cur = key || null;
     const rows = h('div', { class: 'pp-rows' }), page = h('div', { class: 'pp-page' }), count = h('small', { class: 'pp-count' }), withPlan = w.settlements.filter((s) => s.townId && w.towns[s.townId]).sort((p, q) => p.name.localeCompare(q.name)); let done = null;
     const pick = select([['', 'Everywhere'], ['L', 'Leaders']].concat(withPlan.map((s) => [s.id, s.name])), filter.s, (v) => { filter.s = v; self.list(); }), find = h('input', { type: 'search', placeholder: 'Search by name or job', 'aria-label': 'Search' }); pick.setAttribute('aria-label', 'Settlement'); find.addEventListener('input', () => { filter.q = find.value.trim().toLowerCase(); self.list(); });
     const self = {

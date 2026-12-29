@@ -81,9 +81,28 @@
     money(pc, d) { pc.cp = Math.max(0, Math.round((pc.cp || 0) + d.cp)); },
     prepare(pc, d) { pc.pick.spells = d.ids; },
     edit(pc, d) { for (const k of ['name', 'player', 'looks', 'story', 'notes']) if (k in d) pc[k] = d[k]; if (d.name) { pc.who.name = d.name; sync(pc); } },
-    change(pc, d) { const keep = { id: pc.id, items: pc.items, cp: pc.cp }; for (const k in pc) delete pc[k]; Object.assign(pc, JSON.parse(JSON.stringify(d.pc)), keep); sync(pc); },
+    // d.n below 0 takes experience away
+    xp(pc, d) { pc.xp = Math.max(0, (pc.xp || 0) + (Math.round(d.n) || 0)); },
+    change(pc, d) { const keep = { id: pc.id, items: pc.items, cp: pc.cp, xp: pc.xp || 0 }; for (const k in pc) delete pc[k]; Object.assign(pc, JSON.parse(JSON.stringify(d.pc)), keep); sync(pc); },
   };
   P.act = (id, what, data = {}) => { const pc = P.get(id); if (!pc || !DO[what]) return false; if (!data.quiet) step(); DO[what](pc, data); app().changed(); refresh(); tell(id); return true; };
+
+  // ---------------------------------------------------------------- experience
+  // what each level asks for in all, from level 1. Nothing here changes the level
+  const NEED = P.NEED = [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000], num = (n) => Number(n).toLocaleString('en-GB');
+  P.xp = (pc) => { const n = pc.xp || 0, lv = pc.level || 1, to = NEED[lv], from = NEED[lv - 1] || 0; let can = lv; while (can < 20 && n >= NEED[can]) can++; return { n, to: to || 0, can, part: to ? U.clamp((n - from) / (to - from), 0, 1) : 1, text: can > lv ? `${num(n)} experience, enough for level ${can}` : to ? `${num(n)} of ${num(to)} experience for level ${lv + 1}` : `${num(n)} experience` }; };
+  // the DM gives some, or takes some away, for one character or several
+  P.giveXp = async (ids) => {
+    const L = ids.map(P.get).filter(Boolean); if (!L.length) return; const inp = h('input', { type: 'number', min: 1, max: 355000, step: 1, class: 'pc-xpn', 'aria-label': 'How much experience' });
+    const v = await MA.dom.modal({ title: 'Experience', body: h('div', {}, h('label', { class: 'pc-xpl' }, h('span', {}, L.length > 1 ? 'For each of them' : 'For ' + L[0].name), inp), L.length > 1 ? h('p', { class: 'hint' }, L.map((p) => p.name).join(', ')) : h('p', { class: 'hint' }, P.xp(L[0]).text + '.')), buttons: [{ label: 'Cancel', value: null }, { label: 'Take away', value: -1 }, { label: 'Give', value: 1, primary: true }], onOpen: (box, close) => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') close(1); }) });
+    const n = Math.round(+inp.value); if (!v || !(n > 0)) return; step(); for (const p of L) P.act(p.id, 'xp', { n: n * v, quiet: 1 });
+  };
+  // after a battle the experience of the enemies who fell is shared by the characters who fought, in the same undo step as its end
+  if (MA.Fight) MA.Fight.on((what, d) => {
+    if (what !== 'ended' || !d.last || !(d.last.xp > 0)) return; const L = uniq(d.last.pcs || []).map(P.get).filter(Boolean), n = L.length && Math.floor(d.last.xp / L.length); if (!n) return;
+    for (const p of L) P.act(p.id, 'xp', { n, quiet: 1 }); const up = L.filter((p) => P.xp(p).can > (p.level || 1)).map((p) => p.name);
+    toast(`${L.map((p) => p.name).join(', ').replace(/, ([^,]*)$/, ' and $1')} ${L.length > 1 ? 'each get' : 'gets'} ${num(n)} experience.${up.length ? ' Enough for the next level: ' + up.join(', ') + '.' : ''}`, '', 5200);
+  });
   P.add = (pc) => {
     const w = world(); if (!P.all().length && MA.storage.snapshot) { try { Promise.resolve(MA.storage.snapshot(w, 'Before the first player character', true)).catch(() => {}); } catch (e) { console.warn(e); } } // a copy of the world as it was
     step(); w.party = w.party || { pcs: [] }; w.party.pcs.push(pc); if (S.keepInWorld) S.keepInWorld(pc.species); app().changed(); tell(pc.id); refresh(); return pc;
@@ -160,7 +179,7 @@
       const all = P.all(), away = MA.Travel ? MA.Travel.data().trips.map((q) => q.pc).filter(Boolean) : []; list.replaceChildren(...(all.length || away.length ? all.concat(away).map((pc) => { const s = P.stats(pc), t = P.tokens(pc.id)[0]; return h('div', { class: 'pc-row' }, h('button', { type: 'button', class: 'pc-face', title: 'Character sheet', html: P.pic(pc), onclick: () => P.sheet(pc.id) }), h('div', { class: 'pc-mid' }, h('b', {}, pc.name), h('small', {}, P.line(pc) + (pc.player ? `, played by ${pc.player}` : '')), bar(s, pc), h('small', {}, away.includes(pc) || (t && t.o.trip) ? MA.Travel.say(pc.id) : t ? (t.stl ? `In ${t.stl.name}` : 'On the world map') : 'Not on the map yet')), h('div', { class: 'pc-do' }, h('button', { type: 'button', class: 'btn primary', onclick: () => P.sheet(pc.id) }, 'Sheet'), h('button', { type: 'button', class: 'btn', onclick: () => { shut(); P.find(pc); } }, t || away.includes(pc) ? 'Go to' : 'Put on the map'), away.includes(pc) ? null : h('button', { type: 'button', class: 'btn danger', title: `Remove ${pc.name}`, onclick: async () => { if (await MA.dom.confirm('Remove ' + pc.name + '?', `${pc.name} leaves the party, with everything they carry. Ctrl+Z on the world map brings them back.`, 'Remove')) P.remove(pc.id); } }, 'Remove'))); })
         : [h('div', { class: 'pcw-none' }, h('span', { html: icon('dice-twenty-faces-twenty') }), h('p', {}, 'No player characters yet. Make one, and they get a sheet and a place on your map.'))]));
     }; let shut = () => {}; const off = P.on(draw); win = { off }; draw();
-    MA.dom.modal({ title: 'The party', wide: true, body: h('div', {}, list, h('div', { class: 'pc-foot' }, h('div', {}, h('span', {}, 'Dice'), D.switch()), MA.Travel ? h('button', { type: 'button', class: 'btn', onclick: () => { shut(); MA.Travel.open(); } }, 'Journeys and journal') : null, P.all().length ? h('button', { type: 'button', class: 'btn', title: 'Everybody sleeps: hit points and spells come back', onclick: () => { step(); for (const pc of P.all()) P.act(pc.id, 'rest', { long: 1, quiet: 1 }); toast('The party is rested.'); } }, 'Long rest for everybody') : null)), buttons: [{ label: 'Close', value: null }, { label: 'New character', primary: true, value: 'new' }], onOpen: (box, close) => { shut = () => close(null); } }).then((v) => { stopList(); if (v === 'new') P.create(); });
+    MA.dom.modal({ title: 'The party', wide: true, body: h('div', {}, list, h('div', { class: 'pc-foot' }, h('div', {}, h('span', {}, 'Dice'), D.switch()), MA.Travel ? h('button', { type: 'button', class: 'btn', onclick: () => { shut(); MA.Travel.open(); } }, 'Journeys and journal') : null, P.all().length ? h('button', { type: 'button', class: 'btn', title: 'Everybody sleeps: hit points and spells come back', onclick: () => { step(); for (const pc of P.all()) P.act(pc.id, 'rest', { long: 1, quiet: 1 }); toast('The party is rested.'); } }, 'Long rest for everybody') : null, P.all().length && app().dmMode ? h('button', { type: 'button', class: 'btn', title: 'For a quest done, a clever plan, or anything else', onclick: () => P.giveXp(P.all().map((p) => p.id)) }, 'Give experience') : null)), buttons: [{ label: 'Close', value: null }, { label: 'New character', primary: true, value: 'new' }], onOpen: (box, close) => { shut = () => close(null); } }).then((v) => { stopList(); if (v === 'new') P.create(); });
   };
   P.closeList = () => { const b = [...document.querySelectorAll('.pc-list')].pop(); if (b) b.closest('.modal-back').querySelector('.modal-buttons .btn').click(); };
 

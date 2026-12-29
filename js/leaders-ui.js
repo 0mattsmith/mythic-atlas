@@ -39,7 +39,7 @@
   L.open = (l) => { shown = { id: l.id, ed: app().ed, back: shown && shown.back }; L.hold(); UI.setTab('props'); $('#panel').scrollTop = 0; };
   L.close = (drop) => { const s = shown; shown = null; if (s && s.back && !drop && s.ed === app().ed && !s.ed.sel) { s.ed.sel = s.back; if (!s.ed.getSel()) s.ed.sel = null; } UI.refreshPanel(); app().requestRender(); };
   const current = (ed) => {
-    const w = world(); if (!w || ed.kind === 'cave') return null;
+    const w = world(); if (!w || ed.kind === 'cave' || ed.kind === 'battle') return null;
     if (L.shownRealm(ed)) return null; if (shown && shown.ed === ed) { const l = L.get(w, shown.id); if (l) return l; } shown = null;
     const o = ed.kind === 'interior' && ed.sel && ed.sel.type === 'obj' && ed.getSel(); return o && o.leaderId ? L.get(w, o.leaderId) : null;
   };

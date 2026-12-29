@@ -146,7 +146,7 @@
     const el = props0.apply(this, arguments); try { const box = section(ed); if (box) { const lore = el.querySelector('.lore-sec'); if (lore) lore.insertBefore(box, lore.children[2] || null); else el.appendChild(box); } } catch (e) { console.error(e); } return el;
   };
   const section = (ed) => {
-    const o = ed && ed.sel && ed.getSel && ed.getSel(); if (!o || (ed.multi && ed.multi.length > 1)) return null; const dm = app().dmMode, town = ed.kind === 'world' ? '' : ed.kind === 'cave' ? 'cave:' + ed.cave.id : ed.town.id; const ks = dm ? FULL : ['description', 'services', 'lore'].concat(ed.sel.type === 'settlement' ? ['notes'] : []); const found = new Map();
+    const o = ed && ed.sel && ed.getSel && ed.getSel(); if (!o || (ed.multi && ed.multi.length > 1)) return null; const dm = app().dmMode, town = ed.kind === 'world' ? '' : ed.kind === 'cave' ? 'cave:' + ed.cave.id : ed.kind === 'battle' ? 'battle:' + ed.battle.id : ed.town.id; const ks = dm ? FULL : ['description', 'services', 'lore'].concat(ed.sel.type === 'settlement' ? ['notes'] : []); const found = new Map();
     if (!ks.some((k) => o[k])) return null; const ix = M.index(); for (const k of ks) if (typeof o[k] === 'string') for (const s of M.scan(ix, o[k], town)) if (s.e && s.e.o !== o && (dm || !s.e.hidden)) found.set(s.e.id, s.e); if (!found.size) return null;
     return h('div', { class: 'mn-sec' }, h('span', { class: 'mn-h' }, 'Mentions'), [...found.values()].slice(0, 12).map((e) => h('button', { type: 'button', class: 'mn-chip', title: e.sub ? e.name + ', ' + e.sub : e.name, onclick: () => M.go(e), html: MA.icon.svg(window.GAME_ICONS[e.icon] ? e.icon : 'pin') + '<span></span>' })).map((b, i) => { b.lastChild.textContent = [...found.values()][i].name; return b; }));
   };

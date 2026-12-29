@@ -75,7 +75,7 @@
   };
 
   // ---------------------------------------------------------------- going there
-  const toTown = async (s) => { const a = app(); if (a.mode === 'cave' || (a.mode !== 'world' && a.townEd.stl !== s)) await a.exitToWorld(); if (a.mode === 'interior') await a.exitToTown(); if (a.mode === 'world') await a.enterTown(s); return a.mode === 'town'; };
+  const toTown = async (s) => { const a = app(); if (a.mode === 'cave' || a.mode === 'battle' || (a.mode !== 'world' && a.townEd.stl !== s)) await a.exitToWorld(); if (a.mode === 'interior') await a.exitToTown(); if (a.mode === 'world') await a.enterTown(s); return a.mode === 'town'; };
   const visit = async (s, b) => { const a = app(); if (a.mode === 'interior' && a.intEd.b.id === b.id) return; if (await toTown(s)) await a.enterBuilding(b); };
   const pick = async (s, o, inTown) => { const a = app(); if (inTown) { if (!await toTown(s)) return; } else if (a.mode !== 'world') await a.exitToWorld(); const ed = a.ed; if (ed.kind !== (inTown ? 'town' : 'world')) return; ed.select({ type: inTown ? 'obj' : 'marker', id: o.id }); a.animateCam(ed.view, { x: o.x, y: o.y, z: ed.view.cam.z }, 400); };
 
@@ -87,7 +87,7 @@
   };
   // Ctrl+Z brings them back, on the map or in the open settlement
   H.remove = (s, rows) => {
-    const a = app(), w = world(), ls = rows.map((r) => r.del).filter(Boolean), EV = MA.Events, T0 = s.townId && w.towns[s.townId], open = a.mode !== 'world' && a.townEd && a.townEd.town === T0; if (!ls.length) return 0;
+    const a = app(), w = world(), ls = rows.map((r) => r.del).filter(Boolean), EV = MA.Events, T0 = s.townId && w.towns[s.townId], open = (a.mode === 'town' || a.mode === 'interior') && a.townEd && a.townEd.town === T0; if (!ls.length) return 0;
     if (!open || ls.some((d) => d.party || (d.put && !d.inTown))) a.worldEd.checkpoint(); if (open) a.townEd.checkpoint(); const t = open || !T0 ? T0 : EV.own(w, s), out = (list, o) => { const i = list.indexOf(o); if (i >= 0) list.splice(i, 1); };
     const lonely = (fams) => fams.filter((f) => f.people.length); let camp = false; const pids = new Set(), left = new Set();
     for (const d of ls) {

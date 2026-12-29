@@ -23,7 +23,7 @@
 
   // ---------- moving between levels ----------
   const app = () => MA.app;
-  const toWorld = async () => { const a = app(); if (a.mode === 'interior') await a.exitToTown(); if (a.mode === 'town' || a.mode === 'cave') await a.exitToWorld(); };
+  const toWorld = async () => { const a = app(); if (a.mode === 'interior') await a.exitToTown(); if (a.mode === 'town' || a.mode === 'cave' || a.mode === 'battle') await a.exitToWorld(); };
   const toTown = async (stl) => { const a = app(); if ((a.mode === 'town' || a.mode === 'interior') && a.townEd.stl && a.townEd.stl.id === stl.id) { if (a.mode === 'interior') await a.exitToTown(); return; } await toWorld(); await a.enterTown(stl); };
   const flyScene = (ed, o) => { const a = app(); a.animateCam(ed.view, { x: o.x != null ? o.x : o.points[0][0], y: o.y != null ? o.y : o.points[0][1], z: Math.max(ed.view.cam.z, ed.view.fitZ(ed.scene.W, ed.scene.H, 0.94) * 3) }, 500); };
 

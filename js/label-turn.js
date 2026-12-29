@@ -65,7 +65,7 @@
     if (!ed || !o) return false; if (isLabel(type, o)) return true;
     if (ed.kind === 'world') return !!o.name && (type === 'settlement' || type === 'line' || type === 'pack' || (type === 'marker' && o.type !== 'being' && !PLAIN.includes(o.name)));
     if (ed.kind === 'town') return !!o.name && (type === 'line' || type === 'poly' || (type === 'obj' && ['building', 'poi'].includes(o.kind)));
-    return type === 'obj' && ((!!o.name && ['item', 'poi'].includes(o.kind)) || (ed.kind === 'cave' && o.kind === 'decor' && (!!o.name || o.type === 'ore')));
+    return type === 'obj' && ((!!o.name && ['item', 'poi'].includes(o.kind)) || (ed.kind === 'cave' && o.kind === 'decor' && o.type !== 'battlemap' && (!!o.name || o.type === 'ore')));
   };
   LT.get = (type, o) => (isLabel(type, o) ? { a: tidy(+o[field(type)] || 0), stack: !!o.stack, curve: +o.curve || 0 } : Object.assign({}, o.nm));
   LT.put = (type, o, set) => {
