@@ -7,7 +7,7 @@
             base: { str: 15, ... } the scores before the background, up: { str: 2, dex: 1 } what the background adds,
             pick: { skills, species, skilled, expert, cantrips, spells (prepared), book, mastery, langs: [ids], feat, style, order, game,
                     cleric: { c: [2 cantrips], s: spell }, wizard: { c, s } } the last two for the feats that teach magic
-            items: [{ id, n, on }], cp: money in copper,
+            items: [{ id, n, on }] and for a thing of the DM's own id 'own' with name, note, lb, cp; cp: money in copper,
             hurt: hit points lost, temp, used: { slot, wind, ... } what is spent until a rest, insp, death: [successes, failures],
             who: a character like the ones in rooms (portrait, skin, form, face), looks, story, notes }
      Everything else (hit points, armour class, bonuses) is worked out: P.stats(pc).
@@ -76,7 +76,15 @@
     death(pc, d) { pc.death = [U.clamp(d.good, 0, 3), U.clamp(d.bad, 0, 3)]; if (!d.good && !d.bad) delete pc.death; },
     inspire(pc, d) { if (d.on) pc.insp = 1; else delete pc.insp; },
     wear(pc, d) { const it = pc.items[d.i]; if (it) wear(pc, it, d.on); },
-    add(pc, d) { put(pc, d.id, d.n || 1, d.id === 'own' ? { name: d.name, note: d.note || '' } : {}); },
+    // a thing of the DM's own may have a weight (lb) and a worth in copper (cp), each
+    add(pc, d) { put(pc, d.id, d.n || 1, d.id === 'own' ? Object.assign({ name: d.name, note: d.note || '' }, d.lb ? { lb: d.lb } : {}, d.cp != null ? { cp: d.cp } : {}) : {}); },
+    // to another character: d.i which thing, d.n how many, or d.cp money; d.to who
+    give(pc, d) {
+      const to = P.get(d.to); if (!to || to === pc) return; if (d.cp) { const cp = Math.min(pc.cp || 0, Math.max(0, Math.round(d.cp))); pc.cp = (pc.cp || 0) - cp; to.cp = (to.cp || 0) + cp; return; }
+      const it = pc.items[d.i], n = it && Math.min(it.n, Math.max(1, Math.round(d.n || 1))); if (!n) return; it.n -= n; if (!it.n) pc.items.splice(d.i, 1); DO.add(to, Object.assign({}, it, { n }));
+    },
+    // drinks a potion of healing: d.n is what the dice said
+    drink(pc, d) { const i = pc.items.findIndex((q) => q.id === 'potion-of-healing' && q.n > 0); if (i < 0) return; DO.count(pc, { i, n: pc.items[i].n - 1 }); DO.hp(pc, { n: d.n }); },
     count(pc, d) { const it = pc.items[d.i]; if (!it) return; it.n = Math.max(0, d.n); if (!it.n) pc.items.splice(d.i, 1); },
     money(pc, d) { pc.cp = Math.max(0, Math.round((pc.cp || 0) + d.cp)); },
     prepare(pc, d) { pc.pick.spells = d.ids; },

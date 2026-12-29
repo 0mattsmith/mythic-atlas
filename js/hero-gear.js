@@ -167,6 +167,8 @@ Ante|0|100|Three-dragon ante.`;
   G.BUNDLE = { arrow: [20, 100], bolt: [20, 100], bullet: [20, 4], shot: [10, 300], needle: [50, 100] };
   G.get = (id) => all[id] || null; const list = (t) => Object.values(all).filter((q) => q.type === t); G.weapons = list('weapon'); G.armour = list('armour').concat(all.shield); G.goods = list('pack').concat(list('goods').sort((a, b) => a.name.localeCompare(b.name)));
   G.price = (id) => (G.BUNDLE[id] ? G.BUNDLE[id][1] : all[id].cp); G.many = (id) => (G.BUNDLE[id] ? G.BUNDLE[id][0] : 1);
+  // pistols and muskets are only offered when the DM has them in this world (settings.guns, see battle/foes.js). Whoever has one keeps it
+  G.offered = (id) => !/^(musket|pistol|shot)$/.test(id) || !!(MA.app && MA.app.world && (MA.app.world.settings || {}).guns);
   // adds up a list of things, with packs opened
   G.unpack = (ids) => { const out = new Map(), add = (q, k) => { const [id, n] = q.split('*'), c = (+n || 1) * k; if (PACKS[id]) for (const x of PACKS[id][2]) add(x, c); else out.set(id, (out.get(id) || 0) + c); }; ids.forEach((q) => add(q, 1)); return [...out].map(([id, n]) => ({ id, n })); };
   const PLURAL = { Torch: 'Torches', Rations: 'Rations', Mace: 'Maces' }; G.label = (it) => { const q = all[it.id], name = it.name || (q ? q.name : 'Something'); return it.n > 1 ? (PLURAL[name] || (/s$/.test(name) ? name : name + 's')) + ' ×' + it.n : name; };

@@ -81,6 +81,20 @@ fungus|Fungus folk|mushrooms|10 18 20 -1 1 1/4|0 -1 1 -2 0 -3||own multi:2 free:
     for (const m of attacks.split(/\/(?=[A-Z])/).map((t) => t.match(/^([A-Z][a-z' ]+?) \+(\d+) (\d+(?:d\d+)?)(?:\+(\d+))? ([A-Z][a-z]+)(?: \((\d+(?:d\d+)?) ([A-Z][a-z]+)\))?(?: (\d+))?(?: r(\d+)\/(\d+))?((?: (?:prone|poison))*)$/))) k.hits.push({ id: m[1].toLowerCase().replace(/\W+/g, '-'), name: m[1], n: +m[2], dice: m[3], add: +(m[4] || 0), kind: m[5], more: m[6] ? [m[6], m[7]] : null, reach: num(m[8]) || 0, range: m[9] ? [+m[9], +m[10]] : null, prone: /prone/.test(m[11]), poison: /poison/.test(m[11]) });
     all[key] = k;
   }
+  // Pistols are the DM's choice. The rules give two captains a pistol; unless the DM wants gunpowder they carry a hand crossbow.
+  // world.settings.guns = true: in this world. battle.settings.guns = 'yes' | 'no': on this battle map, whatever the world says.
+  F.guns = (b, w) => { const own = b && b.settings && b.settings.guns; return own ? own === 'yes' : !!(w && w.settings && w.settings.guns); };
+  // the two lines about it in the panel: what they carry, and whether the choice is for the whole world (as it is at first)
+  F.gunFields = (b, w) => {
+    const put = (all, on) => { if (all) { delete b.settings.guns; if (on) w.settings.guns = true; else delete w.settings.guns; } else b.settings.guns = on ? 'yes' : 'no'; }, now = () => F.guns(b, w);
+    return [{ label: 'Bandit and pirate captains carry', type: 'select', opts: [['no', 'Hand crossbows'], ['yes', 'Pistols']], get: () => (now() ? 'yes' : 'no'), set: (_, v) => put(!b.settings.guns, v === 'yes') },
+      { label: 'Same on every battle map in this world', type: 'checkbox', get: () => !b.settings.guns, set: (_, v) => put(v, now()) }];
+  };
+  const gunsHere = () => { const a = MA.app; return !!a && F.guns(a.mode === 'battle' && a.battleEd ? a.battleEd.battle : null, a.world); };
+  for (const k of Object.values(all)) if (k.hits.some((q) => q.id === 'pistol')) {
+    const guns = k.hits, bows = guns.map((q) => (q.id === 'pistol' ? Object.assign({}, q, { id: 'hand-crossbow', name: 'Hand crossbow', dice: q.dice.replace('d10', 'd6'), range: [30, 120] }) : q));
+    Object.defineProperty(k, 'hits', { enumerable: true, get: () => (gunsHere() ? guns : bows) });
+  }
   // which kind a token is
   const ROLE = [[/bandit (captain|chief|leader)|smuggler (captain|chief)|gang/i, 'banditcaptain'], [/thug|tough|bully|brute/i, 'tough'], [/assassin/i, 'assassin'], [/spy|thief|rogue/i, 'spy'], [/cult (leader|fanatic)|fanatic/i, 'fanatic'], [/cultist/i, 'cultist'], [/guard captain|commander|general/i, 'captain'], [/gladiator|champion/i, 'gladiator'], [/veteran|mercenary|sellsword/i, 'veteran'], [/knight|paladin/i, 'knight'], [/gaoler|jailer|guard|watch/i, 'guard'], [/foot|soldier|militia|spear|pike/i, 'infantry'], [/archer|bowman|scout|ranger|hunter/i, 'scout'], [/berserk|barbarian/i, 'berserker'], [/bandit|smuggler|outlaw|robber|highway|raider/i, 'bandit'], [/bosun|pirate captain/i, 'pirate'], [/pirate|sailor|corsair/i, 'pirate'],
     [/druid|shaman/i, 'druid'], [/fire priest|high priest|priest|keeper of the shrine|cleric/i, 'priest'], [/acolyte|monk/i, 'acolyte'], [/mage|wizard|sorcer|warlock|witch|necromancer/i, 'mage'], [/zombie|restless|walking dead/i, 'zombie'], [/ghoul/i, 'ghoul'], [/wight/i, 'wight']];
