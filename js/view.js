@@ -17,6 +17,15 @@
   MA.View = View;
 
   const Draw = MA.draw = {};
+  // One thing that cannot be drawn must never spoil the rest of the picture. safe() runs fn; when it fails, whatever it left behind
+  // on the canvas (a clip, a turned page) is undone, the fault goes to the console once and drawing carries on. Returns false then.
+  const count = (ctx) => { if (ctx._depth != null) return; ctx._depth = 0; const save = ctx.save, restore = ctx.restore; ctx.save = function () { this._depth++; save.call(this); }; ctx.restore = function () { this._depth--; restore.call(this); }; };
+  const faults = new Set();
+  Draw.safe = (ctx, fn, what, id) => {
+    count(ctx); const d = ctx._depth; try { fn(); return true; } catch (e) {
+      while (ctx._depth > d) ctx.restore();
+      const k = what + '|' + (id || '') + '|' + e; if (!faults.has(k)) { const first = !faults.size; faults.add(k); console.error('Could not draw ' + what + (id ? ' ' + id : ''), e); if (first && MA.dom && MA.dom.toast) setTimeout(() => MA.dom.toast(`Something could not be drawn and was left out (${what}). Nothing is lost: it is still saved in your world.`, 'error', 8000), 0); }
+      return false; } };
   // soft drop shadow around a sheet: a few translucent rings (much cheaper than shadowBlur)
   Draw.sheetShadow = (ctx, W, H, z) => { const d = 5 / z, dy = 4 / z; ctx.save(); for (let i = 0; i < 6; i++) { const o = (i + 0.5) * d; ctx.strokeStyle = `rgba(0,0,0,${(0.5 * Math.pow(1 - i / 6, 2)).toFixed(3)})`; ctx.lineWidth = d; ctx.strokeRect(-o, -o + dy, W + 2 * o, H + 2 * o); } ctx.restore(); };
   // grid in world units over rect (bx,by,bw,bh)

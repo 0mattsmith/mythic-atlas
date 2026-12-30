@@ -60,7 +60,7 @@
     byName(type, o) { return isDistrict(type, o) && this.lockOf(type, o) === 'sel'; },
     nameBox(p) { if (p.nm) { const z = this.view.cam.z, n = MA.townDraw.polyName(p, z), b = MA.LabelTurn.box((p.name || '').toUpperCase(), Object.assign({ size: n.size, font: 'Cinzel', weight: 700, spacing: 0.2 }, p.nm)); return { x: n.x, y: n.y, w: Math.max(b.w, 16 / z), h: Math.max(b.h, 16 / z), rot: p.nm.a || 0 }; } const z = this.view.cam.z, n = MA.townDraw.polyName(p, z), t = (p.name || '').toUpperCase(), ctx = this.app.ctx; ctx.save(); ctx.font = `700 ${n.size}px Cinzel, serif`; const w = ctx.measureText(t).width + t.length * n.size * 0.2; ctx.restore(); return { x: n.x, y: n.y, w: Math.max(w, 24 / z), h: Math.max(n.size * 1.2, 16 / z), rot: 0 }; },
     // draw o with its layer opacity
-    withAlpha(ctx, type, o, fn) { const a = this.layerAlpha(type, o); if (a >= 0.999) return fn(); ctx.save(); ctx.globalAlpha *= a; try { fn(); } finally { ctx.restore(); } },
+    withAlpha(ctx, type, o, fn) { const a = this.layerAlpha(type, o), what = o.name || o.text || String(o.type || o.kind || type).replace(/_/g, ' '); if (a >= 0.999) { MA.draw.safe(ctx, fn, what, o.id); return; } ctx.save(); ctx.globalAlpha *= a; MA.draw.safe(ctx, fn, what, o.id); ctx.restore(); },
     // outline of an object in world coordinates (a closed polygon)
     outlineOf(type, o) {
       const z = this.view.cam.z;

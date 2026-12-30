@@ -177,7 +177,7 @@
       if (p.s === 1) { ctx.imageSmoothingEnabled = false; ctx.drawImage(c.cv, Math.round(p.ox * dpr), Math.round(p.oy * dpr)); }
       else { if (p.covered || !ed.backdrop || !ed.backdrop(ctx)) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#2a1f17'; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height); } ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low'; ctx.setTransform(p.s, 0, 0, p.s, p.ox * dpr, p.oy * dpr); ctx.drawImage(c.cv, 0, 0); ctx.setTransform(1, 0, 0, 1, 0, 0); }
       ctx.imageSmoothingEnabled = true;
-      const o = this.octx; o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, this.ocv.width, this.ocv.height); if (ed.renderOverlay) ed.renderOverlay(o);
+      const o = this.octx; o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, this.ocv.width, this.ocv.height); if (ed.renderOverlay) MA.draw.safe(o, () => ed.renderOverlay(o), 'a marking on this map');
     },
     renderCache(c, tight) {
       const ed = this.ed, v = ed.view, cam = v.cam, M = c.M, dpr = c.dpr; const vw = v.vw, vh = v.vh, t0 = performance.now();
@@ -186,7 +186,7 @@
       if (part) { const r = tight; x.beginPath(); x.rect(Math.floor(r[0] * dpr) - 2, Math.floor(r[1] * dpr) - 2, Math.ceil((r[2] - r[0]) * dpr) + 4, Math.ceil((r[3] - r[1]) * dpr) + 4); x.clip(); }
       else if (tight) { x.beginPath(); x.rect(mx * dpr - 2, my * dpr - 2, vw * dpr + 4, vh * dpr + 4); x.clip(); }
       v.clipRect = part ? tight : null;
-      try { ed.render(x); } finally { x.restore(); v.vw = vw; v.vh = vh; v.clipRect = null; }
+      try { MA.draw.safe(x, () => ed.render(x), 'part of this map'); } finally { x.restore(); v.vw = vw; v.vh = vh; v.clipRect = null; } // a fault here may not leave its clip on the shared sheet: every later map would be cut to it
       this.sceneDirty = false; this._dirtyRect = null; if (part) return;
       c.ed = ed; c.x = cam.x; c.y = cam.y; c.z = cam.z; c.t = performance.now(); c.ms = c.t - t0; c.stale = !!tight;
       c.valid = tight ? [mx, my, mx + vw, my + vh] : [0, 0, c.cw, c.ch];
